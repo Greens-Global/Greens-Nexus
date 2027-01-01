@@ -34,6 +34,16 @@ paths:
   (`columnEdges.jsx`) - never a second resizer. Only a figure that is worked out rather than posted
   (a variance, a percent, a budget, a projection, a computed cash-flow line)
   may stay plain - say which and why in the PR.
+- **Intercompany is read from the ledger, never typed (Neil, 12/31/2026:
+  "bring the correct intercompany data in"; `backend/accounting_intercompany.py`,
+  `IntercompanyTab.jsx`, `GET /accounting/dashboard/intercompany?asof=`).** Every
+  entity has a receivable "(AR)" and a payable "(AP)" account on the others'
+  books: the two are netted, and A's net on B is compared with B's net on A. An
+  account belongs to the entity its title names (`entity_of`; a title that does
+  not spell the name goes in `SAME_AS`, by number), never a guess: what has no
+  second set of books stands under Nothing to Compare With. The screen, the
+  dashboard widget and Needs Attention read this one answer; the old hand-typed
+  table `fin_intercompany` is not read.
 - **Accounting reports read one way (Neil, 12/09/2026, the readability pass,
   plan https://claude.ai/artifact/5mGedf6waD69zV1bdma289;
   `components/accounting/ReportsTab.jsx`, `LedgerSearch.jsx`, the "readability
@@ -182,6 +192,9 @@ paths:
   period is a new read: skeleton rows (or that period's kept copy), never the
   last period's figures dimmed. In EVERY Accounting multi-select the ticked ones
   stand over the list with Clear All (`OptionList` in `reportControls.jsx`).
+  A vendor's lines are a movement read, two at a time and in halves when the
+  ledger stops one (`_vendor_lines`), never a trial balance: that adds up the
+  vendor's whole past and eight together passed the 8 second limit.
 - **A loan reads borrower first (Neil, 12/31/2026: "it should say the borrower
   first ... then the assets that are collateralized and then the lender and the
   loan number"; `LoanSheet.jsx`, `backend/loan_collateral.py`).** The list too:

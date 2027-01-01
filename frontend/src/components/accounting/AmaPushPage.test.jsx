@@ -129,7 +129,8 @@ describe('AmaPushPage - Ready', () => {
     expect(screen.getByRole('button', { name: /Push To Intacct \(1\)/ }).disabled).toBe(false);
     state = 'done';
     expect(await screen.findByText(/Department is required/, {}, { timeout: 3000 })).toBeTruthy();
-    expect(screen.queryByText('Pushing to Intacct')).toBeNull();
+    // The line reads Pushing until the list has been read again after the answer.
+    await waitFor(() => expect(screen.queryByText('Pushing to Intacct')).toBeNull());
     expect(api.seenAskPushJob).toHaveBeenCalledWith('j1');
   });
 

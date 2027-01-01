@@ -2,90 +2,64 @@
 // moved verbatim, see TicketsView.jsx for the module overview.
 import { useTicketComments } from './useTicketComments';
 import { useState } from 'react';
-import { X, MessageSquare, MessageSquareText, Lock } from 'lucide-react';
+import { X, Lock } from 'lucide-react';
 import { api } from '../api';
 import { useTasks } from '../tasks/TasksContext';
 import { richBodyHtml } from '../tasks/lib';
-import RichDescription from '../tasks/RichDescription';
 import { formatDateTime } from '../lib/datetime';
 import { NX, chip, btn } from '../tasks/theme';
-import { Avatar, usePeople, useImageZoom } from '../tasks/components';
+import { Avatar, useImageZoom } from '../tasks/components';
 import { dialog as appDialog } from '../ui/dialog';
-import { NO_RECORDING_TYPES } from './ticketMeta';
-import { SkeletonBlocks, Spinner } from '../components/AsyncState';
+import { SkeletonBlocks } from '../components/AsyncState';
 import { uploadTicketEvidence } from './evidenceUpload';
-import SavedReplyPicker from './SavedReplyPicker';
 import {
-  hasRichText,
   attachmentKindOf,
   attachFailed,
   escapeHtml,
-  returnToTicketAfterRecording,
 } from './ticketViewShared';
-import { RecordUploadButtons } from './TicketEvidence';
-import { unlinkRecords } from '../lib/recordRef';
-import { toLane } from './ticketDrafts';
 
 // ── Conversation thread ──────────────────────────────────────────────────────
-// The same editor the task module's comments use (RichDescription), not a bare
-// textarea: formatting, links and - the point of the change - @mentions, which
-// this thread simply did not have (Sagar, Sept 2 2026). A mention is written as
-// a mailto link, which is exactly what routers/task_util.extract_mentions reads
-// on the way in, so one editor and one parser serve tasks and tickets both.
-// The reply being written is the drawer's (`reply` / `onReplyChange`): it is
-// posted with the rest of the ticket's changes when Done is clicked, never on
-// its own - see TicketDrawer's `commit`.
-// onVoiceRecordingChange(bool): a voice note is recording under the reply - the
-// drawer's Done waits for Stop.
 // Record / attach from the conversation (Pranshu, Oct 6: "if the same issue
 // happens again there's no option to add a recording again"). The file goes
 // to the ticket's Attachments straight away, and a link to it is added to
-// the reply being written, so it is sent with the message on Done.
-// Shared by the desktop composer below and the phone card's
+// the reply being written, so it is sent with the message.
+// Shared by the computer's reply box (TicketComposer.jsx) and the phone's
 // (TicketPhoneCard.jsx) - one way to attach, two layouts.
-export function useReplyAttach(ticketId, onReplyChange) {
-  const [attaching, setAttaching] = useState(false);
+// `note`: the box is on Internal Note, so the file is the desk's too.
+// `onLink(html, note)`: where the link goes - the side the upload started on,
+// even if the switch was flipped while it was on its way.
+export function useReplyAttach(ticketId, note, onLink) {
+  const [going, setGoing] = useState(0);   // uploads on their way: Send waits for the last one
   const attach = async (f) => {
-    setAttaching(true);
-    const kind = attachmentKindOf(f);
-    let url = '';
-    try { url = await uploadTicketEvidence(f, kind); } catch (e) {
-      appDialog.alert(`"${f.name}" was not attached: ${e?.message || 'upload failed'}.`, { title: 'Attachment Not Saved' });
-    }
-    // A file that was not stored is not on the ticket: no row with nothing behind it.
-    if (url) await api.addTicketAttachment(ticketId, { name: f.name, size: `${Math.max(1, Math.round(f.size / 1024))} KB`, kind, url }).catch(attachFailed(f.name));
-    setAttaching(false);
-    if (!url) return;
-    const recording = kind === 'video' && /^ticket-recording-/.test(f.name);
-    const text = recording ? 'Screen recording' : kind === 'audio' ? 'Voice note' : f.name;
-    const what = recording ? 'Attached a screen recording' : kind === 'audio' ? 'Attached a voice note' : 'Attached';
-    // A photo shows as the picture, like a pasted screenshot - not its file name.
-    const link = kind === 'image'
-      ? `<p><img src="${escapeHtml(url)}" alt="${escapeHtml(f.name)}"></p>`
-      : `<p>${what}: <a href="${escapeHtml(url)}">${escapeHtml(text)}</a></p>`;
-    onReplyChange((r) => ({ ...r, body: !hasRichText(r.body) ? link : `${r.body || ''}${link}` }));
+    setGoing((n) => n + 1);
+    try {
+      const kind = attachmentKindOf(f);
+      let url = '';
+      try { url = await uploadTicketEvidence(f, kind); } catch (e) {
+        appDialog.alert(`"${f.name}" was not attached: ${e?.message || 'upload failed'}.`, { title: 'Attachment Not Saved' });
+      }
+      // A file that was not stored is not on the ticket: no row with nothing behind it.
+      if (!url) return;
+      await api.addTicketAttachment(ticketId, { name: f.name, size: `${Math.max(1, Math.round(f.size / 1024))} KB`, kind, url, ...(note ? { internal: true } : null) })
+        .catch(attachFailed(f.name));
+      const recording = kind === 'video' && /^ticket-recording-/.test(f.name);
+      const text = recording ? 'Screen recording' : kind === 'audio' ? 'Voice note' : f.name;
+      const what = recording ? 'Attached a screen recording' : kind === 'audio' ? 'Attached a voice note' : 'Attached';
+      // A photo shows as the picture, like a pasted screenshot - not its file name.
+      onLink(kind === 'image'
+        ? `<p><img src="${escapeHtml(url)}" alt="${escapeHtml(f.name)}"></p>`
+        : `<p>${what}: <a href="${escapeHtml(url)}">${escapeHtml(text)}</a></p>`, note);
+    } finally { setGoing((n) => n - 1); }
   };
-  return { attaching, attach };
+  return { attaching: going > 0, attach };
 }
 
-// `composer={false}` (the phone card): the thread only - the card pins its own
-// reply box to the bottom of the screen. `lead`: drawn above the first
-// comment (the phone card puts the description there). `reloadKey`: a change
-// re-reads the thread (the phone card sends a reply without closing).
-function TicketConversation({ ticketId, ticketType, nameOf, canInternal = true, canDelete = false, newSince, reply, onReplyChange, onDone, onVoiceRecordingChange, savedReplies = false, ticket = null, myEmail = '', composer = true, lead = null, reloadKey = 0 }) {
+// The thread on a phone (the computer's is TicketThread.jsx); the phone card
+// pins its own reply box to the bottom of the screen. `lead`: drawn above the
+// first comment (the description). `reloadKey`: a change re-reads the thread.
+// `canDelete(comment)`: whether this person may remove that one.
+function TicketConversation({ ticketId, nameOf, canDelete = null, newSince, ticket = null, lead = null, reloadKey = 0 }) {
   const { comments: rows, reload } = useTicketComments(ticketId, reloadKey, ticket?.lastCommentAt);
-  const { attaching, attach } = useReplyAttach(ticketId, onReplyChange);
-  const [pickingReply, setPickingReply] = useState(false);
-  // A saved reply lands in the composer, filled in, for editing - added after
-  // whatever is already written, never sent on its own.
-  const insertSaved = (html) => onReplyChange((r) => ({ ...r, body: !hasRichText(r.body) ? html : `${r.body || ''}${html}` }));
-  const { body, internal } = reply;
-  const setBody = (b) => onReplyChange((r) => ({ ...r, body: b }));
-  // A [[ record link is for internal notes only (11/07/2026): switched to a
-  // public reply, which is mailed to the requester, a chip becomes its words.
-  // The two are separate drafts (ticketDrafts.toLane): the switch swaps them.
-  const setInternal = (i) => onReplyChange((r) => { const v = toLane(r, i); return i || !v.body ? v : { ...v, body: unlinkRecords(v.body) }; });
-  const people = usePeople();
   const [zoomImage, zoomViewer] = useImageZoom();
   // A comment updates the ticket row itself (last_comment_at, which drives
   // the "Needs a comment" staleness badge - ticketMeta.js's commentStale) -
@@ -125,7 +99,7 @@ function TicketConversation({ ticketId, ticketType, nameOf, canInternal = true, 
                       <span style={{ ...chip(NX.blue, 'rgba(37,99,235,0.14)'), fontSize: 11 }}>New</span>
                     )}
                     <span style={{ fontSize: 11, color: NX.faint }}>{formatDateTime(c.createdAt)}</span>
-                    {canDelete && (
+                    {canDelete?.(c) && (
                       <button onClick={() => del(c)} title="Delete" aria-label="Delete comment" style={{ ...btn('ghost'), padding: 2, marginLeft: 'auto', color: NX.faint }}><X size={13} /></button>
                     )}
                   </div>
@@ -138,56 +112,6 @@ function TicketConversation({ ticketId, ticketType, nameOf, canInternal = true, 
               </div>
             ))}
       </div>
-      {composer && (<>
-      {/* Public reply vs internal note toggle - the desk's only. */}
-      {canInternal && <div style={{ display: 'flex', gap: 6, marginBottom: 6 }}>
-        {[['reply', 'Public Reply', false], ['note', 'Internal Note', true]].map(([k, lab, isInt]) => (
-          <button key={k} onClick={() => setInternal(isInt)} style={{
-            ...btn('ghost'), padding: '5px 10px', fontSize: 12, borderRadius: 7,
-            background: internal === isInt ? (isInt ? 'rgba(245,158,11,0.16)' : 'rgba(37,99,235,0.12)') : 'transparent',
-            color: internal === isInt ? (isInt ? NX.amber : NX.blueInk) : NX.dim, fontWeight: internal === isInt ? 700 : 600,
-          }}>{isInt ? <Lock size={12} /> : <MessageSquare size={12} />}{lab}</button>
-        ))}
-      </div>}
-      {/* The internal-note tint moves to a wrapper: the editor owns its own box,
-          and a note still has to LOOK unlike a public reply at a glance. */}
-      <div style={internal ? { borderRadius: 10, padding: 2, background: 'rgba(245,158,11,0.08)', border: '1px solid rgba(245,158,11,0.35)' } : undefined}>
-        <RichDescription
-          value={body}
-          onChange={setBody}
-          onSubmit={onDone}
-          mentionPeople={people}
-          recordLinks={internal}
-          minHeight={64}
-          placeholder={internal ? 'Internal note - visible to agents, not the requester…' : canInternal ? 'Public reply…' : 'Write a reply…'}
-        />
-      </div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
-        <RecordUploadButtons compact disabled={attaching} showRecord={!NO_RECORDING_TYPES.includes(ticketType)}
-          onFile={attach} onRecordingChange={returnToTicketAfterRecording(ticketId)} onVoiceRecordingChange={onVoiceRecordingChange} />
-        {savedReplies && (
-          <button type="button" onClick={() => setPickingReply(true)}
-            style={{ ...btn('outline'), padding: '5px 10px', fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-            <MessageSquareText size={13} /> Saved Replies
-          </button>
-        )}
-        {attaching && <Spinner size={14} />}
-        <span style={{ fontSize: 11, color: NX.faint }}>Saved to Attachments and linked in your reply. Ctrl+V pastes a screenshot straight into the reply.</span>
-      </div>
-      <div style={{ fontSize: 11, color: NX.faint, marginTop: 8 }}>
-        {!hasRichText(body) ? (
-          <>Type <b>@</b> to mention someone - they'll be added to the ticket and told.</>
-        ) : (
-          <span style={{ color: NX.amber, fontWeight: 600 }}>
-            {internal ? 'Your note is added' : 'Your reply is sent'} with your other changes when you click Done (or ⌘/Ctrl+Enter).
-          </span>
-        )}
-      </div>
-      </>)}
-      {pickingReply && (
-        <SavedReplyPicker ticket={ticket} agentEmail={myEmail} nameOf={nameOf}
-          onInsert={insertSaved} onClose={() => setPickingReply(false)} />
-      )}
     </div>
   );
 }

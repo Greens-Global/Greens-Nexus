@@ -18,7 +18,7 @@ import {
 } from './recordingDraft';
 import { NX, FONT, btn, input as inputStyle, PRIORITY_ORDER, PRIORITY_META } from '../tasks/theme';
 import { PrioritySignal } from '../components/StatusLabel';
-import { setPendingOpen } from '../lib/pendingOpen';
+import { openTicketById, useTicketHome } from './ticketHome';
 import { Modal, PersonSelect, PersonMultiSelect, usePeople, useIsMobile } from '../tasks/components';
 import { dialog as appDialog } from '../ui/dialog';
 import { BottomSheet } from '../tasks/MobileTaskBar';
@@ -82,13 +82,14 @@ import { MapSpotIntake, dataUrlToFile } from './TicketMapSpot';
 // picture is attached once the ticket exists, and a photo is asked for.
 // `initial` (Help Center, Oct 2026): { subject, description, type } handed
 // over from help - Ask Nexus's File a Ticket, "How Do I..." - plain text.
-export function CreateTicketModal({ onClose, fromTask = null, onCreated = null, forProperty = null, onBatch = null, mapSpot = null, initial = null }) {
+export function CreateTicketModal({ onClose, fromTask = null, onCreated = null, forProperty: givenProperty = null, onBatch = null, mapSpot: givenSpot = null, initial = null }) {
   // Reachable standalone from Support.jsx without TicketsView ever mounting
   // (its own ticket composer) - needs its own call so intake-field/SLA
   // overrides are loaded before the type-dependent form renders there too.
   useTicketConfig();
   const { createTicket, projects = [], myEmail } = useTasks();
   const { myEmail: roleEmail, can, myGrantedModules } = useRole();
+  useTicketHome({ can, myGrantedModules });   // a recording that ends elsewhere comes back to the right screen
   // Who "me" is - the Requester field's default. The store's copy first, the
   // signed-in identity as the fallback for a form mounted outside the Tasks
   // view (Support), before the store has loaded.
@@ -119,10 +120,15 @@ export function CreateTicketModal({ onClose, fromTask = null, onCreated = null, 
   // form when it reopens - possibly after the user navigated to another view
   // and back. Consumed exactly once per mount via the ref guard.
   const seedRef = useRef(undefined);
-  // A conversion starts from the task, never from a recording draft (which
-  // stays stashed for the form it belongs to).
-  if (seedRef.current === undefined) seedRef.current = fromTask ? null : (takeDraft() || null);
+  // A form opened ABOUT something - a task, a property, a spot on the map, a
+  // question from help - starts from that, never from a stashed draft (which
+  // stays for the plain form it belongs to): an old draft took the property
+  // off a ticket whose form still showed it.
+  if (seedRef.current === undefined) seedRef.current = fromTask || givenProperty || givenSpot || initial ? null : (takeDraft() || null);
   const seed = seedRef.current;
+  // ...and a stashed one brings back what IT was about.
+  const forProperty = givenProperty || seed?.forProperty || null;
+  const mapSpot = givenSpot || seed?.mapSpot || null;
   // Opens on Incident (Neil, Oct 1 2026: "nine times out of ten it is simply
   // an incident") - preselected, still changeable. See defaultIntakeType.
   const initialType = useRef(!fromTask && initial?.type && TICKET_TYPE_ORDER.includes(initial.type)
@@ -318,7 +324,7 @@ export function CreateTicketModal({ onClose, fromTask = null, onCreated = null, 
   useEffect(() => { setDraftUiMounted(true); return () => setDraftUiMounted(false); }, []);
   const onRecChange = (v) => {
     setRecActive(v);
-    if (v) stashDraft({ form, tf, attachments });
+    if (v) stashDraft({ form, tf, attachments, forProperty, mapSpot });
     else finishRecording();
   };
   const onFiles = (e) => {
@@ -508,8 +514,10 @@ export function CreateTicketModal({ onClose, fromTask = null, onCreated = null, 
         : text}
     </span>
   );
+  // Work no field shows: a recording, a pasted picture, a voice note running.
+  const unsaved = !done && (attachments.length > 0 || voiceRec);
   const shell = (text, { footer, extras, children }) => { const title = heading(text); return (isMobile ? (
-    <BottomSheet title={title} onClose={onClose}>
+    <BottomSheet title={title} onClose={onClose} dirty={unsaved}>
       <div style={{ display: 'flex', flexDirection: 'column' }}>{children}</div>
       {/* Pinned to the bottom of the sheet's scroll area: the ticket form is long,
           and Create Ticket must not scroll out of reach. Negative margins + padding
@@ -525,7 +533,7 @@ export function CreateTicketModal({ onClose, fromTask = null, onCreated = null, 
       </div>
     </BottomSheet>
   ) : (
-    <Modal title={title} onClose={onClose} footer={footer}>{children}</Modal>
+    <Modal title={title} onClose={onClose} footer={footer} isDirty={unsaved}>{children}</Modal>
   )); };
 
   const req = <span style={{ color: NX.redInk }}>*</span>;
@@ -544,16 +552,7 @@ export function CreateTicketModal({ onClose, fromTask = null, onCreated = null, 
     const desk = deptName || t.hrDepartmentName || '';
     const forName = onBehalf ? (everyone.find((p) => p.email === requester)?.name || requester) : '';
     const link = `${window.location.origin}/support?ticket=${t.id}`;
-    const openIt = () => {
-      const here = window.location.pathname.split('/')[1];
-      if (here !== 'tickets' && here !== 'support') {
-        setPendingOpen('ticket', t.id);
-        const isDesk = (typeof can === 'function' && can('administrator')) || myGrantedModules?.has?.('tickets');
-        window.dispatchEvent(new CustomEvent('nexus:navigate', { detail: { view: isDesk ? 'tickets' : 'support', sub: null } }));
-      }
-      setTimeout(() => window.dispatchEvent(new CustomEvent('nexus:open-ticket', { detail: { ticketId: t.id } })), 0);
-      onClose();
-    };
+    const openIt = () => { openTicketById(t.id); onClose(); };
     const another = () => {
       setForm(blankForm()); setTf(intakeDefaults(initialType)); setAttachments([]);
       setShowErrors(false); setEquipErr(''); setDone(null);

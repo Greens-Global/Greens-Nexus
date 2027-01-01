@@ -52,6 +52,10 @@ class DoneBatchTests(unittest.TestCase):
                                       priority="medium", requester_email=REQUESTER["email"],
                                       created_at=now_iso(), modified_at=now_iso()))
         self.db.commit()
+        for who in (OTHER,):   # an assignee is on the People list
+            if not T.active_person(self.db, who):
+                self.db.add(models.NexusEmployee(id="e-" + who, first_name="A", last_name="B", work_email=who, status="active", deleted_at=""))
+        self.db.commit()
 
     def tearDown(self):
         import auth
@@ -87,7 +91,7 @@ class DoneBatchTests(unittest.TestCase):
         # Oct 1 (Neil): status moves and priority are not mailed to the
         # requester any more - the reply that came with them is. (Was: one
         # "updated" email naming the status and priority changes.)
-        emails, dms = self._save(AGENT, priority="high", status="pending", comment="<p>Waiting on parts.</p>")
+        emails, dms = self._save(AGENT, priority="high", status="on_hold", comment="<p>Waiting on parts.</p>")
         self.assertEqual(len(emails), 1)
         self.assertEqual(emails[0].args[1], "updated")
         self.assertEqual(emails[0].kwargs["update_kind"], "New comment added")
@@ -95,7 +99,7 @@ class DoneBatchTests(unittest.TestCase):
         self.assertEqual(len(dms), 1)
 
     def test_a_status_and_priority_change_alone_sends_nothing(self):
-        emails, dms = self._save(AGENT, priority="high", status="pending")
+        emails, dms = self._save(AGENT, priority="high", status="on_hold")
         self.assertEqual((emails, dms), ([], []))
 
     def test_a_reply_alone_still_sends_the_conversation_email(self):

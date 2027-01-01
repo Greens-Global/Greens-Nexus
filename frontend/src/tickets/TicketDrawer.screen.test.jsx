@@ -646,7 +646,7 @@ describe('ticket reply and resolution regressions', () => {
     apiMock.getTicketAttachments = vi.fn().mockRejectedValueOnce(new Error('offline'))
       .mockResolvedValueOnce([file]).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce([]);
     vi.spyOn(dialog, 'confirm').mockResolvedValue(true);
-    render(<TicketAttachments ticketId="t1" ticketType="incident" canDelete />);
+    render(<TicketAttachments ticketId="t1" ticketType="incident" canDelete={() => true} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
     await screen.findByText(file.name);
     fireEvent.mouseEnter(screen.getByTitle('View Invoice.pdf'));

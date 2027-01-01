@@ -574,6 +574,40 @@ def _clean_help_topics(groups: Any) -> list:
     return out
 
 
+def merge_help_topics(stored: list, groups: Any) -> list:
+    """`stored` with only the departments `groups` name changed: the
+    `helpTopicsFor` patch, one group per department, each the shape of a
+    `helpTopics` group. A stored group shared by several department names
+    keeps its topics for the names not being saved. No topics = the
+    department has no list. Everything else stays exactly as stored, so two
+    people saving different departments never undo each other."""
+    cleaned = _clean_help_topics(groups)
+    named = [d for g in cleaned for d in g["departments"]]
+    if not all(g["departments"] for g in cleaned) or len(named) != len(set(named)):
+        raise TaxonomyError("Each help-topic group must name its department, once.")
+    _keep_questions(stored, cleaned)
+    out, todo = [], list(cleaned)
+    for g in stored or []:
+        depts = _norm_depts(g)
+        for new in [n for n in todo if depts & set(n["departments"])]:   # in its old place
+            todo.remove(new)
+            out.append(new)
+        rest = [d for d in g.get("departments") or [] if str(d).strip().lower() not in named]
+        if rest or not depts:
+            out.append({**g, "departments": rest})
+    return [g for g in out + todo if g not in cleaned or g["topics"]]
+
+
+def _keep_questions(stored: list, cleaned: list) -> None:
+    """A topic saved without its intake questions keeps the ones it had - a
+    screen that does not edit questions must not wipe them (an explicit empty
+    list still clears them)."""
+    for (gi, ti), before in match_stored_topics(stored, cleaned, renames=False).items():
+        tp = cleaned[gi]["topics"][ti]
+        if "questions" not in tp and isinstance(before.get("questions"), list):
+            tp["questions"] = before["questions"]
+
+
 def topic_area(db: Session, name: str) -> str:
     """The service area of a curated help topic, or "" when `name` is not one
     (an External Links app, or an "Other" answer typed by the requester)."""
@@ -626,9 +660,22 @@ def get_config(db: Session) -> dict:
     return merged
 
 
+def lock(db: Session):
+    """Take the settings row lock before reading for a save
+    (scoped_settings.lock_row), so an overlapping save is never lost."""
+    import scoped_settings
+    return scoped_settings.lock_row(db, _SETTINGS_KEY)
+
+
 def save_config(db: Session, patch: dict, actor_email: str) -> dict:
+    """Merge a PATCH into the stored config. `helpTopics` replaces every
+    department's list; `helpTopicsFor` changes only the departments it names
+    (merge_help_topics)."""
     if not isinstance(patch, dict):
         raise TaxonomyError("Settings must be an object.")
+    if "helpTopics" in patch and "helpTopicsFor" in patch:
+        raise TaxonomyError("Send helpTopics or helpTopicsFor, not both.")
+    lock(db)
     if "types" in patch:
         _validate_types_patch(patch["types"])
     merged = get_config(db)
@@ -651,14 +698,10 @@ def save_config(db: Session, patch: dict, actor_email: str) -> dict:
         merged["typeOrder"] = _clean_type_order(patch["typeOrder"])
     if "helpTopics" in patch:
         cleaned = _clean_help_topics(patch["helpTopics"])
-        # A topic saved without its intake questions keeps the ones it had -
-        # a screen that does not edit questions must not wipe them (an
-        # explicit empty list still clears them).
-        for (gi, ti), before in match_stored_topics(merged["helpTopics"], cleaned, renames=False).items():
-            tp = cleaned[gi]["topics"][ti]
-            if "questions" not in tp and isinstance(before.get("questions"), list):
-                tp["questions"] = before["questions"]
+        _keep_questions(merged["helpTopics"], cleaned)
         merged["helpTopics"] = cleaned
+    if "helpTopicsFor" in patch:
+        merged["helpTopics"] = merge_help_topics(merged["helpTopics"], patch["helpTopicsFor"])
     if "companyField" in patch and isinstance(patch["companyField"], dict):
         incoming = patch["companyField"]
         merged["companyField"] = {

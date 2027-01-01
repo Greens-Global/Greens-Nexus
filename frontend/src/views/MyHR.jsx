@@ -79,6 +79,9 @@ const ASK_CHOICES = [
   { key: 'question', label: 'Question for HR', hint: 'Policies, pay, benefits or leave', Icon: CircleHelp },
   { key: 'other', label: 'Something Else', hint: 'Anything else for HR', Icon: MessageSquare },
 ];
+// The server's limit (backend/hr_tickets.py MESSAGE_MAX). Said before sending,
+// never a maxLength: that cuts a pasted letter without a word.
+const ASK_MAX = 20000;
 // What each kind is called on the ticket (hr_tickets.KIND_LABEL) - the row title.
 const ASK_KIND_LABEL = { document: 'Document Update', profile: 'Profile Change', question: 'HR Question', other: 'Other HR Request' };
 
@@ -430,8 +433,9 @@ export function MyHROverview({ onOpenTimeOff, onOpenPurchase, clock = null, focu
     </div>
   );
 
+  const askOver = askForm.message.trim().length > ASK_MAX;
   const submitAsk = async () => {
-    if (!askForm.message.trim()) return;
+    if (!askForm.message.trim() || askOver) return;
     // Crisis support (11/02/2026): resources card first when the message
     // expresses suicidal intent or self-harm; the request is still sent.
     await crisisCheck(askForm.message);
@@ -900,7 +904,13 @@ export function MyHROverview({ onOpenTimeOff, onOpenPurchase, clock = null, focu
                         <textarea className="form-input" rows={3} style={{ ...input, resize: 'vertical' }} value={askForm.message} autoFocus
                           placeholder='e.g. "My visa was renewed - please update my right-to-work document."'
                           onPaste={e => { const [f] = filesFromPaste(e); if (f) { e.preventDefault(); setAskFile(f); } }}
+                          aria-invalid={askOver || undefined} aria-describedby={askOver ? 'ask-hr-too-long' : undefined}
                           onChange={e => setAskForm(f => ({ ...f, message: e.target.value }))} />
+                        {askOver && (
+                          <div id="ask-hr-too-long" role="alert" style={{ fontSize: 12, color: 'hsl(var(--color-red))', marginTop: 4 }}>
+                            Your message is {askForm.message.trim().length.toLocaleString('en-US')} characters - keep it to {ASK_MAX.toLocaleString('en-US')}, or attach it as a document.
+                          </div>
+                        )}
                         <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 4 }}>
                           Only you, HR and anyone you add can see this request. Attach a document, or press Ctrl+V to paste a screenshot.
                         </div>
@@ -920,7 +930,7 @@ export function MyHROverview({ onOpenTimeOff, onOpenPurchase, clock = null, focu
                           )}
                           <div style={{ flex: 1 }} />
                           <button className="secondary-btn" onClick={() => setAskOpen(false)} disabled={askBusy}>Cancel</button>
-                          <button className="primary-btn" onClick={submitAsk} disabled={askBusy || !askForm.message.trim()}>
+                          <button className="primary-btn" onClick={submitAsk} disabled={askBusy || askOver || !askForm.message.trim()}>
                             {askBusy ? <><Spinner size={13} /> Sending…</> : 'Send to HR'}
                           </button>
                         </div>

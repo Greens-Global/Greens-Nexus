@@ -75,8 +75,8 @@ function ExplainView({ view, prev, ctx, onPush, onBack, onClose }) {
   if (view.kind === 'lines') {
     const v = view;
     const gls = (v.gls || []).filter(Boolean);
-    const queries = gls.map((gl) => lineQuery({ account: gl, drill: { from: v.from, to: v.to, book: ctx.book }, entities: v.entities || [] }));
-    const report = gls.length === 1 ? { account: gls[0], accountName: v.title, from: v.from, to: v.to, book: ctx.book, entities: v.entities || [] } : null;
+    const queries = gls.map((gl) => lineQuery({ account: gl, drill: { from: v.from, to: v.to, book: v.book || ctx.book }, entities: v.entities || [] }));
+    const report = gls.length === 1 ? { account: gls[0], accountName: v.title, from: v.from, to: v.to, book: v.book || ctx.book, entities: v.entities || [] } : null;
     return (
       <Suspense fallback={null}>
         <LinesPanel title={v.title} caption={!v.from ? `Balance through ${fmtMDY(v.to)}` : my(v.from) === my(v.to) ? my(v.to) : `${my(v.from)} - ${my(v.to)}`} queries={queries} report={report}

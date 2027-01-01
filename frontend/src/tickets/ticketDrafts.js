@@ -63,6 +63,15 @@ export function toLane(r, note) {
   return { body, internal: !!note, ...(other ? { other } : null) };
 }
 
+/** `html` added after the words of ONE side (`note` = Internal Note), whichever
+ *  side is on screen - an upload that ends after the switch was flipped goes
+ *  where it was started and never flips the box back. */
+export function addToLane(r, note, html) {
+  const cur = r || EMPTY;
+  const key = !!cur.internal === !!note ? 'body' : 'other';
+  return { ...cur, [key]: hasRichText(cur[key]) ? `${cur[key]}${html}` : html };
+}
+
 /** What a sent reply or note leaves behind: nothing on its own side, and
  *  the other side's words untouched. */
 export function afterSent(r) {
@@ -131,9 +140,9 @@ export function useTicketReplyDraft(ticketId, owner) {
 // is not - it is the draft above. The open drawer notes what it holds
 // (the way it notes its ticket in recordingDraft.js) so the screens that
 // host it can word their own question (drawerGuard.confirmSwitchTicket).
-let held = null;   // { id, edits, reply } for the drawer that is open
+let held = null;   // { id, edits, reply, voice } for the drawer that is open
 
-export function noteHeld(id, edits, reply) { held = { id, edits: !!edits, reply: !!reply }; }
+export function noteHeld(id, edits, reply, voice = false) { held = { id, edits: !!edits, reply: !!reply, voice: !!voice }; }
 // Only if still this drawer's note - drawer B can mount before A's cleanup runs.
 export function clearHeld(id) { if (held?.id === id) held = null; }
 export function heldNow() { return held; }
@@ -141,7 +150,13 @@ export function heldNow() { return held; }
 /** The words for leaving a ticket that holds unsaved work, or null when it
  *  holds none. `leaving`: what the confirm button does ('Close' the drawer,
  *  or 'Continue' to wherever the person was going). */
-export function leaveQuestion({ edits, reply } = {}, leaving = 'Continue') {
+export function leaveQuestion({ edits, reply, voice } = {}, leaving = 'Continue') {
+  if (voice) {
+    return {
+      message: `A voice note is still recording. Leave now and it is lost${edits ? ', with your unsaved changes' : ''}.${reply ? ' Your reply is kept as a draft.' : ''}`,
+      opts: { title: 'Discard the Voice Note?', confirmText: 'Discard', cancelText: 'Keep Recording', danger: true },
+    };
+  }
   if (edits) {
     return {
       message: `Discard your changes to this ticket? Nothing has been saved or sent yet.${reply ? ' Your reply is kept as a draft.' : ''}`,

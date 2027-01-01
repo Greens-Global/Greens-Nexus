@@ -46,6 +46,9 @@ export function listOwnsKey(e, ownsDialog = false) {
   if (taskDrawerOpen()) return false;
   if (inField(e.target)) return false;
   if (!ownsDialog && inDialog(e.target)) return false;
+  // Enter presses the button it is on, in a row too (Take It, Reply, Status).
+  // A row's own title is the row: the highlight opens.
+  if (e.key === 'Enter' && closest(e.target, 'button, a') && !closest(e.target, '.tk-move-open')) return false;
   return !onControl(e.target);
 }
 
@@ -62,7 +65,15 @@ export function useListKeys({ ids, enabled = true, onOpen, openId = null, onMove
   // Read through a ref (synced after each render) so the one window listener
   // never goes stale and is never re-bound on every render.
   const ref = useRef({ ids, onOpen, openId, onMove });
-  useEffect(() => { ref.current = { ids, onOpen, openId, onMove }; });
+  // In the pane the open ticket IS the position, however it was opened (a
+  // click, Previous / Next), so Enter never goes back to an older highlight.
+  const lastOpen = useRef(null);
+  useEffect(() => {
+    ref.current = { ids, onOpen, openId, onMove };
+    if (openId === lastOpen.current) return;
+    lastOpen.current = openId;
+    if (onMove && openId != null) curRef.current = openId;
+  });
   // A move whose dirty guard is still asking - further moves wait for it.
   const pendingRef = useRef(false);
 

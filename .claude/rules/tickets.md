@@ -164,3 +164,34 @@ paths:
   changed. Create a Ticket and the phone use New Task's `PersonSelect` and
   `PersonMultiSelect`. Never a people picker or a field row of the ticket's own.
   A long value wraps in this column; nothing is cut short.
+- **The ticket review (Neil, 12/31/2026: "Fix all these issues in one big PR").**
+  **Only Tickets access works the desk** (Neil: "yes"; `ticket_roles.py`,
+  `tickets_access_only_once`): a Tasks grant alone no longer opens every
+  ticket. Everyone still raises and follows their own, and an ASSIGNEE works
+  their ticket with no grant at all (`_may_patch_ticket`).
+  **"It is still broken" on a Resolved ticket is owed an answer** (Neil:
+  "yes"): a requester's public reply later than `resolved_at` is Needs Reply
+  and Your Move (`_needs_reply`, `moveOf`) and holds the auto-close. It stays
+  Resolved - nothing is ever reopened by code; a Closed ticket is never owed.
+  **An edit is held to what filing accepts** (`_clean_patch`,
+  `_guard_patch_people`, `test_ticket_edit_rules.py`): a real status, type and
+  priority, our storage for images, an assignee on the People list, never an
+  assignee picked by the requester, and stars only from the requester, on
+  somebody else's finished work. `resolved_at` is the server's.
+  **A reply needs only being on the ticket**; everything else needs the desk,
+  the requester or the assignee. **An internal note from someone who may not
+  write one is a 403, never a public reply.**
+  **A file follows its note** (`task_attachments.internal`, `ticket_files.py`):
+  a note's pictures and a repair's invoice are hidden from whoever may not
+  read internal notes. A new place that lists a ticket's files asks
+  `ticket_files.desk_side`.
+  **Undo of an assignment** is `POST /task-tickets/{id}/undo-assign`, never a
+  second save: owner and status go back together, quietly, for 10 minutes.
+  **Nobody approves their own request**, an Administrator included; an
+  approved or rejected request mails its requester.
+  **Ask HR is never opened through Act As**, whichever screen or route asks:
+  `ticket_confidential.may_read` / `may_work` answer no.
+  **Ticket settings save only what changed**: `helpTopicsFor` (the changed
+  departments), `agentEmailsByCompany` by company (an empty list clears one),
+  so two managers never undo each other. **Default CC** is one copy an event,
+  never on an Ask HR ticket.

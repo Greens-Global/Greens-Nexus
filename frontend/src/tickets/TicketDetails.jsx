@@ -28,6 +28,7 @@ import {
 } from './ticketMeta';
 import { FirstResponseIndicator } from './TicketAtoms';
 import { groundFor } from './faceGround';
+import { openTicketById } from './ticketHome';
 import { Prop } from '../tasks/taskSheet/TaskFields';
 
 const lower = (s) => String(s || '').trim().toLowerCase();
@@ -153,14 +154,12 @@ function useDirectoryRow(email) {
   return row;
 }
 
-const openTicket = (id) => window.dispatchEvent(new CustomEvent('nexus:open-ticket', { detail: { ticketId: id } }));
-
 // `history`: the requester's tickets of the last year the list already holds
 // (the drawer filters them - nothing new is asked of the server). The year
 // line opens them in place, newest first; without any it stays plain words.
 const HISTORY_SHOWN = 8;
 
-export function RequesterBlock({ t, nameOf, personById, myEmail = '', context = null, onOpenTicket = openTicket, extra = null, history = [] }) {
+export function RequesterBlock({ t, nameOf, personById, myEmail = '', context = null, onOpenTicket = openTicketById, extra = null, history = [] }) {
   const email = t.requesterId || '';
   const row = useDirectoryRow(email);
   const [showYear, setShowYear] = useState(false);
@@ -224,7 +223,7 @@ export function MoreToggle({ open, onToggle, controls }) {
 
 /** A resolved ticket like this one. `onUse(noteText)` puts its fix in the
  *  reply box, in Resolve mode, for editing - it never sends. */
-export function SolvedBefore({ solved, nameOf, onUse = null, onOpenTicket = openTicket }) {
+export function SolvedBefore({ solved, nameOf, onUse = null, onOpenTicket = openTicketById }) {
   if (!solved || !solved.id) return null;
   const note = richToPlain(solved.resolutionNote || '');
   const by = solved.resolvedByName || (solved.resolvedById ? (nameOf(solved.resolvedById) || solved.resolvedById) : '');

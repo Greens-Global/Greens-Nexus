@@ -244,6 +244,27 @@ class TicketReportTests(unittest.TestCase):
         self.assertEqual(k["breachedNow"],
                          sum(1 for t in self.db.query(models.TaskTicket).all() if S.breached(t, NOW)))
 
+    def test_a_first_reply_is_judged_while_the_ticket_is_being_worked(self):
+        start = datetime(2026, 10, 13, 16, 0, tzinfo=timezone.utc)
+        late = self.ticket(start, priority="urgent", first_response_at=S.iso(start + h(20)))    # 4 h target
+        ontime = self.ticket(start, priority="urgent", first_response_at=S.iso(start + h(1)))
+        silent = self.ticket(start, priority="urgent")
+        for t in (late, ontime, silent):
+            S.set_status(t, "in_progress", start + h(21))
+        got = [R._Fact(t, NOW).fr_met(NOW) for t in (late, ontime, silent)]
+        self.assertEqual(got, [False, True, None])   # no reply yet but being worked: not "Reply Overdue"
+        own = self.ticket(start, requester=AGENT, first_response_at=S.iso(start + h(1)))
+        self.assertIsNone(R._Fact(own, NOW).fr_met(NOW))
+
+    def test_the_weekly_email_is_words_not_tiles(self):
+        start = datetime(2026, 10, 13, 16, 0, tzinfo=timezone.utc)
+        self.ticket(start, priority="urgent")
+        rep = R.build_report(self.db, SUP, start=WEEK[0], end=WEEK[1], now=NOW)
+        _subject, html = R.render_email(rep, "Sam", "https://nexus.example")
+        self.assertIn("1 created, 0 resolved, 1 open now", html)
+        for banned in ("text-transform:uppercase", "border-left", "width='25%'"):
+            self.assertNotIn(banned, html)
+
     def test_reopened_counts_each_ticket_once(self):
         start = datetime(2026, 10, 13, 16, 0, tzinfo=timezone.utc)
         t = self.ticket(start)

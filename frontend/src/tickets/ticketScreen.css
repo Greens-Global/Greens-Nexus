@@ -78,6 +78,8 @@
 .tks-res-head { color: var(--ok-fg); font-weight: 600; }
 .tks-res-head svg { vertical-align: -3px; margin-right: 6px; }
 .tks-res-note { margin: 4px 0 0; font-size: var(--fs-read); line-height: 1.6; color: var(--nx-ink); white-space: pre-wrap; max-width: 68ch; }
+.tks-star { position: relative; display: grid; cursor: pointer; border-radius: 4px; }
+.tks-star:has(:focus-visible) { outline: 2px solid var(--wk-brand); outline-offset: 2px; }
 .tks-res-acts { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
 
 /* ── The reply box: the one raised surface ──────────────────────────────── */

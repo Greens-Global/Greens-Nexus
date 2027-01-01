@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { today, slaState, firstResponseState, fmtDueAt, slaMet, slaSortKey } from './ticketMeta';
+import { today, slaState, firstResponseState, fmtDueAt } from './ticketMeta';
 
 // Honest SLA (Oct 2026): the client and the server agree on the deadline as a
 // MOMENT. The server sends slaDueAt (ticket_sla.py - created + target hours +
@@ -58,18 +58,6 @@ describe('SLA honest to the hour', () => {
     expect(fmtDueAt({ slaDueOn: '2026-10-19' })).toBe('10/19/2026');
     expect(fmtDueAt({})).toBe('-');
   });
-
-  it('sorts by the deadline and judges SLA met to the minute', () => {
-    const running = slaSortKey({ slaDueAt: '2026-10-25T22:00:00+00:00', status: 'open' });
-    const paused = slaSortKey({ slaDueAt: '2026-10-19T22:00:00+00:00', status: 'waiting_user', slaPaused: true });
-    expect(running < paused).toBe(true);   // paused tickets sort after the running ones
-    expect(slaSortKey({ slaDueAt: '2026-10-19T22:00:00+00:00', status: 'open' }) < running).toBe(true);
-    expect(slaSortKey({ slaDueOn: '2026-10-19', status: 'open' })).toBe('02026-10-19');
-    expect(slaSortKey({ status: 'open' })).toBe('');
-    expect(slaMet({ slaDueAt: '2026-10-19T22:00:00+00:00', resolvedAt: '2026-10-19T21:59:00+00:00' })).toBe(true);
-    expect(slaMet({ slaDueAt: '2026-10-19T22:00:00+00:00', resolvedAt: '2026-10-19T22:01:00+00:00' })).toBe(false);
-    expect(slaMet({ slaDueOn: '2026-10-19', resolvedAt: '2026-10-19T23:00:00+00:00' })).toBe(true);
-  });
 });
 
 describe('first response', () => {
@@ -85,5 +73,8 @@ describe('first response', () => {
     expect(firstResponseState({ status: 'open' })).toBe('none');
     // Filed by the assignee for themselves: no first-response clock.
     expect(firstResponseState({ ...base, requesterId: 'a@x.com', assigneeId: 'A@x.com' })).toBe('none');
+    // Nor one somebody is already working (Neil, 11/05/2026).
+    expect(firstResponseState({ ...base, status: 'in_progress', assigneeId: 'b@x.com' })).toBe('none');
+    expect(firstResponseState({ ...base, status: 'in_progress' })).toBe('overdue');
   });
 });

@@ -279,11 +279,11 @@ const dayOf = (s) => {
 // stand right after Filters and Export CSV just before + New, on the one
 // toolbar line (Neil, 12/09/2026); without them (a phone, a test) the
 // controls keep their own row at the top of the report.
-export default function TicketReports({ listFilters = {}, filterLabels = [], companies = [], toolbar = null }) {
+export default function TicketReports({ listFilters = {}, filterLabels = [], companies = [], toolbar = null, initialPreset = 'last_30' }) {
   // The viewer's zone and today there, from the server: the presets count
   // days the way the server buckets them, not the way this browser does.
   const [meta, setMeta] = useState(null);
-  const [preset, setPreset] = useState('last_30');
+  const [preset, setPreset] = useState(initialPreset);
   const [customRange, setCustom] = useState(null);
   const [company, setCompany] = useState('');
   const [state, setState] = useState({ loading: true, error: null, data: null });

@@ -409,13 +409,6 @@ const msOf = (iso) => {
 };
 export const slaPaused = (t) => !CLOSED_STATES.includes(t.status)
   && (!!t.slaPaused || SLA_PAUSED_STATES.includes(t.status) || t.approvalStatus === 'pending');
-// What the Due Date column sorts on: the deadline, else the old date - with
-// paused tickets after the running ones (their deadline is not ticking).
-export const slaSortKey = (t) => {
-  const due = t.slaDueAt || t.slaDueOn || '';
-  if (!due) return '';
-  return `${t.slaDueAt && slaPaused(t) ? 1 : 0}${due}`;
-};
 // "10/19/2026 3:00 PM" - the deadline is a moment; a row without one shows its date.
 export function fmtDueAt(t) {
   if (t?.slaDueAt) return `${formatDate(asUtc(t.slaDueAt))} ${formatTime(asUtc(t.slaDueAt))}`;
@@ -445,19 +438,20 @@ export function slaState(t, now = Date.now()) {
   if (t.slaDueOn <= soon) return 'at_risk';
   return 'ok';
 }
-// Was the SLA met? Resolved by the deadline (to the minute), else by the date.
-export function slaMet(t) {
-  if (!t.resolvedAt) return false;
-  if (t.slaDueAt) return msOf(t.resolvedAt) <= msOf(t.slaDueAt);
-  return !!t.slaDueOn && t.resolvedAt.slice(0, 10) <= t.slaDueOn;
+// Does a first-response clock run on this ticket at all? Not on your own
+// ticket, nor on one assigned and In Progress (Neil, 11/05/2026) - mirrors
+// ticket_sla.first_response_applies. ONE test for every reader of that clock.
+export function firstResponseApplies(t) {
+  const assignee = (t.assigneeId || '').toLowerCase();
+  if (assignee && t.status === 'in_progress') return false;
+  return !t.requesterId || t.requesterId.toLowerCase() !== assignee;
 }
 // The first-response clock: 'responded' | 'due' | 'overdue' | 'paused' | 'none'.
 // Resolved / closed without a reply is 'none' - the clock stopped.
-// A ticket its own assignee filed for themselves has no first-response clock.
 export function firstResponseState(t) {
   if (t.firstResponseAt) return 'responded';
   if (!t.firstResponseDueAt || CLOSED_STATES.includes(t.status)) return 'none';
-  if (t.requesterId && t.requesterId.toLowerCase() === (t.assigneeId || '').toLowerCase()) return 'none';
+  if (!firstResponseApplies(t)) return 'none';
   if (slaPaused(t)) return 'paused';
   return msOf(t.firstResponseDueAt) < Date.now() ? 'overdue' : 'due';
 }
@@ -498,12 +492,8 @@ export function nextClock(t, now = Date.now()) {
       title: known ? `Paused since ${fmtMoment(t.slaPausedAt)}` : 'SLA clock paused',
     };
   }
-  // No reply clock on your own ticket, nor on one assigned and In Progress
-  // (Neil, 11/05/2026) - mirrors ticket_sla.first_response_applies.
-  const selfServed = (!!t.requesterId && t.requesterId.toLowerCase() === (t.assigneeId || '').toLowerCase())
-    || (t.status === 'in_progress' && !!t.assigneeId);
   let kind; let at; let title; let riskMs;
-  if (!t.firstResponseAt && t.firstResponseDueAt && !selfServed) {
+  if (!t.firstResponseAt && t.firstResponseDueAt && firstResponseApplies(t)) {
     kind = 'reply'; at = msOf(t.firstResponseDueAt);
     title = `First response due ${fmtMoment(t.firstResponseDueAt)}`;
     riskMs = Math.max(1, (FIRST_RESPONSE_HOURS[t.priority] ?? 24) / 4) * HOUR_MS;
@@ -794,16 +784,6 @@ const SERVICE_DEFAULT_TYPES = Object.keys(TICKET_TYPE_META).filter((t) => t !== 
 
 // Does this service question apply to this ticket type?
 export const serviceFieldApplies = (f, type) => (f.types || SERVICE_DEFAULT_TYPES).includes(type);
-
-// The service questions to ASK for an area on a ticket of this type. Same
-// contract as intakeFields: a retired one stays in SERVICE_FIELDS so a ticket
-// that captured it still shows the answer, but nobody is asked again.
-//
-// No type -> no service questions. The type is half of what decides whether a
-// question is meaningful, so answering with the whole area's list before one is
-// chosen would show questions the finished ticket may never have asked.
-export const serviceFields = (area, type) => (SERVICE_FIELDS[area] || [])
-  .filter((f) => !f.retired && type && serviceFieldApplies(f, type));
 
 // Field defs with their dynamic options filled in. `sites` is [{id,name}] from
 // api.getTicketSites().

@@ -49,6 +49,7 @@ const CashTab = screen(() => import('../components/accounting/dashboard/CashTab'
 const PerformanceTab = screen(() => import('../components/accounting/dashboard/PerformanceTab'));
 const CloseTab = screen(() => import('../components/accounting/dashboard/CloseTab'));
 const DataTab = screen(() => import('../components/accounting/dashboard/DataTab'));
+const IntercompanyTab = screen(() => import('../components/accounting/IntercompanyTab'));
 const BudgetTab = screen(() => import('../components/accounting/BudgetTab'));
 const PartnersTab = screen(() => import('../components/accounting/PartnersTab'));
 const AllocationsTab = screen(() => import('../components/accounting/AllocationsTab'));
@@ -328,7 +329,7 @@ const DASH_PROVIDER_SUBS = [...DASH_SUBS, 'data', 'intercompany', 'investments']
 const SCREEN_OF = {
   dashboard: OverviewTab, reporting: ReportCenter, overview: OverviewTab, cash: CashTab, performance: PerformanceTab, close: CloseTab, reports: ReportCenter,
   'report-builder': ReportBuilder, packages: PackagesTab, mri: MriTab, loans: LoansTab, pfs: PfsTab, data: DataTab,
-  intercompany: DataTab, investments: DataTab, access: AccessTab, budget: BudgetTab, partners: PartnersTab,
+  intercompany: IntercompanyTab, investments: DataTab, access: AccessTab, budget: BudgetTab, partners: PartnersTab,
   customers: PartnersTab, allocations: AllocationsTab, mre: MreTab, imports: ImportHub, ama: AskAccountantTab, reclassify: ReclassifyTab, [AMA_PUSH]: AmaPushPage,
   'mgmt-fees': ManagementFeesTab, profitability: ProfitabilityReport, compensation: CompensationReport,
   'payroll-summary': PayrollSummary, 'gl-accounts': GlAccountsTab, entities: EntitiesTab, 'manual-je': ManualJournalEntries, 'write-entries': JournalEntries, recurring: RecurringOverview,
@@ -619,8 +620,8 @@ export default function Accounting({ activeSub, onSubChange }) {
                 {sub === 'mri' && <MriTab canEdit={canEdit} canDelete={canManage} />}
                 {sub === 'loans' && <LoansTab canEdit={canEdit} />}
                 {sub === 'pfs' && canPfs && <PfsTab canEdit={canPfsEdit} />}
-                {sub === 'data' && canEdit && <DataTab exclude={['loans', 'intercompany', 'holdings']} />}
-                {sub === 'intercompany' && canEdit && <DataTab key="intercompany" only={['intercompany']} />}
+                {sub === 'data' && canEdit && <DataTab exclude={['loans', 'holdings']} />}
+                {sub === 'intercompany' && canEdit && <IntercompanyTab />}
                 {sub === 'investments' && canEdit && <DataTab key="investments" only={['holdings']} />}
                 {sub === 'access' && canManage && <AccessTab />}
                 {sub === 'budget' && <BudgetTab canEdit={canEdit} />}

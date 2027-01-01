@@ -31,6 +31,7 @@ import auth
 import maintenance_services
 import models
 import property_links
+import ticket_roles
 from auth import get_current_user
 from database import get_db
 from routers import tickets as T
@@ -133,7 +134,8 @@ def _latest_public(db: Session, ids: list) -> dict:
     Latest Comment column. Internal notes never leave the desk, and Asset
     Management viewers are not the desk."""
     import ticket_notify
-    ids = [i for i in ids if i not in ticket_notify.clashing_ids(db, ids)]   # a task's thread is not theirs
+    clash = ticket_notify.clashing_ids(db, ids)   # a task's thread is not theirs
+    ids = [i for i in ids if i not in clash]
     if not ids:
         return {}
     C = models.TaskComment
@@ -234,7 +236,7 @@ def property_tickets(property_id: str, user: dict = Depends(require_asset_read),
         raise HTTPException(404, "Property not found")
     ids = property_links.group_ids(db, prop, user)        # private / deleted parcels left out
     rows = db.query(models.TaskTicket).filter(models.TaskTicket.property_asset_id.in_(ids)).all()
-    scope = auth.company_scope(user, db)   # company wall - same confinement as the desk queue (list_tickets)
+    scope = auth.company_scope(user, db)   # the ordinary wall, on purpose: ticket_property_company
     if scope is not None:
         rows = [t for t in rows if (t.company_id or "") in scope]
     by_id = {t.id: t for t in rows}
@@ -316,8 +318,7 @@ def follow_property_ticket(property_id: str, ticket_id: str, user: dict = Depend
          .with_for_update().first())
     if t is None or (t.property_asset_id or "") not in property_links.group_ids(db, prop, user):
         raise HTTPException(404, "That ticket is not at this property.")
-    import auth
-    auth.assert_company(t.company_id or "", user, db)
+    ticket_roles.assert_company(t.company_id or "", user, db)
     me = (user.get("email") or "").strip().lower()
     if me not in {(w or "").lower() for w in (t.watcher_emails or [])}:
         t.watcher_emails = [*(t.watcher_emails or []), me]
@@ -444,8 +445,7 @@ def add_maintenance_record(property_id: str, ticket_id: str, body: MaintenanceRe
     t = (db.query(models.TaskTicket).filter(models.TaskTicket.id == ticket_id).with_for_update().first())
     if t is None or (t.property_asset_id or "") not in property_links.group_ids(db, prop, user):
         raise HTTPException(404, "That ticket is not at this property.")
-    import auth
-    auth.assert_company(t.company_id or "", user, db)
+    ticket_roles.assert_company(t.company_id or "", user, db)
     if (t.status or "") not in property_links.CLOSED_STATES:
         raise HTTPException(409, "Only a resolved ticket can be added to the maintenance record.")
     if not property_links.is_maintenance_record(t):
@@ -491,8 +491,10 @@ def add_maintenance_record(property_id: str, ticket_id: str, body: MaintenanceRe
         ticket_sla.set_status(t, "closed")   # stops the SLA clock
     t.modified_at = now
     if doc_url:
+        # Internal: it names the cost, which is the desk's (Neil, 12/06/2026).
+        # Asset Management shows it from the record itself (_record_out).
         db.add(models.TaskAttachment(id=gen_id(), task_id=t.id, name=rec.doc_name or "Invoice", size="",
-                                     kind="doc", url=doc_url, added_at=now, added_by=me))
+                                     kind="doc", url=doc_url, added_at=now, added_by=me, internal=True))
     log_activity(db, type="maintenance_recorded", actor_email=me, entity_kind="ticket", entity_id=t.id,
                  entity_code=t.code, entity_title=t.subject,
                  detail=f"added this ticket to {t.property_name}'s maintenance record and closed it")
@@ -705,7 +707,6 @@ def schedule_options(property_id: str, user: dict = Depends(require_asset_read),
     vehicles and equipment with their readings, and whether the caller may
     name an assignee (the service desk only, as at ticket intake)."""
     import ticket_property_link
-    import ticket_roles
     import ticket_taxonomy
     prop = _require_manage(db, user, property_id)
     scope = auth.company_scope(user, db)
@@ -756,7 +757,6 @@ def ticket_warranties_read(ticket_id: str, user: dict = Depends(get_current_user
     """The warranties in force on the ticket's property and machine, for
     whoever may open the ticket - and its warranty-work mark. Never an Ask HR
     ticket (it is 404 here, as everywhere outside HR)."""
-    import ticket_roles
     import ticket_warranties
     t = T._ticket_or_404(db, ticket_id)
     T._require_ticket_participant(db, user, t)
@@ -776,7 +776,6 @@ def ticket_warranty_work(ticket_id: str, body: WarrantyWorkBody, user: dict = De
                          db: Session = Depends(get_db)):
     """Mark (or clear) the ticket's work as warranty work - the desk's call,
     made by a person on Resolve; nothing marks it by itself."""
-    import ticket_roles
     import ticket_warranties
     t = T._ticket_or_404(db, ticket_id, lock=True)
     T._require_ticket_participant(db, user, t)

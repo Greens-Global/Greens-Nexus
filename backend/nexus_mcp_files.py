@@ -13,7 +13,7 @@ stranger's is "not found".
 
 A ticket's files are the PUBLIC side only, whoever asks, as get_ticket keeps to
 public replies. An attachment row does not say which reply it came with, so
-what is left out is worked out here (`_desk_side`): a file an internal note
+what is left out is worked out in `ticket_files.desk_side`: a file an internal note
 shows or links to, a file a deleted internal note may have carried, and a
 maintenance record's invoice (it names the cost, which is the desk's).
 
@@ -24,12 +24,9 @@ an address anywhere else is never fetched - and `FILE_MAX` at most.
 from __future__ import annotations
 
 import base64
-import html
 import io
-import json
 import re
 import threading
-from datetime import datetime, timedelta, timezone
 from urllib.parse import unquote
 
 import httpx
@@ -37,6 +34,7 @@ from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 import models
+import ticket_files as desk_files   # `ticket_files` here is a tool
 import underwriting_reading as R
 
 TEXT_MAX = 12_000                   # characters a part, as underwriting_package_file
@@ -106,7 +104,8 @@ def _file(fid: str, name: str, raw: str, url: str, size: str = "", by: str = "",
 
 
 def _of(a: models.TaskAttachment) -> dict:
-    return _file(a.id, a.name, a.kind, a.url, a.size, a.added_by, a.added_at)
+    f = desk_files.of(a)
+    return {**f, "name": "File" if _ours(f["name"]) else (f["name"] or "File")}
 
 
 def _named(f: dict) -> str:
@@ -144,45 +143,6 @@ def _task(args: dict, user: dict, db: Session):
     return t, [_of(a) for a, _, _ in tasks.current_versions(rows)]
 
 
-def _when(s):
-    try:
-        d = datetime.fromisoformat((s or "").replace("Z", "+00:00"))
-        return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
-    except ValueError:
-        return None
-
-
-def _desk_side(db: Session, t):
-    """A test for "this file is the desk's": shown in an internal note, maybe
-    carried by one that was deleted, or a maintenance record's invoice."""
-    from routers import tickets
-    C, A, M = models.TaskComment, models.TaskActivity, models.TicketMaintenanceRecord
-    notes = [unquote(html.unescape(c.body or "")) for c in
-             db.query(C).filter(C.task_id == t.id, C.internal.is_(True)).all()]
-    invoices = {r.doc_url for r in db.query(M.doc_url).filter(M.ticket_id == t.id).all() if r.doc_url}
-    gone = []                      # (author, when it was written) of each deleted internal note
-    for a in db.query(A).filter(A.entity_kind == "ticket", A.entity_id == t.id, A.type == "comment_deleted").all():
-        if tickets._is_internal_activity(a.detail):
-            d = json.loads(a.detail)
-            gone.append(((d.get("author") or "").lower(), _when(d.get("createdAt"))))
-
-    def needle(url: str) -> str:
-        from routers import files as F
-        parsed = F.parse_public_url(url)
-        return unquote("/".join(parsed) if parsed else url)
-
-    def test(f: dict) -> bool:
-        if f["url"] in invoices or (f["url"] and any(needle(f["url"]) in n for n in notes)):
-            return True
-        # A deleted note's pictures stay on the ticket and nothing ties them to it: what its author
-        # added in the day before it (a reply's files go up while it is written) cannot be told apart.
-        at = _when(f["at"])
-        return any(who and f["by"] == who and (at is None or note is None
-                                       or note - timedelta(days=1) <= at <= note + timedelta(minutes=10))
-                   for who, note in gone)
-    return test
-
-
 def _ticket(args: dict, user: dict, db: Session):
     """get_ticket's own gate (nexus_mcp_tools._get_ticket), then the public side of its files."""
     import nexus_mcp_tools as T
@@ -202,7 +162,7 @@ def _ticket(args: dict, user: dict, db: Session):
     for n, u in enumerate(t.images or [], start=1):
         if isinstance(u, str) and u.strip() and u.strip() not in seen:
             files.append(_file(f"image-{n}", f"Picture {n}", "image", u.strip(), at=t.created_at))
-    desk = _desk_side(db, t)
+    desk = desk_files.desk_side(db, t)
     return t, [f for f in files if not desk(f)]
 
 

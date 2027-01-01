@@ -184,6 +184,47 @@ describe('Ticket card on a phone - an agent', () => {
     } finally { clearReplyDraft('t45', 'agent@example.com'); }
   });
 
+  it('says the reply WAS sent when only the status is refused', async () => {
+    const { setReplyDraft, clearReplyDraft } = await import('./ticketDrafts');
+    const { dialog } = await import('../ui/dialog');
+    const told = vi.spyOn(dialog, 'alert').mockImplementation(() => {});
+    updateTicket.mockImplementation((id, p) => (p.status ? Promise.reject(new Error('locked')) : Promise.resolve({ ...TICKET })));
+    setReplyDraft('t45', 'agent@example.com', { body: '<p>Booked for tomorrow.</p>', internal: false });
+    try {
+      render(<TicketDrawer ticketId="t45" onClose={() => {}} />);
+      await settle();
+      await act(async () => { fireEvent.click(screen.getByTestId('ticket-phone-send-wait')); });
+      await settle();
+      expect(told.mock.calls[0][0]).toMatch(/Your reply was sent, but/);
+    } finally { clearReplyDraft('t45', 'agent@example.com'); }
+  });
+
+  it('shows the hand-off note under the assignee', async () => {
+    TICKET = { ...IN_PROGRESS, handoffNote: 'Gate code is at the desk', handoffById: 'req@example.com', handoffAt: '2026-11-03T14:10:00Z' };
+    render(<TicketDrawer ticketId="t45" onClose={() => {}} />);
+    await settle();
+    expect(screen.getByTestId('ticket-handoff-note').textContent).toBe('Hand-off note from Rex Requester, 11/03/2026: Gate code is at the desk');
+  });
+
+  it('a kept note this person may no longer post is shown with the reason, and a field still saves without it', async () => {
+    const { setReplyDraft, clearReplyDraft, getReplyDraft } = await import('./ticketDrafts');
+    ROLE = { myLevel: 1, myEmail: 'agent@example.com' };
+    ACCESS = { canWorkQueue: false, canReadInternal: false };   // still its assignee, off the desk
+    setReplyDraft('t45', 'agent@example.com', { body: '<p>Vendor quote is 4k</p>', internal: true });
+    try {
+      render(<TicketDrawer ticketId="t45" onClose={() => {}} />);
+      await settle();
+      expect(screen.getByText(/You can no longer add internal notes/)).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Add Note' }).disabled).toBe(true);
+      fireEvent.click(screen.getByTestId('chip-priority'));
+      fireEvent.click(screen.getByRole('button', { name: /High/ }));
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Save Changes/ })); });
+      await settle();
+      expect(updateTicket).toHaveBeenCalledWith('t45', { priority: 'high' });
+      expect(getReplyDraft('t45', 'agent@example.com').body).toContain('4k');
+    } finally { clearReplyDraft('t45', 'agent@example.com'); }
+  });
+
   it('keeps one primary; Escalate and Delete live in More, Delete as a hold', async () => {
     render(<TicketDrawer ticketId="t45" onClose={() => {}} />);
     await settle();

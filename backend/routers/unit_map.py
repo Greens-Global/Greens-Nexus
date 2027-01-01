@@ -595,17 +595,18 @@ def _ticket_row(t) -> Dict[str, Any]:
 
 def unit_tickets(db: Session, facility_id: str, unit: str, user: dict) -> Dict[str, Any]:
     """Open and recently closed tickets on this unit of the facility's property.
-    A private property stays private and the company wall applies, as on the
+    Nothing for a property the caller could not open (private, or outside
+    their Asset Management limits), and the tickets wall applies, as on the
     maintenance layer (facility_maintenance_map.build_map)."""
-    import auth
+    import place_view
     import property_links
-    import ticket_property_link as L
-    prop = L.property_for_facility(db, facility_id)
-    if prop is None or not property_links.viewable(prop, user):
+    import ticket_roles
+    prop = place_view._open_property(db, user, facility_id)
+    if prop is None:
         return {"property": None, "open": [], "recent": []}
     ids = property_links.group_ids(db, prop, user)
     want = " ".join((unit or "").split()).lower()
-    scope = auth.company_scope(user, db)
+    scope = ticket_roles.company_scope(user, db)
     rows = [t for t in db.query(models.TaskTicket).filter(models.TaskTicket.property_asset_id.in_(ids)).all()
             if " ".join((t.property_unit or "").split()).lower() == want and not (t.deleted_at or "")
             and (scope is None or (t.company_id or "") in scope)]

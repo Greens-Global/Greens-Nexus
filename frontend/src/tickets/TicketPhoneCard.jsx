@@ -32,7 +32,7 @@ import { discussInTeams, DISCUSS_HINT } from '../lib/teamsLinks';
 import { PriorityMark } from '../components/StatusLabel';
 import HoldButton, { HOLD_RECORD_MS } from '../ui/HoldButton';
 import { prefersReducedMotion } from '../lib/reducedMotion';
-import { formatDateTime } from '../lib/datetime';
+import { formatDate, formatDateTime } from '../lib/datetime';
 import { STOP_VOICE_FIRST } from '../lib/voice';
 import {
   TICKET_STATUS_META, TICKET_TYPE_META, CLOSED_STATES, NO_RECORDING_TYPES,
@@ -43,7 +43,7 @@ import { TicketStatusChip, TicketTypeIcon, SlaBadge, FirstResponseIndicator } fr
 import { TicketAssignSheet } from './TicketAssignSheet';
 import { ApprovalChip } from './TicketApproval';
 import { useReplyAttach } from './TicketConversation';
-import { toLane } from './ticketDrafts';
+import { addToLane, hasParked, toLane } from './ticketDrafts';
 import { RecordUploadButtons } from './TicketEvidence';
 import SavedReplyPicker from './SavedReplyPicker';
 import TicketJobAction, { useTicketJobState, jobActionShown } from './TicketJobAction';
@@ -164,10 +164,11 @@ function PersonRow({ role, email, name, placeholder, onPick, actions, extra }) {
 // The reply box pinned to the foot of the card. The reply is still the
 // drawer's held reply (one save with every other change); Send is that save,
 // without closing the ticket, so the reply shows up in the thread.
-function PhoneComposer({ ticket, reply, onReplyChange, onSend, onSendAndWait = null, sending, canInternal, savedReplies, myEmail, nameOf,
+// `attaching` / `attach`: the card's own, so an upload still holds Send while
+// another tab is on screen.
+function PhoneComposer({ ticket, reply, onReplyChange, onSend, onSendAndWait = null, sending, canInternal, noteBlocked = '', attaching, attach, savedReplies, myEmail, nameOf,
   voiceRec, onVoiceRecordingChange, onFocusChange }) {
   const people = usePeople();
-  const { attaching, attach } = useReplyAttach(ticket.id, onReplyChange);
   const [tray, setTray] = useState(false);
   const [pickingReply, setPickingReply] = useState(false);
   const photoRef = useRef(null);
@@ -176,7 +177,10 @@ function PhoneComposer({ ticket, reply, onReplyChange, onSend, onSendAndWait = n
   // A note's words and a reply's words are two drafts: the switch swaps them.
   const setInternal = (i) => onReplyChange((r) => toLane(r, i));
   const insertSaved = (html) => onReplyChange((r) => ({ ...r, body: !hasRichText(r.body) ? html : `${r.body || ''}${html}` }));
-  const canSend = !empty && !sending && !voiceRec;
+  // A kept note this person may no longer post: shown with the reason, never sent.
+  const held = internal && !!noteBlocked;
+  const canSend = !empty && !sending && !voiceRec && !attaching && !held;
+  const showSwitch = canInternal || internal || hasParked(reply);
   const pill = (on, isInt) => ({
     ...btn('ghost'), padding: '0 10px', height: 30, fontSize: 13, borderRadius: 999, gap: 5,
     background: on ? (isInt ? 'rgba(245,158,11,0.16)' : 'rgba(37,99,235,0.12)') : 'transparent',
@@ -189,9 +193,9 @@ function PhoneComposer({ ticket, reply, onReplyChange, onSend, onSendAndWait = n
     <div data-testid="ticket-phone-composer" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}
       onFocus={(e) => { if (e.target.isContentEditable) onFocusChange(true); }}
       onBlur={(e) => { if (e.target.isContentEditable && !e.currentTarget.contains(e.relatedTarget)) onFocusChange(false); }}>
-      {(canInternal || savedReplies) && (
+      {(showSwitch || savedReplies) && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-          {canInternal && [['Reply', false], ['Internal Note', true]].map(([lab, isInt]) => (
+          {showSwitch && [['Reply', false], ['Internal Note', true]].map(([lab, isInt]) => (
             <button key={lab} type="button" aria-pressed={internal === isInt} onPointerDown={(e) => e.preventDefault()} onClick={() => setInternal(isInt)} style={pill(internal === isInt, isInt)}>
               {isInt ? <Lock size={12} /> : <MessageSquare size={12} />}{lab}
             </button>
@@ -205,13 +209,13 @@ function PhoneComposer({ ticket, reply, onReplyChange, onSend, onSendAndWait = n
       )}
       {tray && (
         <div data-testid="ticket-phone-tray" style={{ display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap', padding: '2px 0' }}>
-          <button type="button" onClick={() => photoRef.current?.click()} disabled={attaching}
+          <button type="button" onClick={() => photoRef.current?.click()} disabled={attaching || held}
             style={{ ...btn('ghost'), fontSize: 13, fontWeight: 600, color: NX.ink, padding: '5px 8px', gap: 6 }}>
             <Camera size={14} /> Take Photo
           </button>
           <input ref={photoRef} type="file" accept="image/*" capture="environment" style={{ display: 'none' }}
             onChange={(e) => { const fs = [...(e.target.files || [])]; e.target.value = ''; fs.forEach(attach); }} />
-          <RecordUploadButtons quiet disabled={attaching} showRecord={!NO_RECORDING_TYPES.includes(ticket.type)}
+          <RecordUploadButtons quiet disabled={attaching || held} showRecord={!NO_RECORDING_TYPES.includes(ticket.type)}
             onFile={attach} onRecordingChange={returnToTicketAfterRecording(ticket.id)} onVoiceRecordingChange={onVoiceRecordingChange} />
           <span style={{ flexBasis: '100%', fontSize: 12, color: NX.faint, padding: '0 8px' }}>
             {attaching ? 'Adding it to Attachments…' : 'Saved to Attachments and linked in your reply - or press Ctrl+V to paste a screenshot into the reply.'}
@@ -226,7 +230,7 @@ function PhoneComposer({ ticket, reply, onReplyChange, onSend, onSendAndWait = n
           <Plus size={20} />
         </button>
         <div style={{ flex: 1, minWidth: 0, ...(internal ? { borderRadius: 12, padding: 2, background: 'rgba(245,158,11,0.08)', border: '1px solid rgba(245,158,11,0.35)' } : null) }}>
-          <RichDescription value={body} onChange={(b) => onReplyChange((r) => ({ ...r, body: b }))} onSubmit={onSend}
+          <RichDescription value={body} onChange={(b) => onReplyChange((r) => ({ ...r, body: b }))} onSubmit={() => { if (canSend) onSend(); }}
             mentionPeople={people} minHeight={40} compact={132}
             placeholder={internal ? 'Internal note - agents only…' : canInternal ? 'Reply to the requester…' : 'Write a reply…'} />
         </div>
@@ -251,6 +255,7 @@ function PhoneComposer({ ticket, reply, onReplyChange, onSend, onSendAndWait = n
           Send and Wait
         </button>
       )}
+      {held && !empty && <span role="status" style={{ fontSize: 12, color: NX.redInk, padding: '0 4px' }}>{noteBlocked}</span>}
       {voiceRec && <span role="status" style={{ fontSize: 12, color: NX.redInk, padding: '0 4px' }}>{STOP_VOICE_FIRST}</span>}
       {pickingReply && (
         <SavedReplyPicker ticket={ticket} agentEmail={myEmail} nameOf={nameOf}
@@ -302,14 +307,15 @@ function DescriptionMessage({ t, v, nameOf, canEditText, onEdit }) {
 //   held edits            Save Changes (a held reply alone is the reply box's Send)
 //   live ticket           Mark Resolved (the desk's resolve, or the requester's own)
 //   Resolved, requester   Confirm Resolution (the rating survey, then Closed)
-//   Resolved / Closed     Reopen (the desk; the requester while it is Resolved)
+//   Resolved / Closed     Reopen (the desk; the requester while it is Resolved;
+//                         never somebody who is only on the ticket: canFinish)
 //   anything else         Done
-export function phonePrimary({ t, v, pendingCount, hasReply, onConversation, canEditStatus, ownRequester }) {
+export function phonePrimary({ t, v, pendingCount, hasReply, onConversation, canEditStatus, ownRequester, canFinish = true }) {
   if (pendingCount > 0 || (hasReply && !onConversation)) return pendingCount > 0 ? 'save' : 'send';
   const closedNow = CLOSED_STATES.includes(t.status);
   if (!closedNow && (canEditStatus || ownRequester) && !CLOSED_STATES.includes(v.status)) return 'resolve';
   if (t.status === 'resolved' && ownRequester) return 'confirm';
-  if (closedNow && (t.status === 'resolved' || canEditStatus)) return 'reopen';
+  if (closedNow && (t.status === 'resolved' ? canFinish : canEditStatus)) return 'reopen';
   return 'done';
 }
 
@@ -318,7 +324,7 @@ export default function TicketPhoneCard(p) {
     t, v, nameOf, myEmail, personById, people, hasNav, onPrev, onNext, navPosition, onRequestClose,
     titleBlock, editing, canEditText, startEdit, confidential, overviewBody, conversationProps, attachmentsBody, activityBody,
     approvalPanel, aiSummary, tab, setTab, newReplies, clearNewReplies,
-    canWorking, canEditStatus, canSeeAssignSla, ownRequester, canEscalate, canDelete, canRequestControl,
+    canWorking, canEditStatus, canFinish = true, canSeeAssignSla, ownRequester, canEscalate, canDelete, canRequestControl,
     stage, setStatus, statusOpts, priorityOpts, typeOpts,
     pending, reply, setReply, hasReply, saving, voiceRec, setVoiceRec, send, done,
     openResolve, openConfirm, reopen, escalate, requestControl, removeTicket,
@@ -326,6 +332,7 @@ export default function TicketPhoneCard(p) {
   } = p;
   const [picker, setPicker] = useState(null);   // 'status' | 'priority' | 'type' | 'sla' | 'assign' | 'more'
   const [composing, setComposing] = useState(false);
+  const { attaching, attach } = useReplyAttach(t.id, !!reply.internal, (html, note) => setReply((r) => addToLane(r, note, html)));
   const jobState = useTicketJobState(confidential ? null : t.id);
   // The swipe: the body follows the finger a little (not under reduced
   // motion), and a long enough sideways drag steps to the next ticket.
@@ -364,9 +371,9 @@ export default function TicketPhoneCard(p) {
   const closedNow = CLOSED_STATES.includes(t.status);
   const pendingCount = Object.keys(pending).length;
   const onConversation = tab === 'conversation';
-  const primaryKey = phonePrimary({ t, v, pendingCount, hasReply, onConversation, canEditStatus, ownRequester });
+  const primaryKey = phonePrimary({ t, v, pendingCount, hasReply, onConversation, canEditStatus, ownRequester, canFinish });
   const canResolve = !closedNow && (canEditStatus || ownRequester) && !CLOSED_STATES.includes(v.status);
-  const canReopen = closedNow && (t.status === 'resolved' || canEditStatus);
+  const canReopen = closedNow && (t.status === 'resolved' ? canFinish : canEditStatus);
   const canAssign = canWorking && t.approvalStatus !== 'pending';
   const typeEditable = canWorking && !confidential;
   const showJob = !confidential && jobActionShown(jobState);
@@ -385,7 +392,7 @@ export default function TicketPhoneCard(p) {
   const closeSheet = () => setPicker(null);
   const moreRows = [];
   if (canResolve && primaryKey !== 'resolve') moreRows.push({ key: 'resolve', label: 'Mark Resolved', icon: CheckCircle2, run: openResolve });
-  if (t.status === 'resolved' && primaryKey !== 'confirm') {
+  if (t.status === 'resolved' && canFinish && primaryKey !== 'confirm') {
     // The desk closes it out (held for Save); the requester rates it.
     const staged = v.status === 'closed';
     moreRows.push(ownRequester
@@ -444,14 +451,14 @@ export default function TicketPhoneCard(p) {
     <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 8 }}>
       {onConversation && (
         <PhoneComposer ticket={t} reply={reply} onReplyChange={setReply} onSend={send} onSendAndWait={sendAndWait} sending={saving}
-          canInternal={conversationProps.canInternal} savedReplies={conversationProps.savedReplies} myEmail={myEmail} nameOf={nameOf}
+          canInternal={conversationProps.canInternal} noteBlocked={conversationProps.noteBlocked} attaching={attaching} attach={attach} savedReplies={conversationProps.savedReplies} myEmail={myEmail} nameOf={nameOf}
           voiceRec={voiceRec} onVoiceRecordingChange={setVoiceRec} onFocusChange={setComposing} />
       )}
       {/* While the reply box has the keyboard the action bar steps aside -
           the reply's own Send is the action then. */}
       {!(onConversation && composing) && (
         <div data-testid="ticket-phone-actions" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          {closedNow && !canReopen && (
+          {t.status === 'closed' && !canReopen && (
             <span style={{ flex: 1, fontSize: 13, color: NX.faint, lineHeight: 1.35 }}>Closed - if the problem is back, submit a new ticket.</span>
           )}
           {hasMore && (
@@ -460,10 +467,10 @@ export default function TicketPhoneCard(p) {
               <MoreHorizontal size={18} /> More
             </button>
           )}
-          <button type="button" onClick={primary.run} disabled={saving || (voiceRec && (primaryKey === 'save' || primaryKey === 'send'))}
+          <button type="button" onClick={primary.run} disabled={saving || ((voiceRec || (attaching && hasReply)) && (primaryKey === 'save' || primaryKey === 'send'))}
             data-primary={primaryKey} title={primary.title} className="nx-press"
             style={{ ...btn('primary'), height: 44, borderRadius: 12, fontSize: 15, justifyContent: 'center', gap: 7,
-              flex: closedNow && !canReopen ? '0 0 auto' : 1, opacity: saving ? 0.6 : 1 }}>
+              flex: t.status === 'closed' && !canReopen ? '0 0 auto' : 1, opacity: saving ? 0.6 : 1 }}>
             {primary.icon && <primary.icon size={17} />}
             {saving && (primaryKey === 'save' || primaryKey === 'send') ? 'Saving…' : primary.label}
           </button>
@@ -548,6 +555,12 @@ export default function TicketPhoneCard(p) {
               <PersonRow role="Assignee" email={v.assigneeId} name={assigneeName}
                 placeholder={t.approvalStatus === 'pending' ? 'Awaiting Approval' : 'Unassigned'}
                 onPick={canAssign ? () => setPicker('assign') : null} actions={personActions(v.assigneeId)} />
+            )}
+            {/* The note left at the hand-over - desk-side only (the server sends it to nobody else). */}
+            {canSeeAssignSla && t.handoffNote && (
+              <div data-testid="ticket-handoff-note" style={{ fontSize: 13, lineHeight: 1.45, color: NX.dim, padding: '0 0 8px 84px', overflowWrap: 'anywhere' }}>
+                <b style={{ fontWeight: 600, color: NX.ink }}>Hand-off note{t.handoffById ? ` from ${nameOf(t.handoffById) || t.handoffById}` : ''}{t.handoffAt ? `, ${formatDate(t.handoffAt)}` : ''}:</b>{' '}{t.handoffNote}
+              </div>
             )}
           </div>
 

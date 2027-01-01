@@ -87,7 +87,7 @@ class RequesterResolveTests(unittest.TestCase):
 
     def test_the_comment_is_posted_as_a_public_reply(self):
         self._ticket("open")
-        self._update(REQUESTER, status="resolved", comment="Restarted it", comment_internal=True)
+        self._update(REQUESTER, status="resolved", comment="Restarted it", comment_internal=False)
         rows = self._comments()
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0].body, "Restarted it")

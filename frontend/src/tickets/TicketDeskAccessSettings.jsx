@@ -39,7 +39,7 @@ const OPTIONS = [
 const MAPPING = [
   ['No Tickets access', 'Requester', 'Raises tickets and follows the ones they are part of.'],
   ['Tickets - Viewer or Editor', 'Agent', 'Works the whole queue: assigns, replies, changes status and priority, reads and writes internal notes.'],
-  ['Tickets - Full or Owner', 'Supervisor', 'Everything an agent does, plus deleting tickets, comments and attachments, components, approval routing and the desk settings.'],
+  ['Tickets - Full', 'Supervisor', 'Everything an agent does, plus deleting tickets, comments and attachments, components, approval routing and the desk settings.'],
 ];
 
 export default function TicketDeskAccessSettings() {

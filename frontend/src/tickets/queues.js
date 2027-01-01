@@ -9,7 +9,7 @@
 // PUBLIC comment, which the list already fetches once for everyone. The
 // client fallback below is ONLY for a row that arrived without the flag (an
 // older API, a fixture) and must stay identical to `_needs_reply`.
-import { CLOSED_STATES, FIRST_RESPONSE_HOURS, slaPaused, slaState } from './ticketMeta';
+import { CLOSED_STATES, FIRST_RESPONSE_HOURS, firstResponseApplies, slaPaused, slaState } from './ticketMeta';
 
 // Mine leads and is where the desk lands (Neil, 12/05/2026 - it replaces his
 // 11/06/2026 order, which opened on Needs Reply): Mine, Unassigned, Needs
@@ -72,7 +72,7 @@ const msOf = (iso) => (iso ? new Date(asUtc(iso)).getTime() : NaN);
 // own at-risk window (a quarter of the priority's target, never under an hour).
 function replyClockBites(t, now) {
   if (t.firstResponseAt || !t.firstResponseDueAt) return false;
-  if (t.requesterId && lower(t.requesterId) === lower(t.assigneeId)) return false;
+  if (!firstResponseApplies(t)) return false;
   const left = msOf(t.firstResponseDueAt) - now;
   if (Number.isNaN(left)) return false;
   const window = Math.max(1, (FIRST_RESPONSE_HOURS[t.priority] ?? 24) / 4) * 3600 * 1000;
@@ -80,13 +80,20 @@ function replyClockBites(t, now) {
 }
 
 function needsReplyFallback(t) {
-  if (!isLive(t) || slaPaused(t) || t.approvalStatus === 'pending') return false;
+  if (t.status === 'closed' || slaPaused(t) || t.approvalStatus === 'pending') return false;
   const req = lower(t.requesterId);
   if (req && req === lower(t.assigneeId)) return false;
-  if (!t.firstResponseAt) return true;
-  const author = lower(t.latestComment?.authorId);
-  return !!author && author === req;
+  const c = t.latestComment;
+  const theirs = !!req && !c?.internal && lower(c?.authorId) === req;
+  if (t.status === 'resolved') return theirs && msOf(c.createdAt) > msOf(t.resolvedAt);
+  return !t.firstResponseAt || theirs;
 }
+const needsReply = (t) => (typeof t.needsReply === 'boolean' ? t.needsReply : needsReplyFallback(t));
+
+/** The requester wrote again after the ticket was Resolved (Neil,
+ *  12/31/2026): the one finished ticket that still asks for a reply. It
+ *  stands in Needs Reply and its assignee's Mine, never in All Open or a clock. */
+export const repliedAfterResolve = (t) => t?.status === 'resolved' && needsReply(t);
 
 /** Does ticket `t` belong in queue `key`? ctx = { me, onDesk, now }. */
 export function queueMatches(key, t, ctx = {}) {
@@ -94,9 +101,9 @@ export function queueMatches(key, t, ctx = {}) {
   const now = ctx.now ?? Date.now();
   switch (key) {
     case 'needs_reply':
-      return typeof t.needsReply === 'boolean' ? t.needsReply : needsReplyFallback(t);
+      return needsReply(t);
     case 'unassigned': return isLive(t) && !t.assigneeId;
-    case 'mine': return isLive(t) && !!me && lower(t.assigneeId) === me;
+    case 'mine': return (isLive(t) || repliedAfterResolve(t)) && !!me && lower(t.assigneeId) === me;
     case 'due_soon': {
       if (!isLive(t) || slaPaused(t)) return false;
       const s = slaState(t, now);

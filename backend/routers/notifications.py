@@ -127,6 +127,13 @@ def get_notifications(user: dict = Depends(get_current_user), db: Session = Depe
         .all()
     )
 
+    import ticket_confidential
+    if ticket_confidential.acting(user):
+        # Ask HR is never opened through Act As (Neil, 12/29/2026), its bells
+        # included - a rollup that names one goes too.
+        hidden = ticket_confidential.confidential_ids(db)
+        rows = [r for r in rows if (r.ref_id or "") not in hidden and not any(i in (r.action or "") for i in hidden)]
+
     result = []
     for r in rows:
         read_list = [x for x in (r.read_by or "").split(",") if x]

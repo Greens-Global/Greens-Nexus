@@ -2,12 +2,14 @@ import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { fmtMDY, mEnd, monthLong, MONTH_SHORT, mShort, mStart, shiftKey, whenTxt } from '../../../accounting/dashboard/model/months';
 import { pctTxt } from '../../../accounting/dashboard/model/money';
+import { icState } from '../../../accounting/dashboard/model/capital';
 import { RECON_TYPES } from '../../../accounting/dashboard/model/recon';
 import { TARGET_CLOSE_DAY } from '../../../accounting/dashboard/model/close';
 import { BAD, Chip, EmptyBox, Footnote, LoadingBox, Meter, RTh, mono, num, toneColor, useDashCols } from './Bits';
 import { DrillFigure, useLineDrill } from './LineDrill';
 import { dialog } from '../../../ui/dialog';
 import { useDash } from './DashContext';
+import { useDashNav } from './nav';
 import { useActivity, useCloseState, useDeadlines, useFlux, useIntercompany, useRecon } from './hooks';
 import { TaskViewSwitch, useCloseViews } from './closeViews';
 import { requestReportDrill } from '../drill';
@@ -445,30 +447,33 @@ export function ActivityWidget() {
   );
 }
 
+const IC_SHOWN = 6;
 export function IcWidget() {
   const { m, ix } = useDash();
+  const nav = useDashNav();
   const { rows, isLoading, failed } = useIntercompany();
   const [explain, explainPanel] = useExplain();
   if (isLoading) return <LoadingBox failed={failed} />;
-  if (!rows.length) return <EmptyBox title="No intercompany balances for this scope" body="Record due-to and due-from pairs under Financing > Intercompany." setUp={['intercompany', 'Financing > Intercompany']} />;
-  const off = rows.filter((r) => !r.matched).length;
+  if (!rows.length) return <EmptyBox title="No intercompany balances for this scope" body="Nothing is posted between entities through this month." />;
+  const off = rows.filter((r) => !r.matched);
   const name = (c) => ix.byCode.get(c)?.name || c;
-  // Kept by hand (no ledger lines): each figure opens both sides of the pair (12/10/2026).
+  // Each figure opens both sides of the pair, then their ledger lines (12/10/2026).
   const open = (r) => explain((c) => icExplain(c, r, name));
   return (
     <div style={{ display: 'grid', gap: 8 }}>
-      <div>{off ? <Chip tone="bad">{off} out of balance</Chip> : <Chip tone="ok">All matched</Chip>}</div>
+      <div>{off.length ? <Chip tone="bad">{off.length} of {rows.length} out of balance</Chip> : <Chip tone="ok">All {rows.length} matched</Chip>}</div>
       <div>
-        {rows.map((r, i) => (
+        {off.slice(0, IC_SHOWN).map((r, i) => (
           <div key={r.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '8px 0', borderTop: i ? '1px solid var(--border-color)' : 'none' }}>
-            <div style={{ minWidth: 0 }}><div style={{ fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name(r.from_code)} → {name(r.to_code)}</div><div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{r.description}</div></div>
+            <div style={{ minWidth: 0 }}><div style={{ fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name(r.from_code)} → {name(r.to_code)}</div><div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{icState(r)}</div></div>
             <div style={{ display: 'flex', flexShrink: 0, alignItems: 'center', gap: 8 }}>
               <span style={{ fontSize: 13, fontVariantNumeric: 'tabular-nums' }}><ExplainFigure label={`${name(r.from_code)} to ${name(r.to_code)}`} onOpen={() => open(r)}>{m(r.due_from, { compact: true })}</ExplainFigure></span>
-              {r.matched ? <Chip tone="ok">Matched</Chip> : <span style={{ fontSize: 13, fontWeight: 600, color: BAD, fontVariantNumeric: 'tabular-nums' }}>Off <ExplainFigure label={`${name(r.from_code)} to ${name(r.to_code)} difference`} onOpen={() => open(r)}>{m(r.difference)}</ExplainFigure></span>}
+              <span style={{ fontSize: 13, fontWeight: 600, color: BAD, fontVariantNumeric: 'tabular-nums' }}>Off <ExplainFigure label={`${name(r.from_code)} to ${name(r.to_code)} difference`} onOpen={() => open(r)}>{m(r.difference)}</ExplainFigure></span>
             </div>
           </div>
         ))}
       </div>
+      {nav.can?.('intercompany') ?? true ? <button type="button" onClick={() => nav('intercompany')} style={{ justifySelf: 'start', border: 'none', background: 'none', padding: 0, cursor: 'pointer', font: 'inherit', fontSize: 13, fontWeight: 600, color: 'var(--wk-brand-ink)' }}>See All {rows.length} Balances</button> : null}
       {explainPanel}
     </div>
   );

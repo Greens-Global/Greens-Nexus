@@ -13,7 +13,6 @@ Nothing here links a ticket on its own: the backfill only PROPOSES, and each
 link is one person's click on one ticket (Neil: "a human approves each").
 """
 import json
-from datetime import datetime, timezone
 from typing import Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
@@ -91,12 +90,20 @@ def units(property_id: str, user: dict = Depends(get_current_user), db: Session 
 
 # ── Suggest Property Links (backfill) ─────────────────────────────────────────
 
+def _dismissed_ids(value) -> list:
+    """The ticket ids in the stored setting: {"ids": [...]}, or the plain list
+    it was before 01/2027."""
+    try:
+        v = json.loads(value or "[]")
+    except (TypeError, ValueError):
+        return []
+    v = v.get("ids") if isinstance(v, dict) else v
+    return [str(i) for i in v] if isinstance(v, list) else []
+
+
 def _dismissed(db: Session) -> set:
     row = db.get(models.NexusSetting, DISMISSED_KEY)
-    try:
-        return set(json.loads(row.value)) if row and row.value else set()
-    except (TypeError, ValueError):
-        return set()
+    return set(_dismissed_ids(row.value)) if row is not None else set()
 
 
 def _ticket_text(t) -> str:
@@ -105,32 +112,42 @@ def _ticket_text(t) -> str:
 
 
 def _open_unlinked(db: Session, user: dict) -> list:
-    import auth
     q = (db.query(models.TaskTicket)
          .filter(models.TaskTicket.status.notin_(property_links.CLOSED_STATES))
-         .filter((models.TaskTicket.property_asset_id == "") | (models.TaskTicket.property_asset_id.is_(None)))
-         .order_by(models.TaskTicket.created_at.desc()).limit(_SCAN_LIMIT))
-    rows = q.all()
-    scope = auth.company_scope(user, db)
+         .filter((models.TaskTicket.property_asset_id == "") | (models.TaskTicket.property_asset_id.is_(None))))
+    scope = ticket_roles.company_scope(user, db)
     if scope is not None:
-        rows = [t for t in rows if (t.company_id or "") in scope]
-    return rows
+        q = q.filter(models.TaskTicket.company_id.in_(sorted(scope)))
+    return q.order_by(models.TaskTicket.created_at.desc()).limit(_SCAN_LIMIT).all()
 
 
 @router.get("/link-suggestions")
 def link_suggestions(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     _require_linker(db, user)
     gone = _dismissed(db)
+    # What the tickets share is read once: the properties, each team's rule and
+    # each property's units (it was 8 reads a ticket, over up to 500 tickets).
+    listed = L.pickable(db, user)
+    by_id = {p.id: p for p in listed}
+    takes: dict = {}
+    units: dict = {}
     out = []
     for t in _open_unlinked(db, user):
-        if t.id in gone or not L.takes_property(db, t.hr_department_id, t.service_area):
+        if t.id in gone:
+            continue
+        team = t.hr_department_id or ""
+        if team not in takes:
+            takes[team] = L.takes_property(db, team, t.service_area)
+        if not takes[team]:
             continue
         text = _ticket_text(t)
-        props = L.suggest(db, text, user, limit=3)
+        props = L.suggest(db, text, user, limit=3, listed=listed)
         if not props:
             continue
-        top = db.get(models.PropertyAsset, props[0]["id"])
-        props[0]["unit"] = L.suggest_unit(db, top, text)
+        pid = props[0]["id"]
+        if pid not in units:
+            units[pid] = L.unit_options(db, by_id[pid])
+        props[0]["unit"] = L.suggest_unit(db, by_id[pid], text, units[pid])
         out.append({"ticket": {"id": t.id, "code": t.code or "", "codeLabel": ticket_no(t.code), "subject": t.subject,
                                "status": t.status if (t.status and t.status != "new") else "open",
                                "application": t.application or "", "serviceArea": t.service_area or "",
@@ -151,11 +168,10 @@ def apply_link(ticket_id: str, body: LinkBody, background_tasks: BackgroundTasks
     Only an UNLINKED open ticket - re-pointing stays the ticket's own edit."""
     _require_linker(db, user)
     from routers import tickets as T
-    import auth
     t = db.query(models.TaskTicket).filter(models.TaskTicket.id == ticket_id).with_for_update().first()
     if t is None:
         raise HTTPException(404, "Ticket not found")
-    auth.assert_company(t.company_id or "", user, db)
+    ticket_roles.assert_company(t.company_id or "", user, db)
     if (t.property_asset_id or ""):
         raise HTTPException(409, f"This ticket is already on {t.property_name or 'a property'}.")
     if (t.status or "") in property_links.CLOSED_STATES:
@@ -172,22 +188,26 @@ def apply_link(ticket_id: str, body: LinkBody, background_tasks: BackgroundTasks
                         + (f" ({t.property_unit})" if t.property_unit else "") + " from Suggest Property Links")
     T._tell_asset_manager(db, t, property_links.manager_email(db, prop), me)
     db.commit()
-    db.refresh(t)
-    return T._dict_for(db, t, user)
+    # Only what was linked: the linker may be off the desk, where the ticket
+    # itself does not open for them.
+    return {"id": t.id, "propertyAssetId": t.property_asset_id, "propertyName": t.property_name,
+            "propertyUnit": t.property_unit or ""}
 
 
 @router.post("/link-suggestions/{ticket_id}/dismiss")
 def dismiss_link(ticket_id: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     """Not about a property (or no proposal fits): stop proposing it."""
     _require_linker(db, user)
-    row = db.get(models.NexusSetting, DISMISSED_KEY)
-    if row is None:
-        row = models.NexusSetting(key=DISMISSED_KEY, value="[]")
-        db.add(row)
-    gone = _dismissed(db)
-    gone.add(ticket_id)
-    row.value = json.dumps(sorted(gone)[-5000:])
-    row.updated_by = user.get("email") or ""
-    row.updated_at = datetime.now(timezone.utc).isoformat()
+    import scoped_settings
+    t = db.query(models.TaskTicket).filter(models.TaskTicket.id == ticket_id).first()
+    if t is None:
+        raise HTTPException(404, "Ticket not found")
+    ticket_roles.assert_company(t.company_id or "", user, db)
+    row = scoped_settings.lock_row(db, DISMISSED_KEY)
+    had = _dismissed_ids(row.value) if row is not None else []    # merge_save does not read the old plain list
+
+    def build(stored: dict) -> dict:
+        return {"ids": list(dict.fromkeys([*had, *(stored.get("ids") or []), t.id]))[-5000:]}
+    scoped_settings.merge_save(db, DISMISSED_KEY, build, user.get("email") or "")
     db.commit()
     return {"ok": True}

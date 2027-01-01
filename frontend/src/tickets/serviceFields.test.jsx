@@ -7,7 +7,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { SearchSelect } from '../tasks/components';
 import {
-  SERVICE_AREAS, SERVICE_FIELDS, serviceAreaLabel, serviceFields, withDynamicOptions,
+  SERVICE_AREAS, SERVICE_FIELDS, serviceAreaLabel, withDynamicOptions,
   intakeFields, TYPE_FIELDS, TICKET_TYPE_ORDER, TICKET_TYPE_META, NO_RECORDING_TYPES,
   serviceFieldApplies, HELP_TOPICS, helpGroupFor, topicArea,
   topicOptions, helpWithLabel, HELP_SUBTOPIC_KEY,
@@ -46,88 +46,12 @@ describe('service areas', () => {
   it('asks at most two questions in any one area', () => {
     Object.values(SERVICE_FIELDS).forEach((fields) => expect(fields.length).toBeLessThanOrEqual(2));
   });
-
-  it('asks nothing at all for the areas the app name already answers', () => {
-    ['collab', 'tasks', 'knowledge', 'finance', 'hr', 'assets', 'general'].forEach((area) => {
-      expect(serviceFields(area, 'incident')).toEqual([]);
-    });
-  });
-
-  it('returns nothing for an unknown or missing area rather than throwing', () => {
-    expect(serviceFields('nope', 'incident')).toEqual([]);
-    expect(serviceFields('', 'incident')).toEqual([]);
-    expect(serviceFields(undefined, 'incident')).toEqual([]);
-  });
-
-  it('returns nothing until a type is chosen - the type is half the decision', () => {
-    expect(serviceFields('security')).toEqual([]);
-    expect(serviceFields('security', '')).toEqual([]);
-  });
 });
 
-// The bug this fixes: a required "Facility" sat on EVERY type, so someone
-// asking for a report to be reworded was made to name a storage site.
-describe('service questions depend on the type, not just the app', () => {
-  const keys = (area, type) => serviceFields(area, type).map((f) => f.key);
-
-  it('asks which facility when something is broken there', () => {
-    expect(keys('security', 'incident')).toEqual(['svc_facility', 'svc_deviceOrGate']);
-    expect(keys('storageops', 'incident')).toEqual(['svc_facility', 'svc_unit']);
-    expect(keys('network', 'incident')).toEqual(['svc_facility', 'svc_connection']);
-  });
-
-  it('never asks a place question on a software-shaped ticket', () => {
-    ['bug', 'service_request', 'access_request', 'change_request', 'other'].forEach((type) => {
-      ['security', 'storageops', 'network'].forEach((area) => {
-        expect(keys(area, type), `${area}/${type}`).not.toContain('svc_facility');
-      });
-    });
-  });
-
-  it('leaves a change request with no service questions in any physical area', () => {
-    ['security', 'storageops', 'network'].forEach((area) => {
-      expect(keys(area, 'change_request')).toEqual([]);
-    });
-  });
-
-  it('still asks which device on a request for one - a device is a thing, not a place', () => {
-    expect(keys('hardware', 'service_request')).toEqual(['svc_device']);
-    expect(keys('hardware', 'incident')).toEqual(['svc_device', 'svc_assetTag']);
-    // You only have an asset tag for kit you already hold.
-    expect(keys('hardware', 'service_request')).not.toContain('svc_assetTag');
-  });
-
-  it('no longer asks whose account - the form-wide Requester field is that question (Oct 1)', () => {
-    ['incident', 'bug', 'service_request', 'access_request'].forEach((type) =>
-      expect(keys('email', type), type).toEqual([]));
-    // Retired, not deleted: tickets that answered it still read it back.
+// Intake asks none of these any more; a ticket that answered one still shows it.
+describe('service questions and the types they belong to', () => {
+  it('keeps the retired account question, so its answers read back', () => {
     expect(SERVICE_FIELDS.email.find((f) => f.key === 'svc_account')?.retired).toBe(true);
-  });
-
-  it('asks the area-wide questions on every type except Other', () => {
-    ['incident', 'bug', 'service_request', 'access_request', 'change_request']
-      .forEach((type) => expect(keys('files', type), type).toEqual(['svc_folderPath']));
-    expect(keys('files', 'other')).toEqual([]);
-    expect(keys('web', 'other')).toEqual([]);
-  });
-
-  it('asks Other nothing at all, in every area but maintenance', () => {
-    Object.keys(SERVICE_FIELDS).filter((a) => a !== 'facilities')
-      .forEach((area) => expect(keys(area, 'other'), area).toEqual([]));
-  });
-
-  it('always asks where a maintenance issue is, whatever the type (Neil, Sep 30)', () => {
-    Object.keys(TICKET_TYPE_META).forEach((type) => {
-      expect(keys('facilities', type), type).toEqual(['svc_facility', 'svc_unit']);
-    });
-  });
-
-  it('never asks more than two service questions for any pairing', () => {
-    Object.keys(SERVICE_FIELDS).forEach((area) => {
-      TICKET_TYPE_ORDER.forEach((type) => {
-        expect(serviceFields(area, type).length, `${area}/${type}`).toBeLessThanOrEqual(2);
-      });
-    });
   });
 
   it('only ever names types that exist', () => {
@@ -153,31 +77,31 @@ describe('dynamic options', () => {
   const sites = [{ id: '1', name: 'Escondido (GSE)' }, { id: '2', name: 'Murrieta (GSM)' }];
 
   it('fills a site-backed select from the work-site list', () => {
-    const [facility] = withDynamicOptions(serviceFields('storageops', 'incident'), { sites });
+    const [facility] = withDynamicOptions(SERVICE_FIELDS.storageops, { sites });
     expect(facility.options).toEqual(['Escondido (GSE)', 'Murrieta (GSM)']);
     expect(facility.req).toBe(true);
   });
 
   it('drops the requirement when there are no sites - a required field with nothing to pick is an inescapable form', () => {
-    const [facility] = withDynamicOptions(serviceFields('security', 'incident'), { sites: [] });
+    const [facility] = withDynamicOptions(SERVICE_FIELDS.security, { sites: [] });
     expect(facility.options).toEqual([]);
     expect(facility.req).toBe(false);
   });
 
   it('survives being called with no sites argument at all', () => {
-    const [facility] = withDynamicOptions(serviceFields('network', 'incident'));
+    const [facility] = withDynamicOptions(SERVICE_FIELDS.network);
     expect(facility.options).toEqual([]);
     expect(facility.req).toBe(false);
   });
 
   it('leaves fields that carry their own options alone', () => {
-    const [device] = withDynamicOptions(serviceFields('hardware', 'incident'), { sites });
+    const [device] = withDynamicOptions(SERVICE_FIELDS.hardware, { sites });
     expect(device.options).toContain('Printer');
     expect(device.req).toBe(true);
   });
 
   it('does not mutate the definitions it was given', () => {
-    const before = serviceFields('storageops', 'incident');
+    const before = SERVICE_FIELDS.storageops;
     withDynamicOptions(before, { sites });
     expect(before[0].options).toBeUndefined();
   });

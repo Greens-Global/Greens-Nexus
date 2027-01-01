@@ -309,5 +309,108 @@ class OldNoticeTests(Base):
         self.assertIs(self.owed(asks.reply_owed, n), False)
 
 
+class DeskAskTests(Base):
+    """"New Ticket to Assign", "Ticket Needs Approval Routing" and "A Ticket
+    Needs Your Approval" end once the ticket moved on (12/31/2026)."""
+    ROUTING = asks.ROUTING_TITLE
+
+    def _bell(self, kind, who, title, tid="t1", **kw):
+        from routers.task_util import task_notify
+        task_notify(self.db, kind=kind, for_email=who["email"], title=title, ticket_id=tid, **kw)
+        self.db.commit()
+
+    def _t(self, tid="t1"):
+        self.db.expire_all()
+        return self.db.get(models.TaskTicket, tid)
+
+    def test_to_assign_ends_with_an_owner(self):
+        self._ticket(status="open", assignee_email="")
+        self._bell("ticket_needs_assignment", LEAD, "New Ticket to Assign")
+        bell_reconcile.reconcile(self.db)
+        self.assertLive(self._one(asks.TO_ASSIGN))
+        t = self._t()
+        t.assignee_email = AGENT["email"]
+        self.assertEqual(asks.assigned(self.db, t), 1)
+        self.db.commit()
+        self.assertSettled(self._one(asks.TO_ASSIGN))
+
+    def test_old_ones_settle_by_the_reconcile_pass(self):
+        self._ticket("t1")                                         # has an owner
+        self._ticket("t2", status="closed", assignee_email="")
+        self._ticket("t3", status="open", assignee_email="")
+        for tid in ("t1", "t2", "t3", "gone"):
+            self._bell("ticket_needs_assignment", LEAD, "New Ticket to Assign", tid)
+        self.assertEqual(bell_reconcile.reconcile(self.db).get("ticket_to_assign"), 3)
+        self.assertEqual([n.ref_id for n in self._bells(asks.TO_ASSIGN) if not n.actioned], ["t3"])
+
+    def test_resolving_an_unassigned_ticket_ends_them(self):
+        self._ticket(status="open", assignee_email="")
+        self._bell("ticket_needs_assignment", LEAD, "New Ticket to Assign")
+        ticket_sla.set_status(self._t(), "resolved")
+        self.db.commit()
+        self.assertSettled(self._one(asks.TO_ASSIGN))
+
+    def test_routing_ends_when_an_approver_is_named_and_the_ask_when_it_moves(self):
+        self._ticket(status="open", assignee_email="", approval_status="pending", approver_email="")
+        self._bell("ticket_needs_assignment", LEAD, self.ROUTING)
+        t = self._t()
+        self.assertEqual(asks.approval_moved(self.db, t), 0)
+        t.approver_email = JORDAN["email"]
+        self._bell("ticket_needs_approval", JORDAN, "A Ticket Needs Your Approval")
+        t = self._t()
+        self.assertEqual(asks.approval_moved(self.db, t), 1)       # the desk's; Jordan still owes
+        self.db.commit()
+        self.assertSettled(self._one(asks.TO_ASSIGN))
+        self.assertLive(self._one(asks.TO_APPROVE))
+        t.approver_email = LEAD["email"]                           # sent to someone else
+        self.assertEqual(asks.approval_moved(self.db, t), 1)
+        self.db.commit()
+        self.assertSettled(self._one(asks.TO_APPROVE, JORDAN["email"]))
+
+    def test_a_batch_ends_with_its_last_ticket(self):
+        self._ticket("b1", code="000012", status="open", assignee_email="")
+        self._ticket("b2", code="000013", status="open", assignee_email="")
+        self._bell("ticket_needs_assignment", LEAD, "Batch at Temecula: 2 New Tickets", "",
+                   body="Ticket #12 to Ticket #13 - 2 to assign. Filed by Sam.")
+        for tid, left in (("b1", 1), ("b2", 0)):
+            self._t(tid).assignee_email = AGENT["email"]
+            self.db.commit()
+            bell_reconcile.reconcile(self.db)
+            self.assertEqual(len([n for n in self._bells(asks.TO_ASSIGN) if not n.actioned]), left)
+
+    def test_a_reply_after_it_was_resolved_is_still_owed(self):
+        self._ticket()
+        self._save(AGENT, status="resolved", resolution_note="done")
+        t = self._t()
+        t.resolved_at = _ago(minutes=5)
+        self.db.commit()
+        self._reply(REQUESTER, "<p>It is still broken.</p>")
+        bell_reconcile.reconcile(self.db)
+        self.assertLive(self._one(REPLY))
+        ticket_sla.set_status(self._t(), "resolved")               # saved again as it was
+        self.db.commit()
+        self.assertLive(self._one(REPLY))
+        self._reply(AGENT, "<p>Looking again.</p>")
+        self.assertSettled(self._one(REPLY))
+        self._reply(REQUESTER, "<p>Thanks.</p>")
+        ticket_sla.set_status(self._t(), "closed")
+        self.db.commit()
+        self.assertSettled(self._one(REPLY))
+
+    def test_an_overdue_reminder_ends_when_none_of_its_tickets_is_theirs(self):
+        self._ticket("t1")
+        self._ticket("t2")
+        self._bell("ticket_overdue", AGENT, "2 Tickets Not Closed", "", main_bell=True,
+                   nexus_action={"view": "tickets", "ticketIds": ["t1", "t2"]})
+        self._t("t1").status = "closed"
+        self.db.commit()
+        bell_reconcile.reconcile(self.db)
+        self.assertLive(self._one(asks.OVERDUE))
+        self._t("t2").assignee_email = JORDAN["email"]
+        self.db.commit()
+        bell_reconcile.reconcile(self.db)
+        self.assertSettled(self._one(asks.OVERDUE))
+
+
 if __name__ == "__main__":
     unittest.main()

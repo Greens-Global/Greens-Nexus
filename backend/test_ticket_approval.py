@@ -613,6 +613,9 @@ class AssignedByTests(_Case):
     """Who handed the ticket over - stamped by the server, never sent."""
 
     def _assign(self, ticket_id, actor=ADMIN, to=AGENT):
+        if to and not tickets.active_person(self.db, to):   # an assignee is on the People list
+            self.db.add(models.NexusEmployee(id="e-" + to, first_name="A", last_name="B", work_email=to, status="active", deleted_at=""))
+            self.db.commit()
         body = tickets.TicketUpdate(assignee_email=to)
         return tickets.update_ticket(ticket_id, body, BackgroundTasks(),
                                      user=self._user(actor, 4), db=self.db)

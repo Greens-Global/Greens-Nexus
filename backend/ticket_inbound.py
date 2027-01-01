@@ -40,9 +40,11 @@ a TaskTicket or TaskComment row from here directly.
                 already became a ticket or comment - so Reply All on the
                 ORIGINAL email (before any ticket email exists) lands on that
                 ticket instead of filing a second one.
-  subject       "Ticket #12" in the subject (every ticket email's subject starts
-                with it), only for a ticket the sender may comment on; when
-                there is none, the email is simply a new one.
+  subject       a reply under one of our own ticket emails' subjects (the
+                whole "Ticket #12 - Company ("Title") - Status" shape, never a
+                forward: a vendor's "Ticket #4521" is not ours), only for a
+                ticket the sender may comment on; when there is none, the
+                email is simply a new one.
 A message that names a ticket by address, headers, conversation or thread but
 cannot be used (the ticket is gone, or the sender may not comment on it) is
 refused - never turned into a second, new ticket.
@@ -60,7 +62,10 @@ loop body), and a Postgres advisory lock of its own. It never reads the Tasks
 reply mailbox: saving that address is refused (clean_settings_patch), and a
 drain whose mailbox matches it does nothing.
 
-**Every message gets a TicketInboundEmail row**, refusals included. There is
+**Every message gets a TicketInboundEmail row**, refusals included. One that
+fails on our side (the database, a file list) stays unread and is tried again
+next pass on the same row, MAX_TRIES times; then it is filed and the desk gets
+a bell, so a person reads it instead of nobody. There is
 no auto-reply to a refused sender: answering mail that may itself be automated
 is how a mail loop starts. New tickets are capped per sender per hour
 (NEW_TICKETS_PER_HOUR) so a forwarding rule gone wrong cannot file hundreds.
@@ -102,6 +107,10 @@ EVIDENCE_BUCKET = "ticket-evidence"
 # re-sending, must not become hundreds of tickets. Past this many NEW tickets
 # from one sender in an hour the rest are refused (replies are not limited).
 NEW_TICKETS_PER_HOUR = 10
+# A message that fails on our side is tried this many passes (a minute apart),
+# counted in its row's reason, then handed to the desk.
+MAX_TRIES = 10
+_TRY_RE = re.compile(r"^Try (\d+) of ")
 # The raw message, before any cleaning. Past this it is refused rather than
 # parsed - a body this size is a newsletter or a mistake, not a request. What
 # survives cleaning is then capped like a Tasks reply (MAX_BODY_CHARS).
@@ -159,9 +168,9 @@ def clean_settings_patch(db, patch: dict, user: dict | None = None) -> dict:
         drains must never read one mailbox - each would mark the other's mail
         read and file it away);
       - inboundDefaultDepartment: {companyId: departmentId}, each department
-        one of THAT company's (People > Companies > Departments). Behind
-        the company wall: `user` sets or clears entries only for companies
-        their scope admits (auth.company_ok); every other company's entry is
+        one of THAT company's (People > Companies > Departments). Merged by
+        company ("" clears one), behind the company wall: `user` changes only
+        companies their scope admits (auth.company_ok); every other entry is
         kept exactly as stored, whatever the patch says about it."""
     patch = dict(patch or {})
     current = ticket_notify.get_settings(db)
@@ -198,16 +207,21 @@ def clean_settings_patch(db, patch: dict, user: dict | None = None) -> dict:
         import auth
         scope = auth.company_scope(user, db) if user is not None else None
         stored = current.get("inboundDefaultDepartment") or {}
-        # Not theirs to change: kept as stored, never taken from the patch.
-        out = {c: d for c, d in stored.items() if not auth.company_ok(c, scope)}
+        # Only the companies the patch names change ("" clears one), and only
+        # those the caller's wall admits; the rest stay as stored.
+        out = dict(stored)
         for cid, did in raw.items():
             cid, did = str(cid or "").strip(), str(did or "").strip()
-            if not cid or not did or not auth.company_ok(cid, scope):
+            if not cid or not auth.company_ok(cid, scope):
+                continue
+            if not did:
+                out.pop(cid, None)
                 continue
             dept = (db.query(models.HrDepartment)
                     .filter(models.HrDepartment.id == did, models.HrDepartment.company_id == cid).first())
             if dept is None:
                 if stored.get(cid) == did:
+                    out.pop(cid)
                     continue    # deleted since it was chosen: dropped, not a reason to block the save
                 raise ValueError("A default department must be one of that company's departments.")
             out[cid] = did
@@ -470,17 +484,42 @@ def _new_tickets_last_hour(db, emails: set) -> int:
                                E.processed_at >= since).count())
 
 
+def _tries_of(row) -> int:
+    """Failed attempts so far. A failed row with no count is from before there
+    was one: its message was filed long ago, never tried again."""
+    m = _TRY_RE.match(row.reason or "")
+    return int(m.group(1)) if m else MAX_TRIES
+
+
+def _tell_desk(db, cfg: dict, row) -> None:
+    """An emailed ticket or reply nobody could file, after every try."""
+    import ticket_confidential
+    from routers import tickets as T
+    t = _live_ticket(db, row.ticket_id) if row.ticket_id else None
+    hr = t is not None and ticket_confidential.is_confidential(t)   # HR's, and never named to the desk
+    company = (t.company_id or "") if t is not None else T.company_for(db, resolve_sender(db, row.from_email)[0])
+    people = ticket_confidential.hr_audience(db, t) if hr else ticket_notify._agent_recipients(db, cfg, company)
+    about = "" if hr else f': "{(row.subject or "No Subject")[:120]}"'
+    ticket_notify.tell_supervisors(
+        db, cfg, company, key="ticket-inbound-failed", title="Emails to Support Could Not Be Filed", people=people,
+        line=f"From {row.from_email}{about} - read it in the support mailbox, folder {mail_inbound.PROCESSED_FOLDER}")
+
+
 # ── Ingest ───────────────────────────────────────────────────────────────────
 def ingest_message(db, cfg: dict, msg: dict) -> str:
     """One fetched message -> a comment, a new ticket, or a row saying why
-    neither. Returns the outcome written (or "duplicate")."""
+    neither. Returns the outcome written, "duplicate", or "retry" - it failed
+    on our side and is to be left unread for the next pass."""
     from routers import tickets as T
 
     msg_id = msg.get("id") or ""
     imid = (msg.get("internetMessageId") or "").strip() or f"graph:{msg_id}"
     E = models.TicketInboundEmail
     earlier = db.query(E).filter(E.internet_message_id == imid).first()
-    if earlier is not None:
+    tries = 0
+    if earlier is not None and earlier.outcome == "failed" and _tries_of(earlier) < MAX_TRIES:
+        tries = _tries_of(earlier)
+    elif earlier is not None:
         # Seen again: the outcome committed but the message was never marked
         # handled (a crash or Graph error after the commit). Nothing is done
         # twice - and the row says what the crash may have cost.
@@ -501,16 +540,34 @@ def ingest_message(db, cfg: dict, msg: dict) -> str:
             # filed; on a refusal it stays 1 as a flag that files were lost.
             attachment_count=1 if msg.get("hasAttachments") else 0,
             received_at=(msg.get("receivedDateTime") or ""), status="failed", outcome="failed",
-            processed_at=_now())
+            processed_at=_now()) if earlier is None else earlier   # another try: the same row
 
     def finish(outcome: str, reason: str = "", status: str = "") -> str:
+        failed = outcome == "failed"
+        if failed:
+            reason = f"Try {tries + 1} of {MAX_TRIES} - {reason}"
         row.outcome = outcome
         row.status = status or {"comment": "posted", "created": "posted",
                                 "refused": "rejected"}.get(outcome, "failed")
         row.reason, row.processed_at = (reason or "")[:500], _now()
         db.add(row)
         db.commit()
+        if failed and tries + 1 < MAX_TRIES:
+            return "retry"
+        if failed:
+            _tell_desk(db, cfg, row)
         return outcome
+
+    def landed() -> str:
+        """After an error: did the ticket or comment commit all the same (the
+        error came after it)? Then it must never be filed a second time."""
+        db.rollback()
+        got = db.query(E).filter(E.internet_message_id == imid, E.outcome.in_(("created", "comment"))).first()
+        if got is None:
+            return ""
+        got.reason = "; ".join(x for x in (got.reason, "files/emails may be missing") if x)[:500]
+        db.commit()
+        return got.outcome
 
     # ── never a person ──
     if not sender or any(mail_inbound.same_mailbox(sender, m) for m in _own_mailboxes(db, cfg)):
@@ -560,7 +617,9 @@ def ingest_message(db, cfg: dict, msg: dict) -> str:
             try:
                 c = T.post_ticket_comment(db, t, user, text, False, bt)
             except Exception as e:
-                db.rollback()
+                done = landed()
+                if done:
+                    return done
                 return finish("failed", f"could not post the comment: {e}")
             row.comment_id = c.id
         else:
@@ -611,7 +670,9 @@ def ingest_message(db, cfg: dict, msg: dict) -> str:
         db.rollback()
         return finish("refused", f"the ticket could not be filed: {e.detail}")
     except Exception as e:
-        db.rollback()
+        done = landed()
+        if done:
+            return done
         return finish("failed", f"the ticket could not be filed: {e}")
     row.ticket_id = out["id"]
     row.matched_by = ""
@@ -652,23 +713,38 @@ def drain_once(db) -> dict:
     return counts
 
 
+# (mailbox, id) whose outcome is committed but which Graph would not mark read:
+# only the marking is tried again. Per process - after a restart the unique
+# index makes it a no-op.
+_unmarked: set = set()
+
+
 def _drain_batch(db, cfg: dict, mailbox: str, counts: dict) -> None:
     for stub in list_unread(mailbox):
         msg_id = stub.get("id") or ""
         counts["seen"] += 1
-        try:
-            msg = get_message(mailbox, msg_id)
-            outcome = ingest_message(db, cfg, msg)
-        except Exception as e:
-            # Not even judged - stays unread and is retried next pass.
-            db.rollback()
-            print(f"[ticket-inbound] {msg_id}: {e}")
-            counts["failed"] += 1
-            continue
-        counts[outcome] = counts.get(outcome, 0) + 1
+        if (mailbox, msg_id) in _unmarked:
+            counts["duplicate"] += 1
+        else:
+            try:
+                msg = get_message(mailbox, msg_id)
+                outcome = ingest_message(db, cfg, msg)
+            except Exception as e:
+                # Not even judged - stays unread and is tried again later.
+                db.rollback()
+                mail_inbound.hold(mailbox, msg_id)
+                print(f"[ticket-inbound] {msg_id}: {e}")
+                counts["failed"] += 1
+                continue
+            if outcome == "retry":
+                counts["failed"] += 1
+                continue      # unread: the next pass has another go
+            counts[outcome] = counts.get(outcome, 0) + 1
         try:
             mail_inbound.mark_handled(mailbox, msg_id, tag="ticket-inbound")
+            _unmarked.discard((mailbox, msg_id))
         except Exception as e:
+            _unmarked.add((mailbox, msg_id))
             # The outcome is committed; it comes back next pass and the
             # unique index makes it a no-op.
             print(f"[ticket-inbound] could not mark {msg_id} handled: {e}")

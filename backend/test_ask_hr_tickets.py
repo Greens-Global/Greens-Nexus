@@ -249,10 +249,13 @@ class AskHrTicketTests(unittest.TestCase):
         self.assertIn("<p>check payroll first</p>", bodies(ADMIN))
         self.assertNotIn("<p>check payroll first</p>", bodies(EMP))
         self.assertNotIn("<p>check payroll first</p>", bodies(WATCHER))
-        # The requester's "internal" note is just a reply.
-        T.add_ticket_comment(t.id, T.TicketCommentBody(body="<p>mine</p>", internal=True),
-                             BackgroundTasks(), user=dict(EMP), db=self.db)
-        self.assertIn("<p>mine</p>", bodies(EMP))
+        # The requester may not write one: refused, never posted as a reply (12/31/2026).
+        with self.assertRaises(HTTPException) as e:
+            T.add_ticket_comment(t.id, T.TicketCommentBody(body="<p>mine</p>", internal=True),
+                                 BackgroundTasks(), user=dict(EMP), db=self.db)
+        self.assertEqual(e.exception.status_code, 403)
+        self.db.rollback()
+        self.assertNotIn("<p>mine</p>", bodies(EMP))
 
     # ── editing ──────────────────────────────────────────────────────────────
     def test_hr_works_it_but_cannot_move_it_out_of_hr(self):

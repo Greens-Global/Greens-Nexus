@@ -197,8 +197,13 @@ def _sync_pause(t, now: datetime | None = None) -> None:
         if not paused:
             t.sla_paused_at = iso(now)
         return
-    if not paused:
-        return
+    if paused:
+        _bank_pause(t, now)
+
+
+def _bank_pause(t, now: datetime) -> None:
+    """End the current pause: its minutes onto both deadlines (the first
+    response one only while nobody has responded) and into sla_paused_min."""
     since = parse(t.sla_paused_at)
     t.sla_paused_at = ""
     if since is None:
@@ -226,13 +231,20 @@ def sync(t, now: datetime | None = None) -> None:
 def set_status(t, status: str, now: datetime | None = None) -> None:
     """THE way a ticket's status changes: the write plus the clock - entering
     a waiting / resolved / closed status pauses it, leaving one resumes it
-    with the paused time added to the deadlines. A ticket that leaves
+    with the paused time added to the deadlines. A wait that ends by being
+    resolved or closed counts too: it is added before the done pause starts,
+    or the wait would read as the desk's time. A ticket that leaves
     Waiting for User / Waiting for Vendor / On Hold also loses its follow-up
     day here (ticket_followup.py, 12/05/2026), so every path clears it."""
+    prev = t.status or ""
+    if status in DONE_STATUSES and prev not in DONE_STATUSES and (t.sla_paused_at or ""):
+        _bank_pause(t, now or utcnow())
     t.status = status
     _sync_pause(t, now)
     import ticket_followup
     ticket_followup.on_status(t)
+    if status == "resolved" and prev == "resolved":
+        return   # saved again as it was: a reply since then is still owed
     from bell_checks import tickets as ticket_asks
     ticket_asks.on_status(t)   # the asks this status ended (bell_settle)
 
@@ -388,6 +400,12 @@ def _upsert_bell(db: Session, email: str, items: list, now: datetime) -> None:
     stamp = now.isoformat()
     if row is not None:
         row.title, row.body, row.action, row.created_at, row.read_by = title, body, json.dumps(action), stamp, ""
+        row.closed_by = ""   # cleared earlier today: a new breach brings it back
+        try:
+            import push
+            push.queue_bell(db, row)   # the after_insert hook pushes new rows only
+        except Exception as e:   # never let push break the bell
+            print(f"[ticket-sla] push skipped: {e}")
         return
     db.add(N(id=gen_id(), type=BELL_TYPE, recipient=email, title=title, body=body, ref_id=ref,
              item_name="", requested_by="", action=json.dumps(action), actioned=False, read_by="",
