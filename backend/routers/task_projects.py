@@ -2952,7 +2952,8 @@ def create_project_template(body: ProjectTemplateBody, user: dict = Depends(get_
         source_project_id=(source.id if source else ""),
         source_project_name=(source.name if source else ""),
         payload=payload,
-        access_level=body.access_level or "org",
+        # Nobody chose: as private as the project it was saved from (Neil, 01/01/2027).
+        access_level=body.access_level or ("org" if source is None or (source.access_level or "org") == "org" else "restricted"),
         owner_email=user["email"].lower(),
         archived=False, use_count=0, last_used_at="",
         created_at=now, modified_at=now, created_by=user["email"],

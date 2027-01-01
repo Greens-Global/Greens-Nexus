@@ -122,6 +122,16 @@ class GuestTests(Base):
         P.update_portfolio(pf["id"], P.PortfolioBody(project_ids=[self.p["id"]]), user=GUEST, db=self.db)
         self.assertEqual(self._pids(OWNER)[0], ("Mixed", [self.p["id"], other["id"]]))
 
+    def test_a_template_follows_its_projects_privacy_unless_somebody_chose(self):
+        """Neil, 01/01/2027: one saved from a private project is Only Me."""
+        private = self.project(name="Quiet", access_level="restricted")["id"]
+        level = lambda **kw: P.create_project_template(P.ProjectTemplateBody(**kw), user=OWNER, db=self.db)["accessLevel"]   # noqa: E731
+        self.assertEqual(level(project_id=private), "restricted")
+        self.assertEqual(level(project_id=private, access_level="org"), "org")
+        self.assertEqual(level(project_id=self.p["id"]), "org")
+        self.assertEqual(level(name="Empty"), "org")
+        self.assertEqual(len(P.list_project_templates(user=OUTSIDER, db=self.db)), 3)
+
     def test_a_guest_really_on_the_project_works_as_before(self):
         pid = self.p["id"]
         ways = {

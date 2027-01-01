@@ -256,3 +256,32 @@ describe('DuplicateProjectModal', () => {
     expect(body.includeMembers).toBe(true);
   });
 });
+
+// Neil, 01/01/2027: a template saved from a private project starts as Only Me.
+describe('who can use a new template', () => {
+  const save = async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Save Template' }));
+    await waitFor(() => expect(store.createProjectTemplate).toHaveBeenCalled());
+    return store.createProjectTemplate.mock.calls[0][0].accessLevel;
+  };
+  const open = (accessLevel) => {
+    store.projects = [{ id: 'p1', name: 'Lobby', accessLevel }];
+    render(<SaveTemplateModal projectId="p1" onClose={() => {}} />);
+    fireEvent.change(screen.getByPlaceholderText('e.g. Unit Turnover'), { target: { value: 'Lobby' } });
+  };
+  it('is Only Me from a private project, and says why', async () => {
+    open('restricted');
+    expect(screen.getByText(/This project is private/)).toBeInTheDocument();
+    expect(await save()).toBe('restricted');
+  });
+  it('is Everyone from an open project', async () => {
+    open('org');
+    expect(screen.queryByText(/This project is private/)).toBeNull();
+    expect(await save()).toBe('org');
+  });
+  it('is what the person picked', async () => {
+    open('restricted');
+    fireEvent.click(screen.getByText('Everyone'));
+    expect(await save()).toBe('org');
+  });
+});
