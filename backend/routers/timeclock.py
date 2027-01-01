@@ -11767,11 +11767,12 @@ def _employee_today(db: Session, email: str) -> str:
     in the puncher's own timezone, so judging 'has this day elapsed / is it in the
     future' against UTC would mis-deduct a full day at the day/month boundary for any
     non-UTC employee. Derive their offset from their most recent punch (JS
-    getTimezoneOffset: local = UTC − offset); default UTC when they've never punched."""
+    getTimezoneOffset: local = UTC − offset)."""
     p = (db.query(TimePunch).filter(TimePunch.employee_email == email)
          .order_by(TimePunch.at.desc()).first())
-    off = (p.tz_offset_min or 0) if p else 0
-    return (datetime.now(timezone.utc) - timedelta(minutes=off)).strftime("%Y-%m-%d")
+    if p is None:          # never punched: where they work, not UTC - after 4 PM in California UTC is tomorrow
+        return datetime.now(ZoneInfo(_employee_tz(db, email))).strftime("%Y-%m-%d")
+    return (datetime.now(timezone.utc) - timedelta(minutes=p.tz_offset_min or 0)).strftime("%Y-%m-%d")
 
 
 def _employee_zone_key(db: Session, email: str) -> str:
@@ -15835,10 +15836,13 @@ def _take_back_leave(db: Session, row, actor: str) -> SimpleNamespace:
     em = (row.employee_email or "").strip().lower()
     today = _employee_today(db, em)
     old_end = row.end_date or row.start_date
-    if old_end < today:
+    # A Mark Out is a manager's word, not leave anybody asked for: a wrong one
+    # comes off whole, on a day that has passed too (Neil, 12/31/2026).
+    marked = bool(row.requested_by) and row.requested_by == row.approver and not (row.leave_kind or "") and em != actor
+    if old_end < today and not marked:
         raise HTTPException(409, "This time off is already over." + (
             " Ask your manager or HR if the days are wrong." if em == actor else ""))
-    started = bool(row.start_date) and row.start_date < today
+    started = bool(row.start_date) and row.start_date < today and not marked
     cut_from = today if started else row.start_date
     _guard_leave_pay(db, row, cut_from, actor)
     if started:

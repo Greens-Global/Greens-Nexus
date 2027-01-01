@@ -155,6 +155,9 @@ def test_a_mark_out_is_taken_back_and_a_request_is_not():
     _do("mark_out", person=ANA, reason="sick")
     _do("undo_mark_out", person=ANA, date=TODAY.isoformat())
     assert _rows(m.TimeOffRequest)[0].status == "cancelled"
+    _do("mark_out", person=ANN, reason="did_not_show", start=YDAY.isoformat())          # a day that has passed too
+    _do("undo_mark_out", person=ANN, date=YDAY.isoformat())
+    assert _rows(m.TimeOffRequest, employee_email=ANN)[0].status == "cancelled" and "markedOut" not in str(_read(person=ANN))
     with database.SessionLocal() as db:
         db.add(m.TimeOffRequest(id="own", employee_email=ANA, type="vacation", start_date=TODAY.isoformat(),
                                 end_date=TODAY.isoformat(), status="approved", approver=MIA, created_at="x"))

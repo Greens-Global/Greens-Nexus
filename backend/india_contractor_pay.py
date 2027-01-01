@@ -357,9 +357,11 @@ def claim_dict(r) -> dict:
             "decidedAt": r.decided_at or "", "createdAt": r.created_at or "", "updatedAt": r.updated_at or ""}
 
 
-def _balance_halves(db: Session, em: str, needed: bool) -> tuple:
+def _balance_halves(db: Session, em: str, needed: bool, day: str) -> tuple:
     """({bucket: half days available}, hours per day) from leave_balances -
-    nothing at all until HR's cutover makes balances live."""
+    nothing at all until HR's cutover makes balances live. Sick time is the
+    year's that `day` (the month being priced) falls in: December worked out in
+    January draws on December's hours (12/31/2026)."""
     if not needed:
         return {"vacation": 0, "sick": 0}, 8.0
     import leave_balances
@@ -375,6 +377,8 @@ def _balance_halves(db: Session, em: str, needed: bool) -> tuple:
     out = {}
     for bucket in ("vacation", "sick"):
         avail = float((b.get(bucket) or {}).get("available") or 0)
+        if bucket == "sick":
+            avail = leave_balances.available(db, em, "sick", day) or 0.0
         out[bucket] = max(0, int((avail + 1e-6) // half))
     return out, hpd
 
@@ -396,7 +400,7 @@ def price_month(db: Session, em: str, *, first: date, days_in_month: int, today:
     need_balance = any(dd.weekday() < 5 and not holidays.get(dd.isoformat())
                        and (leave_by_day.get(dd.isoformat()) in PAID_LEAVE or dd.isoformat() in requested)
                        for dd in dates)
-    halves_left, hpd = _balance_halves(db, em, need_balance)
+    halves_left, hpd = _balance_halves(db, em, need_balance, end)
     inputs, leave_meta = [], {}
     for dd in dates:
         ds = dd.isoformat()

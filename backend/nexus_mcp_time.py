@@ -386,10 +386,9 @@ def undo_mark_out(args, user, db, bg, go: bool, state: str = "", app: str = ""):
     _check(db, u)
     label = f"{(row.type or 'time off').title()}, {tc._us_span(row.start_date, row.end_date)}"
     if not go:
-        started = row.start_date < tc._employee_today(db, em) and not marks.is_no_show(row.type)
         return W._preview(user, "undo_mark_out", args,
                           f"Takes back {name}'s Mark Out ({label}). {name} is told."
-                          + (" Days that have already passed stay as they are." if started else ""), state=now)
+                          + (" All of its days come off." if row.start_date != row.end_date else ""), state=now)
     got = tc.manager_cancel_timeoff(row.id, tc.ManagerCancelIn(reason=(args.get("why") or "").strip()), bg, user=u, db=db)
     return _finish(db, u, "undo_mark_out", got["id"], f"Took back {name}'s Mark Out ({label}). {name} has been told.")
 
