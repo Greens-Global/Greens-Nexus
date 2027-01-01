@@ -2,28 +2,28 @@ import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { MoreHorizontal, Download, Trash2, Upload, Plus, Building2, Truck, Wrench, Landmark } from 'lucide-react';
 import PropertySubs from '../components/PropertySubs.jsx';
 
-import { PT } from './lib/propertyFields.js';
 import { ASSET_SCHEMAS, inferAssetKind } from './lib/vehicleFields.js';
 import { RECORD_TYPES } from './lib/recordTypes.jsx';
-import { normLabel, genId, toNumber, snapMap } from './lib/format.js';
+import { normLabel, genId } from './lib/format.js';
 import { editGuard } from './lib/editGuard.js';
 import { makeLogEntry, appendLog, diffChanges, recordDisplayName } from './lib/logging.js';
 import {
   LOG_SECTION_TO_TAB, UNDOABLE_FIELD_KEYS, recordViewsFor, listedRecordViews, stripTabsFor, recordLabel, recordHint, assetSub, parseAssetSub,
   PORTFOLIO_TABS, OVERVIEW_SUB, portfolioSub, parsePortfolioSub, portfolioTabLabel,
 } from './lib/navigation.js';
-import { TIMELINE_FIELDS, permitColumns } from './lib/timelineFields.js';
+import { TIMELINE_FIELDS, locateRow, permitColumns, withoutTimelineRow } from './lib/timelineFields.js';
 import { useNexusStore } from './lib/useNexusStore.js';
 import { useAssetCompanies, companyName, companyIdOf } from './lib/companies.js';
-import { egnyteFolderOf, normalizeEgnyteFolder } from './lib/egnyteFolder.js';
+import { egnyteFolderOf } from './lib/egnyteFolder.js';
 import { DEFAULT_VIEW, decodeView, encodeView, presetView, normalizeFilters } from './lib/portfolioQuery.js';
 import { exportPortfolioCsv } from './lib/portfolioCsv.js';
 import { useTabSignals } from './lib/tabSignals.js';
 import { useOpenAtTop } from './lib/openAtTop.js';
-import { patchAssetRow } from './lib/assetPatch.js';
+import { patchAssetRow, revertChanges } from './lib/assetPatch.js';
+import { applyDetail, fixField, touchedOnly } from './lib/detailSave.js';
 import { isManagerLabel } from './lib/managerPeople.js';
 import { unlinkedProperties } from './lib/ledgerMatch.js';
-import { facilityIdOf, facilityName, joinIds, siteIdsOf, siteNames, splitIds, useAssetPlaces } from './lib/places.js';
+import { facilityIdOf, joinIds, siteIdsOf, useAssetPlaces } from './lib/places.js';
 import { usePropertyPlace } from './lib/propertyPlace.js';
 import { LedgerLinkPanel } from './components/portfolio/LedgerLinkPanel.jsx';
 import { takeNewProperty } from './lib/startNew.js';
@@ -85,18 +85,16 @@ const NEW_ITEMS = [
 ];
 const ADD_NOUN = { warranties: 'Warranty', inspections: 'Inspection', documents: 'Plan or Document', utilities: 'Utility', ahj: 'Agency', vendors: 'Vendor', permit: 'Permit', vservice: 'Service Record', odometer: 'Odometer Reading', vdocs: 'Document' };
 const NOOP = () => {};
-// Fields kept as ids on the asset's row, never as snapshot values.
-const ROW_ONLY = new Set(['company', 'egnyte', 'facility', 'worksites']);
 const freshView = () => ({ ...DEFAULT_VIEW, filters: normalizeFilters({}), mode: '' });
 
 export default function App({ activeSub = null, onSubChange = null } = {}) {
   const session = useSession();
   const canManage = session?.can ? session.can('manager') : false;
-  // The Egnyte folder (Neil, 11/05/2026): editors connect it once; only an
-  // Asset Management Owner (or a Super Administrator) changes it - the server
-  // enforces both (routers/property_assets.may_repin_egnyte).
+  // The Egnyte folder (Neil, 11/05/2026): editors connect it once; only a Full
+  // grant (the Owner level until 11/12/2026) or a Super Administrator changes
+  // it - the server enforces both (routers/property_assets.may_repin_egnyte).
   const canEditAssets = session.level >= 4 || ['editor', 'full', 'owner'].includes(session.moduleLevel);
-  const mayRepinEgnyte = session.level >= 5 || session.moduleLevel === 'owner';
+  const mayRepinEgnyte = session.level >= 5 || ['full', 'owner'].includes(session.moduleLevel);
   const me = useMemo(() => ({ name: session.name || '', email: session.email || '' }), [session.name, session.email]);
   const phone = useIsMobile();
 
@@ -129,6 +127,8 @@ export default function App({ activeSub = null, onSubChange = null } = {}) {
   if (activeId && activeId !== lastOpenedId) setLastOpenedId(activeId);
   const [leaveAsk, setLeaveAsk] = useState(false);        // "unsaved changes" confirm dialog
   const [pendingNav, setPendingNav] = useState(null);     // navigation to run after that dialog resolves
+  /** Anything that leaves the open asset or its tab: unsaved work on it is asked about first. */
+  const guarded = useCallback((go) => { if (editGuard.anyDirty()) { setPendingNav(() => go); setLeaveAsk(true); } else go(); }, []);
   const [filters, setFilters] = useState({});             // per-tab search text, keyed by tab (or shared group)
   const [modal, setModal] = useState(null);                // the currently-open record/asset/timeline modal, if any
   const [equipmentItemModal, setEquipmentItemModal] = useState(null); // staged Heavy Equipment asset awaiting its paired Item Management entry
@@ -165,9 +165,11 @@ export default function App({ activeSub = null, onSubChange = null } = {}) {
     setSubSeen(activeSub);
     if (store.properties.some((p) => p.id === ticketSub[2] && !p.deleted)) {
       setSubMissing(false);
-      setActiveId(ticketSub[2]);
-      setView('maintenance');
-      setTicketFocus((f) => ({ propertyId: ticketSub[2], ticketId: ticketSub[3] || null, tab: ticketSub[1], at: (f?.at || 0) + 1 }));
+      guarded(() => {
+        setActiveId(ticketSub[2]);
+        setView('maintenance');
+        setTicketFocus((f) => ({ propertyId: ticketSub[2], ticketId: ticketSub[3] || null, tab: ticketSub[1], at: (f?.at || 0) + 1 }));
+      });
     } else {
       setSubMissing(true);
     }
@@ -177,6 +179,8 @@ export default function App({ activeSub = null, onSubChange = null } = {}) {
     pushToast?.('That property is no longer in Asset Management.', 'mut');
     onSubChange?.(null);
   }, [subSeen, activeSub, subMissing, onSubChange]);
+  // The address has moved on from a ticket link: the same bell opens it again later.
+  useEffect(() => { if (subSeen && !/^(tickets|needs-action|services):/.test(activeSub || '')) setSubSeen(null); }, [activeSub, subSeen]);
 
   // The register's view settles, then becomes the address.
   const viewStr = encodeView(pview);
@@ -212,7 +216,7 @@ export default function App({ activeSub = null, onSubChange = null } = {}) {
         return;
       }
       const go = () => { setActiveId(target.id); setView(target.view); if (target.item) setHighlight({ tab: target.view, section: target.view === 'permit' ? 'Permit' : '', field: '', item: target.item, at: Date.now() }); };
-      if (editGuard.dirty) { onSubChange?.(wantSub); setPendingNav(() => go); setLeaveAsk(true); } else go();
+      if (editGuard.anyDirty()) { onSubChange?.(wantSub); setPendingNav(() => go); setLeaveAsk(true); } else go();
       return;
     }
     const place = parsePortfolioSub(activeSub);
@@ -222,7 +226,7 @@ export default function App({ activeSub = null, onSubChange = null } = {}) {
       if (place.tab !== portTab) setPortTab(place.tab);
       if (place.tab === 'properties' && place.view !== committed) { setPview({ ...freshView(), ...decodeView(place.view) }); setCommitted(place.view); }
     };
-    if (activeId && editGuard.dirty) { onSubChange?.(wantSub); setPendingNav(() => go); setLeaveAsk(true); } else go();
+    if (activeId && editGuard.anyDirty()) { onSubChange?.(wantSub); setPendingNav(() => go); setLeaveAsk(true); } else go();
   }, [activeSub, loading]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   // The Company picker's list and whether this person may leave an asset with none.
@@ -261,7 +265,8 @@ export default function App({ activeSub = null, onSubChange = null } = {}) {
         pushToast("Changes aren't syncing yet - retrying. Keep this tab open.", 'mut');
       } else {
         // A company the person may not assign, move or clear: the server's words say why.
-        const why = d.status === 403 ? (/compan/i.test(d.message || '') ? d.message : "you don't have edit access to Asset Management")
+        const why = d.refused && d.message ? d.message.replace(/\.$/, '')
+          : d.status === 403 ? (/compan/i.test(d.message || '') ? d.message : "you don't have edit access to Asset Management")
           : d.status === 400 ? (d.message || 'the server refused the change')
           : d.status === 422 ? 'the server rejected the data shape'
           : `save failed (error ${d.status || 'network'})`;
@@ -279,7 +284,9 @@ export default function App({ activeSub = null, onSubChange = null } = {}) {
     };
     window.addEventListener('nexus:asset-save-failed', onSaveFailed);
     window.addEventListener('nexus:asset-save-conflict', onConflict);
-    return () => { window.removeEventListener('nexus:asset-save-failed', onSaveFailed); window.removeEventListener('nexus:asset-save-conflict', onConflict); };
+    const onNote = (e) => { if (e?.detail?.message) pushToast(e.detail.message, 'mut'); };
+    window.addEventListener('nexus:asset-save-note', onNote);
+    return () => { window.removeEventListener('nexus:asset-save-note', onNote); window.removeEventListener('nexus:asset-save-failed', onSaveFailed); window.removeEventListener('nexus:asset-save-conflict', onConflict); };
   }, []);
 
   // Officers/execs/admins (role check) can see private-flagged assets; everyone else can't.
@@ -296,7 +303,7 @@ export default function App({ activeSub = null, onSubChange = null } = {}) {
   // tabs pass the index), turned here into the words that table highlights by.
   const propsRef = useRef(store.properties);
   useEffect(() => { propsRef.current = store.properties; }, [store.properties]);
-  const openAsset = useCallback((id, tab = 'property', item = '') => {
+  const openAsset = useCallback((id, tab = 'property', item = '') => guarded(() => {
     setActiveId(id); setView(tab);
     if (item === '' || item == null) return;
     let words = String(item);
@@ -308,7 +315,7 @@ export default function App({ activeSub = null, onSubChange = null } = {}) {
       words = row ? (cols.map(([k]) => String(row[k] ?? '').trim()).find(Boolean) || '') : '';
     }
     if (words) setHighlight({ tab, section: tab === 'permit' ? 'Permit' : tab === 'timeline' ? 'Timeline' : '', field: '', item: words, at: Date.now() });
-  }, []);
+  }), [guarded]);
   // An asset opened from a tab remembers the tab and its list: Back names it, "< 7 of 23 >" walks it.
   const openFrom = useCallback((tab) => (id, v = 'property', item = '') => {
     if (tab === 'properties') setOrigin({ tab, label: propertyList.current.label || 'Properties', ids: propertyList.current.ids });
@@ -328,8 +335,8 @@ export default function App({ activeSub = null, onSubChange = null } = {}) {
         if (p) { const next = { ...freshView(), ...p, filters: normalizeFilters(p.filters) }; setPview(next); setCommitted(encodeView(next)); }
       }
     };
-    if (editGuard.dirty) { setPendingNav(() => go); setLeaveAsk(true); } else go();
-  }, [me]);
+    guarded(go);
+  }, [me, guarded]);
 
   // Which properties have open tickets - asked for only when a filter needs it.
   const loadTickets = useCallback(() => {
@@ -358,18 +365,17 @@ export default function App({ activeSub = null, onSubChange = null } = {}) {
       setView(nextView);
       if (after) after();
     };
-    if (editGuard.dirty) { setPendingNav(() => go); setLeaveAsk(true); }
-    else go();
+    guarded(go);
   };
 
   /** "Go to" from the Activity Log: jump straight to the asset + tab + field a log entry touched. */
-  const goToLogEntry = (entry) => {
+  const goToLogEntry = (entry) => guarded(() => {
     const tab = LOG_SECTION_TO_TAB[entry.section] || 'property';
     if (entry.propertyId) setActiveId(entry.propertyId);
     if (!activeId) setOrigin({ tab: 'activity', label: 'Activity', ids: null });
     setView(tab);
     setHighlight({ tab, section: entry.section, field: entry.changes?.[0]?.field || '', item: entry.item || '', at: Date.now() });
-  };
+  });
 
   /** Dates' Mark Paid / Mark Renewed (and any one-asset patch from a tab): the top-level keys and
    *  their snapshot values, ONE Activity entry, saved through the per-row sync. */
@@ -427,7 +433,8 @@ export default function App({ activeSub = null, onSubChange = null } = {}) {
     setStore((s) => {
       const rows = [...(s[coll] || [])];
       const asset = s.properties.find((p) => p.id === activeId);
-      const base = { section: RECORD_TYPES[coll].plural, property: asset?.name || '', propertyId: activeId };
+      // `recordId` lets the server leave out the entry of a change it did not keep.
+      const base = { section: RECORD_TYPES[coll].plural, property: asset?.name || '', propertyId: activeId, recordId: id || '' };
       let entry;
       if (id) {
         const idx = rows.findIndex((r) => r.id === id);
@@ -439,7 +446,7 @@ export default function App({ activeSub = null, onSubChange = null } = {}) {
       } else {
         const row = { id: genId(), propertyId: activeId, ...patch };
         rows.push(row);
-        entry = { ...base, action: 'added', item: recordDisplayName(coll, row), changes: [] };
+        entry = { ...base, recordId: row.id, action: 'added', item: recordDisplayName(coll, row), changes: [] };
       }
       return appendLog({ ...s, [coll]: rows }, entry && makeLogEntry(entry));
     });
@@ -454,18 +461,23 @@ export default function App({ activeSub = null, onSubChange = null } = {}) {
       const asset = s.properties.find((p) => p.id === activeId);
       const next = { ...s, [coll]: s[coll].filter((r) => r.id !== id) };
       if (!removed) return next;
-      return appendLog(next, makeLogEntry({ section: RECORD_TYPES[coll].plural, property: asset?.name || '', propertyId: activeId, action: 'removed', item: recordDisplayName(coll, removed), changes: [], reason: reason || '' }));
+      return appendLog(next, makeLogEntry({ section: RECORD_TYPES[coll].plural, property: asset?.name || '', propertyId: activeId, recordId: id, action: 'removed', item: recordDisplayName(coll, removed), changes: [], reason: reason || '' }));
     });
     setModal(null);
     pushToast('Removed', 'mut');
   };
 
   /** Add/edit a row inside an asset's own `timeline`/`permits` array (not a top-level collection).
+   *  `was` is the row the popup opened on: those rows are kept by position, so it is found again
+   *  (locateRow) before anything is written, and only what was changed on it is.
    *  `reason` is required by TimelineStatusModal (status changes must be justified) and optional
    *  everywhere else. */
-  const savePropertyListRow = (field, index, patch, fieldDefs, reason) => {
+  const rowMoved = () => pushToast('Someone else changed this row while you had it open. Nothing was saved - close it and open it again.', 'bad');
+  const savePropertyListRow = (field, index, full, fieldDefs, reason, was = null) => {
     const sectionLabel = field === 'timeline' ? 'Timeline' : 'Permit';
     const describe = (row) => { for (const [k] of fieldDefs || []) { const v = String(row?.[k] ?? '').trim(); if (v) return v; } return sectionLabel + ' row'; };
+    const patch = index == null ? full : touchedOnly(full, was);
+    if (index != null && locateRow(active?.[field], index, was) < 0) { rowMoved(); return; }
     setStore((s) => {
       const props = [...s.properties];
       const idx = props.findIndex((p) => p.id === activeId);
@@ -474,11 +486,13 @@ export default function App({ activeSub = null, onSubChange = null } = {}) {
       const rows = [...(asset[field] || [])];
       const base = { section: sectionLabel, property: asset.name, propertyId: activeId, reason: reason || '' };
       let entry;
-      if (index != null && index >= 0 && index < rows.length) {
-        const before = rows[index];
-        rows[index] = { ...before, ...patch };
-        const changes = (fieldDefs || []).filter(([k]) => String(before[k] ?? '') !== String(patch[k] ?? '')).map(([k, label]) => ({ field: label || k, from: String(before[k] ?? ''), to: String(patch[k] ?? '') }));
-        if (changes.length || reason) entry = { ...base, action: 'edited', item: describe(rows[index]), changes };
+      if (index != null) {
+        const at = locateRow(rows, index, was);
+        if (at < 0) return s;
+        const before = rows[at];
+        rows[at] = { ...before, ...patch };
+        const changes = (fieldDefs || []).filter(([k]) => k in patch && String(before[k] ?? '') !== String(patch[k] ?? '')).map(([k, label]) => ({ field: label || k, from: String(before[k] ?? ''), to: String(patch[k] ?? '') }));
+        if (changes.length || reason) entry = { ...base, action: 'edited', item: describe(rows[at]), changes };
       } else {
         rows.push({ ...patch });
         entry = { ...base, action: 'added', item: describe(patch), changes: [] };
@@ -489,17 +503,19 @@ export default function App({ activeSub = null, onSubChange = null } = {}) {
     setModal(null);
   };
 
-  const deletePropertyListRow = (field, index, fieldDefs) => {
+  const deletePropertyListRow = (field, index, fieldDefs, was = null) => {
     const sectionLabel = field === 'timeline' ? 'Timeline' : 'Permit';
     const describe = (row) => { for (const [k] of fieldDefs || []) { const v = String(row?.[k] ?? '').trim(); if (v) return v; } return sectionLabel + ' row'; };
+    if (locateRow(active?.[field], index, was) < 0) { rowMoved(); return; }
     setStore((s) => {
       const props = [...s.properties];
       const idx = props.findIndex((p) => p.id === activeId);
-      if (idx < 0 || index == null) return s;
+      if (idx < 0) return s;
       const asset = props[idx];
-      const rows = [...(asset[field] || [])];
-      if (index < 0 || index >= rows.length) return s;
-      const [removed] = rows.splice(index, 1);
+      const at = locateRow(asset[field], index, was);
+      if (at < 0) return s;
+      const removed = asset[field][at];
+      const rows = field === 'timeline' ? withoutTimelineRow(asset[field], at) : asset[field].filter((_, i) => i !== at);
       props[idx] = { ...asset, [field]: rows };
       return appendLog({ ...s, properties: props }, makeLogEntry({ section: sectionLabel, property: asset.name, propertyId: activeId, action: 'removed', item: describe(removed), changes: [] }));
     });
@@ -597,6 +613,9 @@ export default function App({ activeSub = null, onSubChange = null } = {}) {
       const EMPTY_COLLECTIONS = ['warranties', 'inspections', 'documents', 'vendors', 'utilities', 'ahj', 'vservice', 'odometer', 'vdocs', 'permits', 'plans'];
       const copy = { ...src, id: newId, name: (src.name || 'Asset') + ' (Copy)' };
       EMPTY_COLLECTIONS.forEach((k) => { copy[k] = []; });
+      // One Cubby facility, one work site and one books location is ONE property: they stay with
+      // the original (the server refuses a second holder, and the whole copy with it).
+      ['_rev', 'cubbyFacilityId', 'workSiteIds', 'ledgerLocation'].forEach((k) => { delete copy[k]; });
 
       if (linked) {
         const anchorId = src.parentId || src.id;
@@ -633,122 +652,19 @@ export default function App({ activeSub = null, onSubChange = null } = {}) {
     });
   };
 
-  /**
-   * Writes an AssetDetailForm draft (keyed by field LABEL) back to the record.
-   *   - Properties: rebuild the full `snapshot` from PT + the draft, and mirror any field with
-   *     a `key` onto the top-level record too (acreage/nrsf/gsf are coerced to numbers).
-   *   - Vehicles/equipment: patch matching labels directly in the existing flat `snapshot`,
-   *     mirroring onto the top-level record via each schema field's `k`.
-   */
-  const saveDetail = (draft) => {
+  /** Writes an AssetDetailForm draft (keyed by field LABEL) back to the record (lib/detailSave.js).
+   *  `base` is what the form opened on: only the fields changed since are written, on the asset as
+   *  it is now, so a colleague's save in the meantime stays. */
+  const saveDetail = (full, base = null) => {
+    const draft = touchedOnly(full, base);
+    if (!Object.keys(draft).length) { pushToast('Nothing was changed', 'mut'); return; }
     setStore((s) => {
-      const props = [...s.properties];
-      const idx = props.findIndex((p) => p.id === activeId);
+      const idx = s.properties.findIndex((p) => p.id === activeId);
       if (idx < 0) return s;
-      const asset = props[idx];
-      const existing = snapMap(asset);
-      const kind = inferAssetKind(asset);
-      const flat = {};
-      const changes = [];
-      let snapshot;
-
-      // Company (11/03/2026): an id on the row, never a snapshot value; the log
-      // names the companies. The server checks the change on the row save.
-      if ('Company' in draft) {
-        const from = companyIdOf(asset);
-        const to = String(draft.Company || '').trim();
-        if (from !== to) {
-          flat.companyId = to;
-          changes.push({ field: 'Company', from: companyName(companyList.companies, from), to: companyName(companyList.companies, to) });
-        }
-      }
-
-      // Egnyte Folder (11/03/2026): the pinned path on the row, never a snapshot
-      // value, stored as the server normalizes it; the server checks the change.
-      if ('Egnyte Folder' in draft) {
-        const from = egnyteFolderOf(asset);
-        const to = normalizeEgnyteFolder(draft['Egnyte Folder']);
-        if (from !== to) {
-          flat.egnyteFolder = to;
-          changes.push({ field: 'Egnyte Folder', from, to });
-        }
-      }
-
-      // One Place (12/05/2026): the Cubby facility and the work sites are ids on
-      // the row, never snapshot values; the log names them. The server checks
-      // the change on the row save (one facility, one work site = one property).
-      if ('Cubby Facility' in draft) {
-        const from = facilityIdOf(asset);
-        const to = String(draft['Cubby Facility'] || '').trim();
-        if (from !== to) {
-          flat.cubbyFacilityId = to;
-          changes.push({ field: 'Cubby Facility', from: facilityName(places, from), to: facilityName(places, to) });
-        }
-      }
-      if ('Work Sites' in draft) {
-        const from = siteIdsOf(asset);
-        const to = splitIds(draft['Work Sites']);
-        if (joinIds(from) !== joinIds(to)) {
-          flat.workSiteIds = to;
-          changes.push({ field: 'Work Sites', from: siteNames(places, from), to: siteNames(places, to) });
-        }
-      }
-
-      if (kind === 'property') {
-        snapshot = PT.map((group) => ({
-          group: group.group,
-          fields: group.fields.filter((f) => !ROW_ONLY.has(f.type)).map((f) => {
-            const hasDraftValue = f.label in draft;
-            let value = hasDraftValue ? draft[f.label]
-              : existing[normLabel(f.label)] !== undefined ? existing[normLabel(f.label)]
-              : f.key && asset[f.key] != null ? String(asset[f.key]) : '';
-            if (f.type === 'stage' && !hasDraftValue) value = asset.devStage || value;
-            if (hasDraftValue) {
-              const old = existing[normLabel(f.label)] ?? '';
-              if (String(old) !== String(value)) changes.push({ field: f.label, from: old, to: value });
-              if (f.key) flat[f.key] = ['acreage', 'nrsf', 'gsf'].includes(f.key) ? toNumber(value) : value;
-            }
-            return { label: f.label, value: value == null ? '' : value };
-          }),
-        }));
-        if ('Development Stage' in draft) flat.devStage = draft['Development Stage'];
-      } else {
-        const schema = ASSET_SCHEMAS[kind] || [];
-        const labelToKey = {};
-        schema.forEach((f) => { if (f.k && f.label) labelToKey[normLabel(f.label)] = f.k; });
-        snapshot = (asset.snapshot || []).map((group) => ({
-          ...group,
-          fields: (group.fields || []).map((f) => {
-            if (!(f.label in draft)) return f;
-            const value = draft[f.label];
-            if (String(f.value) !== String(value)) changes.push({ field: f.label, from: f.value, to: value });
-            const key = labelToKey[normLabel(f.label)];
-            if (key) flat[key] = value;
-            return { ...f, value };
-          }),
-        }));
-        // A vehicle or machine whose snapshot predates the Google Maps Link row
-        // (12/02/2026): the row goes in right above its home base.
-        const LINK = 'Google Maps Link';
-        if (LINK in draft && !snapshot.some((g) => (g.fields || []).some((f) => f.label === LINK))) {
-          const value = String(draft[LINK] || '');
-          if (value !== String(asset.mapUrl || '')) changes.push({ field: LINK, from: asset.mapUrl || '', to: value });
-          flat.mapUrl = value;
-          const gi = Math.max(0, snapshot.findIndex((g) => (g.fields || []).some((f) => f.label === 'Home Base / Location')));
-          if (snapshot[gi]) {
-            const fields = [...(snapshot[gi].fields || [])];
-            fields.splice(Math.max(0, fields.findIndex((f) => f.label === 'Home Base / Location')), 0, { label: LINK, value });
-            snapshot[gi] = { ...snapshot[gi], fields };
-          } else {
-            snapshot.push({ group: 'Details', fields: [{ label: LINK, value }] });
-          }
-        }
-      }
-
-      props[idx] = { ...asset, ...flat, snapshot };
-      const next = { ...s, properties: props };
+      const { row, changes } = applyDetail(s.properties[idx], draft, { companies: companyList.companies, places });
+      const next = { ...s, properties: s.properties.map((p, i) => (i === idx ? row : p)) };
       return changes.length
-        ? appendLog(next, makeLogEntry({ section: 'Property', property: props[idx].name, propertyId: activeId, action: 'edited', item: props[idx].name, changes: changes.slice(0, 40) }))
+        ? appendLog(next, makeLogEntry({ section: 'Property', property: row.name, propertyId: activeId, action: 'edited', item: row.name, changes: changes.slice(0, 40) }))
         : next;
     });
     pushToast('Changes saved', 'ok');
@@ -768,21 +684,21 @@ export default function App({ activeSub = null, onSubChange = null } = {}) {
     }));
   };
 
+  /** Flagged for Review's Push Fix: the value goes where the field is kept and the flag clears. A
+   *  field this asset has nowhere to keep leaves the flag up and says so. */
   const pushFieldFix = (assetId, group, field, newValue) => {
+    const asset = store.properties.find((p) => p.id === assetId);
+    if (!asset) return;
+    if (!fixField(asset, field, newValue)) { pushToast(`${field} could not be set from here - open ${asset.name || 'the asset'} and change it there. The flag stays.`, 'bad'); return; }
     setStore((s) => {
-      const props = s.properties.map((p) => {
-        if (p.id !== assetId) return p;
-        const ptGroup = PT.find((g) => g.group === group);
-        const ptField = ptGroup && ptGroup.fields.find((f) => f.label === field);
-        const flat = ptField && ptField.key ? { [ptField.key]: newValue } : {};
-        const snapshot = (p.snapshot || []).map((g) => g.group === group
-          ? { ...g, fields: (g.fields || []).map((f) => normLabel(f.label) === normLabel(field) ? { ...f, value: newValue } : f) }
-          : g);
-        const reviewFlags = (p.reviewFlags || []).filter((x) => !(x.g === group && x.f === field));
-        return { ...p, ...flat, snapshot, reviewFlags };
-      });
-      const target = props.find((p) => p.id === assetId);
-      return appendLog({ ...s, properties: props }, makeLogEntry({ section: 'Property', property: target?.name || '', propertyId: assetId, action: 'edited', item: target?.name || '', changes: [{ field, from: '', to: newValue }] }));
+      const idx = s.properties.findIndex((p) => p.id === assetId);
+      const fix = idx < 0 ? null : fixField(s.properties[idx], field, newValue);
+      if (!fix) return s;
+      const row = { ...fix.row, reviewFlags: (fix.row.reviewFlags || []).filter((x) => !(x.g === group && x.f === field)) };
+      const next = { ...s, properties: s.properties.map((p, i) => (i === idx ? row : p)) };
+      return fix.changes.length
+        ? appendLog(next, makeLogEntry({ section: 'Property', property: row.name || '', propertyId: assetId, action: 'edited', item: row.name || '', changes: fix.changes }))
+        : next;
     });
   };
 
@@ -842,17 +758,17 @@ export default function App({ activeSub = null, onSubChange = null } = {}) {
     });
   };
 
-  const saveImages = (images) => {
+  const saveImages = (images, id = activeId) => {
     setStore((s) => {
       const props = [...s.properties];
-      const idx = props.findIndex((p) => p.id === activeId);
+      const idx = props.findIndex((p) => p.id === id);
       if (idx < 0) return s;
       const asset = props[idx];
       const before = asset.images?.length ? asset.images.length : (asset.image ? 1 : 0);
       props[idx] = { ...asset, images, image: images[0] || '' };
       const next = { ...s, properties: props };
       if (before === images.length) return next;
-      return appendLog(next, makeLogEntry({ section: 'Property', property: asset.name, propertyId: activeId, action: 'edited', item: asset.name, changes: [{ field: 'Pictures', from: `${before} photo${before === 1 ? '' : 's'}`, to: `${images.length} photo${images.length === 1 ? '' : 's'}` }] }));
+      return appendLog(next, makeLogEntry({ section: 'Property', property: asset.name, propertyId: id, action: 'edited', item: asset.name, changes: [{ field: 'Pictures', from: `${before} photo${before === 1 ? '' : 's'}`, to: `${images.length} photo${images.length === 1 ? '' : 's'}` }] }));
     });
   };
 
@@ -975,14 +891,9 @@ export default function App({ activeSub = null, onSubChange = null } = {}) {
         props[idx] = { ...asset, deleted: false, deletedAt: '' };
         logEntry = { section: 'Property', property: asset.name, propertyId: asset.id, action: 'edited', item: asset.name, changes: [{ field: 'Status', from: 'Deleted', to: 'Recovered' }], reason: 'Undo - reversed a "Removed"' };
       } else if (entry.action === 'edited') {
-        const revert = {};
-        const reverseChanges = [];
-        (entry.changes || []).forEach((c) => {
-          const key = UNDOABLE_FIELD_KEYS[c.field];
-          if (key != null) { revert[key] = c.from; reverseChanges.push({ field: c.field, from: c.to, to: c.from }); }
-        });
+        const { row, reversed: reverseChanges } = revertChanges(asset, entry.changes);
         if (!reverseChanges.length) return s;
-        props[idx] = { ...asset, ...revert };
+        props[idx] = row;
         logEntry = { section: 'Property', property: props[idx].name, propertyId: asset.id, action: 'edited', item: props[idx].name, changes: reverseChanges, reason: 'Undo - restored previous value(s)' };
       } else return s;
 
@@ -1057,7 +968,8 @@ export default function App({ activeSub = null, onSubChange = null } = {}) {
     if (origin?.ids?.includes(active.id)) return origin.ids;
     const kindOf = (a) => (inferAssetKind(a) === 'property' ? 'property' : 'fleet');
     const k = kindOf(active);
-    return visibleProperties.filter((a) => kindOf(a) === k && (!a.parentId || a.id === active.id))
+    const here = new Set(visibleProperties.map((a) => a.id));
+    return visibleProperties.filter((a) => kindOf(a) === k && (!a.parentId || !here.has(a.parentId) || a.id === active.id))
       .sort((a, b) => String(a.siteName || a.name).localeCompare(String(b.siteName || b.name))).map((a) => a.id);
   }, [active, origin, visibleProperties]);
   const walkTo = (id) => {
@@ -1066,8 +978,7 @@ export default function App({ activeSub = null, onSubChange = null } = {}) {
     const kind = target ? inferAssetKind(target) : 'property';
     const keep = view === 'property' || view === 'activity'
       || (kind === 'property' ? (view === 'maintenance' || (view === 'timeline' && (target?.timeline || []).length) || recordViewsFor('property').includes(view)) : recordViewsFor(kind).includes(view));
-    const go = () => { setActiveId(id); setView(keep ? view : 'property'); };
-    if (editGuard.dirty) { setPendingNav(() => go); setLeaveAsk(true); } else go();
+    guarded(() => { setActiveId(id); setView(keep ? view : 'property'); });
   };
   const at = active ? walkIds.indexOf(active.id) : -1;
   const position = at < 0 ? null : {
@@ -1129,9 +1040,9 @@ export default function App({ activeSub = null, onSubChange = null } = {}) {
 
       {leaveAsk && (
         <UnsavedChangesPrompt
-          onKeepEditing={() => { setLeaveAsk(false); setPendingNav(null); }}
-          onDiscard={() => { editGuard.cancel?.(); setLeaveAsk(false); const go = pendingNav; setPendingNav(null); go ? go() : (setActiveId(null), setView('portfolio')); }}
-          onSave={() => { editGuard.save?.(); setLeaveAsk(false); const go = pendingNav; setPendingNav(null); go ? go() : (setActiveId(null), setView('portfolio')); }}
+          onKeepEditing={() => { setLeaveAsk(false); setPendingNav(null); if (ticketSub) onSubChange?.(wantSub); }}
+          onDiscard={() => { editGuard.cancelAll(); setLeaveAsk(false); const go = pendingNav; setPendingNav(null); go ? go() : (setActiveId(null), setView('portfolio')); }}
+          onSave={() => { editGuard.saveAll(); setLeaveAsk(false); const go = pendingNav; setPendingNav(null); go ? go() : (setActiveId(null), setView('portfolio')); }}
         />
       )}
 
@@ -1204,7 +1115,7 @@ export default function App({ activeSub = null, onSubChange = null } = {}) {
             </div>
           )}
           {view === 'property' && (
-            <AssetOverviewPage asset={active} store={store} editing={editState.editing} onTab={navigate} onGoTo={goToLogEntry} place={place}
+            <AssetOverviewPage key={active.id} asset={active} store={store} editing={editState.editing} onTab={navigate} onGoTo={goToLogEntry} place={place}
               onStartEdit={(field) => { if (field) setHighlight({ tab: 'property', section: '', field: String(field).toLowerCase(), item: '', at: Date.now() }); editGuard.startEdit?.(); }}
               onSaveEntityCode={(code) => setEntityCode(active.id, code)} onOpenAsset={(id) => openAsset(id, 'property')}
               detailFormProps={{
@@ -1257,15 +1168,15 @@ export default function App({ activeSub = null, onSubChange = null } = {}) {
               <TimelineTable rows={active.timeline} query={filters.timeline || ''} onQueryChange={setQuery('timeline')}
                 highlightItem={highlight?.section === 'Timeline' ? highlight.item : ''}
                 onAdd={() => setModal({ type: 'plist', field: 'timeline', index: null, fields: TIMELINE_FIELDS.filter(([k]) => k !== 'status') })}
-                onEdit={(i) => setModal({ type: 'plist', field: 'timeline', index: i, fields: TIMELINE_FIELDS.filter(([k]) => k !== 'status') })}
-                onStatusClick={(i, current) => setModal({ type: 'tstatus', index: i, current })} />
+                onEdit={(i) => setModal({ type: 'plist', field: 'timeline', index: i, row: active.timeline?.[i], fields: TIMELINE_FIELDS.filter(([k]) => k !== 'status') })}
+                onStatusClick={(i, current) => setModal({ type: 'tstatus', index: i, current, row: active.timeline?.[i] })} />
             </>
           )}
           {view === 'permit' && (
             <PermitsTable rows={active.permits || []} query={filters.permit || ''} onQueryChange={setQuery('permit')}
               highlightItem={highlight?.section === 'Permit' ? highlight.item : ''}
               onAdd={() => setModal({ type: 'plist', field: 'permits', index: null, fields: permitColumns(active.permits) })}
-              onEdit={(i) => setModal({ type: 'plist', field: 'permits', index: i, fields: permitColumns(active.permits) })} />
+              onEdit={(i) => setModal({ type: 'plist', field: 'permits', index: i, row: active.permits?.[i], fields: permitColumns(active.permits) })} />
           )}
         </>
       )}
@@ -1347,20 +1258,22 @@ export default function App({ activeSub = null, onSubChange = null } = {}) {
           check={modal.field !== 'permits' ? undefined : (values) => {
             // One permit, one row (Neil, 12/27/2026: "it should say this already exists").
             const field = (modal.fields.find(([k]) => PERMIT_KEYS.number.test(k)) || [])[0];
-            const had = field ? permitOnFile(active?.permits, values[field], modal.index) : null;
+            // The permit being edited may have moved since the popup opened: it is not "another" one.
+            const at = modal.index == null ? -1 : locateRow(active?.permits, modal.index, modal.row);
+            const had = field ? permitOnFile(active?.permits, values[field], at < 0 ? modal.index : at) : null;
             return had ? { field, text: `This permit already exists: ${permitWords(had.row)}.`, action: 'Open It',
-              onAction: () => setModal({ type: 'plist', field: 'permits', index: had.index, fields: permitColumns(active.permits) }) } : null;
+              onAction: () => setModal({ type: 'plist', field: 'permits', index: had.index, row: active.permits?.[had.index], fields: permitColumns(active.permits) }) } : null;
           }}
           title={modal.field === 'timeline' ? 'Approval' : 'Permit'}
           fields={modal.fields}
-          row={modal.index != null && active ? active[modal.field][modal.index] : null}
-          onSave={(patch) => savePropertyListRow(modal.field, modal.index, patch, modal.fields)}
-          onDelete={modal.index == null ? null : () => deletePropertyListRow(modal.field, modal.index, modal.fields)}
+          row={modal.index != null ? modal.row || null : null}
+          onSave={(patch) => savePropertyListRow(modal.field, modal.index, patch, modal.fields, '', modal.row)}
+          onDelete={modal.index == null ? null : () => deletePropertyListRow(modal.field, modal.index, modal.fields, modal.row)}
           onClose={() => setModal(null)}
         />
       )}
       {modal?.type === 'tstatus' && (
-        <TimelineStatusModal current={modal.current} onSave={(status, date, reason) => savePropertyListRow('timeline', modal.index, { status, statusDate: date }, TIMELINE_FIELDS, reason)} onClose={() => setModal(null)} />
+        <TimelineStatusModal current={modal.current} onSave={(status, date, reason) => savePropertyListRow('timeline', modal.index, { status, statusDate: date }, TIMELINE_FIELDS, reason, modal.row)} onClose={() => setModal(null)} />
       )}
 
     </div>

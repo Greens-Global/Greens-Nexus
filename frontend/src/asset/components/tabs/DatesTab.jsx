@@ -12,7 +12,7 @@ import { ChevronRight, ChevronDown } from 'lucide-react';
 import { collectDates, itemsForMode, groupDates, missingByKind, markItems, addDatePatch, datesSummary, DATE_MODES, DATE_KINDS, kindLabel, actionFor, relativeDays, toneOfDays, plural } from '../../lib/datesModel.js';
 import { formatDate } from '../../lib/format.js';
 import { pushToast } from '../shared/ToastHost.jsx';
-import { dialog } from '../../../ui/dialog.jsx';
+import { askMarkMany, markAllLabel } from './markMany.js';
 import { DateField } from '../../../tasks/components.jsx';
 import { C, Sentence, FirstLine, Toolbar, SearchBox, Segmented, FilterMenu, Table, GroupRow, LinkButton, Quiet, td, toneColor } from './tabParts.jsx';
 
@@ -66,16 +66,8 @@ export function DatesTab({ actions, store, assets, openAsset, onPatchAsset, canE
     const n = markItems(items, byId, onPatchAsset);
     if (n && pushToast) pushToast(`${items.length === 1 ? 'Rolled to next year' : `${plural(items.length, 'date')} rolled to next year`} - Undo is in Activity.`);
   };
-  // Many at once is asked first, in words that say how many and where (12/27/2026: one click used
-  // to roll 45 properties' tax dates).
-  const markMany = async (r) => {
-    const verb = r.action === 'Mark Paid' ? 'paid' : 'renewed';
-    const oldest = r.items.reduce((m, x) => Math.min(m, x.days), 0);
-    const ok = await dialog.confirm(
-      `This marks ${plural(r.items.length, 'date')} at ${r.where} as ${verb} and moves each one to next year.${oldest < -365 ? ' Some are more than a year old - open the row to look at them first.' : ''} Each one can be undone in Activity.`,
-      { title: `${r.action.replace('Mark ', 'Mark All ')}?`, confirmText: r.action.replace('Mark ', 'Mark All ') });
-    if (ok) mark(r.items);
-  };
+  // Many at once is asked first (markMany.js).
+  const markMany = async (r) => { if (await askMarkMany(r)) mark(r.items); };
   // A first date typed on the Missing row: one patch, one Activity entry, and the row leaves the list.
   const addDate = (kind, asset, isoDay) => {
     const out = addDatePatch(kind, isoDay);
@@ -153,7 +145,7 @@ export function DatesTab({ actions, store, assets, openAsset, onPatchAsset, canE
                       <td style={{ ...td, color: toneColor(r.tone), fontWeight: r.tone === 'quiet' ? 400 : 600 }}>{r.stands}</td>
                       <td style={{ ...td, textAlign: 'right' }}>
                         {many
-                          ? (r.action && canEdit && <LinkButton onClick={(e) => { e.stopPropagation(); markMany(r); }} aria-label={`${r.action} for all ${r.items.length}`}>{r.action.replace('Mark ', 'Mark All ')}</LinkButton>)
+                          ? (r.action && canEdit && <LinkButton onClick={(e) => { e.stopPropagation(); markMany(r); }} aria-label={`${r.action} for all ${r.items.length}`}>{markAllLabel(r.action)}</LinkButton>)
                           : <Actions item={one} canEdit={canEdit} onMark={mark} openAsset={openAsset} />}
                       </td>
                     </tr>

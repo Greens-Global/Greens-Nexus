@@ -643,6 +643,7 @@ class Batch:
         self._facility = None    # facility id -> property id
         self._site = None        # work site id -> property id
         self._location = None    # books location code -> property id
+        self.dropped = []        # connections a restore came back without: {id, message}
         self._names = {}
 
     def _load(self) -> None:
@@ -752,6 +753,33 @@ def check_row(db, batch: "Batch", pid: str, existing, payload: dict):
         new_sites = list(dict.fromkeys(x.strip() for x in raw if x.strip()))
         payload[SITES_KEY] = new_sites
 
+    # Back from the Trash (it held nothing there): a connection another
+    # property took meanwhile stays with that property, and the restore says so.
+    if had.get("deleted") and not payload.get("deleted"):
+        taken = []
+        holder = batch.facility_holder(new_fid) if new_fid and new_fid == had_fid else ""
+        if holder and holder != pid:
+            fac = db.get(models.CubbyFacility, new_fid)
+            taken.append(f"{(fac.name if fac is not None else '') or 'its Cubby facility'} ({batch.name(holder)})")
+            payload[FACILITY_KEY] = new_fid = ""
+        lost = {}
+        for sid in new_sites:
+            holder = batch.site_holder(sid) if sid in had_sites else ""
+            if holder and holder != pid:
+                lost[sid] = holder
+        for sid, holder in lost.items():
+            site = db.get(models.HrWorkSite, sid)
+            taken.append(f"{(site.name if site is not None else '') or 'a work site'} ({batch.name(holder)})")
+        if lost:
+            payload[SITES_KEY] = new_sites = [s for s in new_sites if s not in lost]
+        holder = batch.location_holder(new_loc) if new_loc and new_loc == had_loc else ""
+        if holder and holder != pid:
+            taken.append(f"books location {new_loc} ({batch.name(holder)})")
+            payload[LOCATION_KEY] = new_loc = ""
+        if taken:
+            batch.dropped.append({"id": pid, "message": "Restored without what another property holds now: "
+                                                        + ", ".join(taken) + "."})
+
     changed_fid = new_fid != had_fid
     added = [s for s in new_sites if s not in had_sites]
     if (changed_fid and new_fid) or added:
@@ -784,8 +812,8 @@ def check_row(db, batch: "Batch", pid: str, existing, payload: dict):
             return 409, (f"Books location {new_loc} is already confirmed for {batch.name(holder)} - "
                          "take it off there first.")
     # A row in the Trash holds nothing: its facility, sites and books location
-    # are free to connect elsewhere (the row keeps the keys, so a restore shows
-    # them again).
+    # are free to connect elsewhere (the row keeps the keys, so a restore brings
+    # back those nobody took).
     gone = bool(payload.get("deleted"))
     batch.took(pid, "" if gone else new_fid, [] if gone else new_sites, "" if gone else new_loc)
     return None

@@ -504,7 +504,8 @@ def add_maintenance_record(property_id: str, ticket_id: str, body: MaintenanceRe
         svc = models.PropertyMaintenanceService(
             id=gen_id(), property_asset_id=t.property_asset_id, parent_ticket_id=t.id,
             template=maintenance_services.template_from(t), next_due=next_due, recurrence_unit=unit,
-            recurrence_every=every, active=1, created_by_email=me, created_at=now,
+            recurrence_every=every, due_day=maintenance_services.parse_ymd(next_due).day, active=1,
+            created_by_email=me, created_at=now,
             updated_by_email=me, updated_at=now)
         db.add(svc)
         log_activity(db, type="service_scheduled", actor_email=me, entity_kind="ticket", entity_id=t.id,
@@ -538,6 +539,7 @@ def update_service(property_id: str, service_id: str, body: ServicePatch,
             data.get("recurrence_every", svc.recurrence_every))
         if next_due != svc.next_due:
             svc.reminder_sent_for = ""
+            svc.due_day = maintenance_services.parse_ymd(next_due).day
         svc.next_due, svc.recurrence_unit, svc.recurrence_every = next_due, unit, every
     if "active" in data:
         if data["active"] and not svc.active and maintenance_services.parse_ymd(svc.next_due) <= date.today():
@@ -689,8 +691,8 @@ def _open_preventive_now(db: Session, user: dict, svc, background_tasks) -> dict
         svc = db.query(models.PropertyMaintenanceService).filter(
             models.PropertyMaintenanceService.id == svc.id).with_for_update().first()
         svc.last_opened_for = key
-        maintenance_services.roll_forward(svc, maintenance_services.local_today(
-            db, maintenance_services.svc_company(svc)), from_due=due_on)
+        maintenance_services.roll_past_filed(db, svc, maintenance_services.local_today(
+            db, maintenance_services.svc_company(svc)), due_on)
         svc.updated_at = now_iso()
         db.commit()
         raise HTTPException(409, "The ticket for this due date was already filed - the schedule moved on to the "

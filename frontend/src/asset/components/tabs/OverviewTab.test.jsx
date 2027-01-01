@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
-import { render, screen, cleanup, fireEvent, within } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, within, act } from '@testing-library/react';
 import { ASSETS, STORE, MAINT, TODAY } from './fixture.test-data.js';
 
 const api = vi.hoisted(() => ({
@@ -11,6 +11,7 @@ vi.mock('../../../api.js', () => ({ api, default: api }));
 
 import { OverviewTab, buildWorklist, myNames, managedBy, nextDateLine } from './OverviewTab.jsx';
 import { resetMaintenancePortfolio } from '../../lib/tabSignals.js';
+import { dialog } from '../../../ui/dialog.jsx';
 
 beforeAll(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(TODAY); });
 afterAll(() => { vi.useRealTimers(); });
@@ -68,6 +69,23 @@ describe('OverviewTab', () => {
     fireEvent.click(within(section('To Fix')).getByText('Fix'));
     expect(openAsset).toHaveBeenCalledWith('esc', 'property', '');
     expect(container.innerHTML).not.toMatch(/uppercase/i);
+  });
+
+  // 01/01/2027: one click on a collapsed row rolled every property's date, with no question.
+  it('asks before a row of many dates is marked, and only then', async () => {
+    api.getMaintenancePortfolio.mockResolvedValue(MAINT);
+    const ask = vi.spyOn(dialog, 'confirm').mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    const onPatchAsset = vi.fn();
+    render(<OverviewTab store={STORE} assets={ASSETS} session={NEIL} onPatchAsset={onPatchAsset} canEdit />);
+    await screen.findByText('6 open tickets');
+    fireEvent.click(screen.getByRole('radio', { name: 'Everyone' }));
+    const all = within(section('Next 30 Days')).getByText('Mark All Paid');
+    await act(async () => { fireEvent.click(all); });
+    expect(ask.mock.calls[0][0]).toMatch(/^This marks 2 dates at 2 properties as paid/);
+    expect(onPatchAsset).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.click(all); });
+    expect(onPatchAsset).toHaveBeenCalledTimes(2);
+    ask.mockRestore();
   });
 
   it('Everyone shows the no-manager row with Assign', async () => {

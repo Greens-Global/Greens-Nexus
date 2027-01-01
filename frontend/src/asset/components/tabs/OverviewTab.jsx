@@ -20,6 +20,7 @@ import { useMaintenancePortfolio } from '../../lib/tabSignals.js';
 import { pushToast } from '../shared/ToastHost.jsx';
 import { C, Segmented, FirstLine, LinkButton, Quiet, toneColor, personKey } from './tabParts.jsx';
 import { permitOpen, permitOurs } from './DevelopmentTab.jsx';
+import { askMarkMany, markAllLabel } from './markMany.js';
 
 export const GROUP_CAP = 8;
 const GROUPS = [
@@ -218,7 +219,9 @@ export function OverviewTab({ actions, store, assets, openAsset, goTab, session,
       const action = item ? actionFor(item) : r.action;
       return (
         <>
-          {action && canEdit && onPatchAsset && <LinkButton onClick={() => mark(list)} aria-label={!item && list.length > 1 ? `${action} for all ${list.length}` : action}>{action}</LinkButton>}
+          {action && canEdit && onPatchAsset && (list.length > 1
+            ? <LinkButton onClick={async () => { if (await askMarkMany({ items: list, action, where: r.where })) mark(list); }} aria-label={`${action} for all ${list.length}`}>{markAllLabel(action)}</LinkButton>
+            : <LinkButton onClick={() => mark(list)} aria-label={action}>{action}</LinkButton>)}
           {(item || list.length === 1) && <LinkButton tone="quiet" onClick={() => go({ id: list[0].id, view: list[0].tab, item: list[0].recordId })}>Open</LinkButton>}
         </>
       );
