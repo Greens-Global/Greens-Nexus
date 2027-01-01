@@ -89,7 +89,7 @@ class RequesterBellTests(unittest.TestCase):
         self.assertIn("Updated the title and description", b.body)
 
     def test_a_save_with_a_reply_is_still_one_bell(self):
-        self._save(AGENT, priority="high", status="pending", comment="<p>Waiting on parts.</p>")
+        self._save(AGENT, priority="high", status="on_hold", comment="<p>Waiting on parts.</p>")
         bells = self._bells()
         self.assertEqual(len(bells), 1, [b.title for b in bells])
         self.assertIn("new reply", bells[0].body)
@@ -116,11 +116,11 @@ class RequesterBellTests(unittest.TestCase):
         t = self.db.get(models.TaskTicket, "t1")
         t.status, t.assignee_email = "in_progress", OTHER
         self.db.commit()
-        self._save(AGENT, status="pending")
+        self._save(AGENT, status="on_hold")
         # The assignee hears in the Tickets bell; the main bell carries a
         # ticket's updates only to the person who raised it (Oct 14 2026).
         self.assertEqual([b.title for b in self.db.query(models.TaskNotification)
-                          .filter(models.TaskNotification.for_email == OTHER).all()], ["Ticket Moved to Pending"])
+                          .filter(models.TaskNotification.for_email == OTHER).all()], ["Ticket Moved to On Hold"])
         self.assertEqual(self._bells(OTHER), [])
         self.assertEqual(len(self._bells()), 1)
 

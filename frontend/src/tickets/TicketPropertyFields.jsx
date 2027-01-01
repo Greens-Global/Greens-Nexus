@@ -19,9 +19,23 @@ import { useRole } from '../contexts/RoleContext';
 import { COMMON_AREA, NO_UNITS, usePropertySuggestion, usePropertyUnits, openProperty } from './ticketPropertyLink';
 
 const hint = (text) => <div style={{ fontSize: 12, color: NX.faint, marginTop: 4 }}>{text}</div>;
+/** A typed unit is kept here and handed over when the box is left (or Enter):
+ * on a computer each change is a save, and one per letter also lost the
+ * spaces to the server's trimmed answer. */
+function UnitText({ value, onCommit, ...props }) {
+  const [v, setV] = useState({ from: value, text: value });
+  if (v.from !== value) setV({ from: value, text: value });   // it changed underneath
+  return (
+    <input value={v.text} onChange={(e) => setV((x) => ({ ...x, text: e.target.value }))} {...props}
+      onBlur={() => { const next = v.text.trim(); if (next !== value) onCommit(next); else if (next !== v.text) setV((x) => ({ ...x, text: next })); }}
+      onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+  );
+}
+
 /** The Unit control: a Cubby store's units (searchable, plus Common Area),
- * else free text with the property's own units offered. */
-function UnitInput({ value, onChange, units, invalid, style, listId }) {
+ * else free text with the property's own units offered. `commitOnLeave`: the
+ * ticket screen, where a change is a save. */
+function UnitInput({ value, onChange, units, invalid, style, listId, commitOnLeave = false }) {
   if (units.strict) {
     return (
       <TicketSelect value={value || ''} onChange={onChange} invalid={invalid} style={style}
@@ -30,10 +44,12 @@ function UnitInput({ value, onChange, units, invalid, style, listId }) {
         options={[{ id: '', label: 'No Unit' }, { id: COMMON_AREA, label: COMMON_AREA }, ...units.units.map((u) => ({ id: u, label: u }))]} />
     );
   }
+  const box = { 'aria-label': 'Unit', list: listId, placeholder: 'Unit, suite or Common Area', maxLength: 60,
+    style: { ...inputStyle, ...(invalid ? { borderColor: NX.red } : null) } };
   return (<>
-    <input aria-label="Unit" value={value || ''} onChange={(e) => onChange(e.target.value)} list={listId}
-      placeholder="Unit, suite or Common Area" maxLength={60}
-      style={{ ...inputStyle, ...(invalid ? { borderColor: NX.red } : null) }} />
+    {commitOnLeave
+      ? <UnitText {...box} value={value || ''} onCommit={onChange} />
+      : <input {...box} value={value || ''} onChange={(e) => onChange(e.target.value)} />}
     <datalist id={listId}>
       {[COMMON_AREA, ...units.units].map((u) => <option key={u} value={u} />)}
     </datalist>
@@ -129,7 +145,7 @@ export function TicketPropertyDetail({ v, canEdit = false, stage, style, others 
     <div style={field}>
       <label style={label}>Unit</label>
       {canEdit && !closed ? (
-        <UnitInput value={v.propertyUnit || ''} units={units} style={style} listId={`ticket-units-${v.id}`}
+        <UnitInput commitOnLeave value={v.propertyUnit || ''} units={units} style={style} listId={`ticket-units-${v.id}`}
           onChange={(u) => { if (u !== (v.propertyUnit || '')) stage({ propertyUnit: u }); }} />
       ) : (
         <div style={{ fontSize: 13, color: NX.ink, minHeight: 34, display: 'flex', alignItems: 'center' }}>{v.propertyUnit || '-'}</div>

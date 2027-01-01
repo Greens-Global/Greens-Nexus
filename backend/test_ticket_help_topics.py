@@ -74,6 +74,36 @@ class HelpTopicsAndOrderTests(unittest.TestCase):
         # Plumbing is no longer a curated topic - it reads as a typed answer.
         self.assertEqual(ticket_taxonomy.topic_area(self.db, "Plumbing or Water Leak"), "")
 
+    def _by_dept(self):
+        return {d: [tp["name"] for tp in g["topics"]]
+                for g in ticket_taxonomy.get_config(self.db)["helpTopics"] for d in g["departments"]}
+
+    def test_one_departments_topics_save_without_touching_the_others(self):
+        ticket_taxonomy.save_config(self.db, {"helpTopics": [
+            {"label": "IT Support", "departments": ["it", "technology"],
+             "topics": [{"name": "Printer", "area": "hardware", "questions": [{"label": "Which one?", "type": "text"}]}]},
+            {"label": "HR", "departments": ["hr"], "topics": [{"name": "Payroll"}]}]}, MANAGER["email"])
+        # Somebody else changes HR while this screen still holds the old list.
+        ticket_taxonomy.save_config(self.db, {"helpTopicsFor": [
+            {"label": "HR", "departments": ["hr"], "topics": [{"name": "Benefits"}]}]}, "other@greensglobal.com")
+        ticket_taxonomy.save_config(self.db, {"helpTopicsFor": [
+            {"label": "IT", "departments": ["IT"], "topics": [{"name": "Printer"}, {"name": "Laptop"}]},
+            {"label": "Legal", "departments": ["legal"], "topics": [{"name": "Contract"}]}]}, MANAGER["email"])
+        self.assertEqual(self._by_dept(), {"it": ["Printer", "Laptop"], "technology": ["Printer"],
+                                           "hr": ["Benefits"], "legal": ["Contract"]})
+        self.assertEqual(self._it_topics()["Printer"]["questions"][0]["label"], "Which one?")   # not sent, not lost
+        ticket_taxonomy.save_config(self.db, {"helpTopicsFor": [
+            {"label": "HR", "departments": ["hr"], "topics": []}]}, MANAGER["email"])
+        self.assertNotIn("hr", self._by_dept())
+        self.assertIn("it", self._by_dept())
+
+    def test_a_partial_topics_save_is_refused_when_it_is_unclear(self):
+        g = {"label": "HR", "departments": ["hr"], "topics": [{"name": "A"}]}
+        for bad in ({"helpTopicsFor": [g], "helpTopics": [g]}, {"helpTopicsFor": [g, g]},
+                    {"helpTopicsFor": [{"label": "HR", "topics": []}]}, {"helpTopicsFor": g}):
+            with self.assertRaises(ticket_taxonomy.TaxonomyError):
+                ticket_taxonomy.save_config(self.db, bad, MANAGER["email"])
+
     # ── Sub-options (Neil, Oct 1 2026) ────────────────────────────────────
     def _it_topics(self):
         groups = ticket_taxonomy.get_config(self.db)["helpTopics"]

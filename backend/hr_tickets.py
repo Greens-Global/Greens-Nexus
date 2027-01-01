@@ -35,6 +35,7 @@ KINDS = ("document", "profile", "question", "other")
 # The ticket's Help With - Title Case, one per kind (the old form's choices).
 KIND_LABEL = {"document": "Document Update", "profile": "Profile Change",
               "question": "HR Question", "other": "Other HR Request"}
+MESSAGE_MAX = 20000             # the box in MyHR.jsx (ASK_MAX) says the same
 KIND_KEY = "askHrKind"          # type_fields key - not an svc_ question, so the drawer shows no field for it
 EVIDENCE_BUCKET = "ticket-evidence"   # the ticket upload path's bucket (tickets/evidenceUpload.js)
 
@@ -126,11 +127,14 @@ def file_ask_hr(db: Session, user: dict, kind: str, message: str, background_tas
     msg = (message or "").strip()
     if not msg:
         raise HTTPException(400, "Say what you need from HR")
+    if len(msg) > MESSAGE_MAX:   # refused, never cut short: HR would not know the rest was gone
+        raise HTTPException(400, f"Your message is {len(msg):,} characters - keep it to {MESSAGE_MAX:,}, "
+                                 "or attach it as a document.")
     me = (user.get("email") or "").strip().lower()
     apath = (attachment_path or "").strip()
     if apath and not apath.startswith(f"self-requests/{me}/"):
         raise HTTPException(400, "Bad attachment")
-    body = T.TicketBody(subject=_subject(kind, msg), description=_description(msg[:4000]),
+    body = T.TicketBody(subject=_subject(kind, msg), description=_description(msg),
                         type="other", priority="medium", requester_email=me,
                         application=KIND_LABEL[kind], type_fields={KIND_KEY: kind})
     out = T.file_ticket(body, background_tasks, user, db, confidential_desk=ticket_confidential.DESK_HR)
@@ -223,16 +227,14 @@ def my_requests(db: Session, me: str) -> list:
 def desk_tickets(db: Session, user: dict, open_only: bool = False) -> list:
     """The HR desk for this caller: the confidential HR tickets they WORK -
     assigned to them, or in a company they are HR for (may_work, the final
-    guard on every row) - never their own requests."""
-    import auth
+    guard on every row) - never their own requests. The company wall is not
+    asked: may_work is narrower, and a shared HR contact or an assignee may
+    work another company's (an administrator's own wall is inside is_hr_for)."""
     me = (user.get("email") or "").strip().lower()
     T = models.TaskTicket
     q = (ticket_confidential.include(db.query(T))
          .filter(T.confidential_desk == ticket_confidential.DESK_HR)
          .filter(ticket_confidential.visible_filter(db, user)))
-    scope = auth.company_scope(user, db)
-    if scope is not None:
-        q = q.filter(func.coalesce(T.company_id, "").in_(sorted(scope)))
     if open_only:
         q = q.filter(func.coalesce(T.status, "").notin_(("resolved", "closed")))
     return [t for t in q.order_by(T.created_at.desc()).limit(500).all()

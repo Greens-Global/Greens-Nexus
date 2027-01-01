@@ -6,7 +6,8 @@ The asks, what names their record and when the person owes nothing more:
   task_ticket_reply      "Elena Ruiz Replied" (ticket_bells, `ref_id` = the
       ticket) - the desk answered: the server's needsReply
       (routers/tickets._needs_reply over the PUBLIC thread) is false - or the
-      ticket is resolved / closed / gone, or no longer the recipient's.
+      ticket is closed / gone, or no longer the recipient's. A reply written
+      AFTER it was resolved is still owed (Neil, 12/31/2026).
   task_ticket_follow_up  "No Answer From ... in 2 Days" (ticket_bells, the
       ticket) - the ticket left waiting, its follow-up day moved ahead
       (ticket_followup.due), it is resolved / closed / gone, or no longer the
@@ -18,6 +19,15 @@ The asks, what names their record and when the person owes nothing more:
       resolution deadline moved back into the future, or it is held by
       someone else (the recipient is neither its assignee nor its
       department lead).
+  task_ticket_needs_assignment - three titles, one type (`ref_id` = the
+      ticket): "New Ticket to Assign" ends once it has an owner, is done or
+      waits for an approval; "Ticket Needs Approval Routing" once an approver
+      is named or nothing waits for one; a batch's ("Batch at ...: 3 New
+      Tickets", no single ticket) once every ticket of it is past both.
+  task_ticket_needs_approval "A Ticket Needs Your Approval" - it was decided,
+      or sent to someone else.
+  task_ticket_overdue    the overdue reminder (`action.ticketIds`) - no
+      listed ticket is still open with them, as its assignee or its lead.
 
 "Took Over" / "Handed ... to" (task_ticket_handed_off) is news and is left.
 NOTHING here changes a ticket - it never closes, resolves or reopens one.
@@ -34,6 +44,7 @@ the old one is actioned.
 from __future__ import annotations
 
 import json
+import re
 
 from sqlalchemy.orm import object_session
 
@@ -45,6 +56,10 @@ from bell_reconcile import _action, check
 REPLY = ticket_bells.bell_type("ticket_reply")
 FOLLOW_UP = ticket_bells.bell_type("ticket_follow_up")
 BREACH = ticket_sla.BELL_TYPE
+TO_ASSIGN = ticket_bells.bell_type("ticket_needs_assignment")
+TO_APPROVE = ticket_bells.bell_type("ticket_needs_approval")
+OVERDUE = ticket_bells.bell_type("ticket_overdue")
+ROUTING_TITLE = "Ticket Needs Approval Routing"   # routers/tickets._notify_triage
 DONE = ticket_sla.DONE_STATUSES
 
 
@@ -70,7 +85,7 @@ def _live(t) -> bool:
 def reply_owed(db, row, memo=None):
     from routers.tickets import _latest_comments, _needs_reply
     t = ticket(db, row.ref_id)
-    if not _live(t):
+    if t is None or (t.status or "") == "closed":
         return False if row.ref_id else None
     if _low(t.assignee_email) != _low(row.recipient):
         return False                                  # handed to someone else
@@ -137,6 +152,66 @@ def breach_owed(db, row, memo=None):
     return False if all(a is False for a in answers) else None
 
 
+def _to_assign(t) -> bool:
+    return _live(t) and not _low(t.assignee_email) and (t.approval_status or "") != "pending"
+
+
+def _to_route(t) -> bool:
+    return _live(t) and (t.approval_status or "") == "pending" and not _low(t.approver_email)
+
+
+def _batch_tickets(db, row) -> list | None:
+    """The tickets of a Batch Create notice: by the batch its ref_id names,
+    else (rows from before it did) by the numbers in its words - a batch's
+    codes run on from first to last."""
+    import models
+    from ticket_code import normalize
+    T = models.TaskTicket
+    if row.ref_id:
+        b = db.get(models.TicketBatch, row.ref_id)
+        return db.query(T).filter(T.id.in_(b.ticket_ids or [])).all() if b is not None else None
+    codes = [normalize(c) for c in re.findall(r"#(\d+)", (row.body or "").split(" - ")[0])]
+    if not codes:
+        return None
+    return db.query(T).filter(T.code >= codes[0], T.code <= codes[-1]).all()
+
+
+def assignment_owed(db, row, memo=None):
+    if (row.title or "").startswith("Batch"):
+        found = _batch_tickets(db, row)
+        return None if found is None else any(_to_assign(t) or _to_route(t) for t in found)
+    if not row.ref_id:
+        return None
+    t = ticket(db, row.ref_id)
+    return _to_route(t) if row.title == ROUTING_TITLE else _to_assign(t)
+
+
+def approval_owed(db, row, memo=None):
+    if not row.ref_id:
+        return None
+    t = ticket(db, row.ref_id)
+    return (_live(t) and (t.approval_status or "") == "pending"
+            and _low(t.approver_email) == _low(row.recipient))
+
+
+def overdue_owed(db, row, memo=None):
+    import ticket_overdue
+    ids = _action(row).get("ticketIds") or ([row.ref_id] if row.ref_id else [])
+    if not ids:
+        return None
+    me = _low(row.recipient)
+    for tid in ids:
+        t = ticket(db, str(tid))
+        if t is None or (t.status or "") in ticket_overdue.SKIP_STATUSES:
+            continue
+        if me in (_low(t.assignee_email), ticket_overdue._lead_of(db, t)[0]):
+            return True
+    return False
+
+
+check("ticket_to_assign", lambda N: N.type == TO_ASSIGN)(assignment_owed)
+check("ticket_to_approve", lambda N: N.type == TO_APPROVE)(approval_owed)
+check("ticket_overdue", lambda N: N.type == OVERDUE)(overdue_owed)
 check("ticket_reply", lambda N: N.type == REPLY)(reply_owed)
 check("ticket_follow_up", lambda N: N.type == FOLLOW_UP)(follow_up_owed)
 check("ticket_sla_breach", lambda N: N.type == BREACH)(breach_owed)
@@ -179,7 +254,7 @@ def on_status(t) -> int:
         return 0
     status = t.status or ""
     if status in DONE:
-        return (bell_settle.settle(db, ref_id=t.id, types=(REPLY, FOLLOW_UP))
+        return (bell_settle.settle(db, ref_id=t.id, types=(REPLY, FOLLOW_UP, TO_ASSIGN, TO_APPROVE))
                 + recheck_breaches(db, t.id))
     n = 0
     if status in ticket_sla.WAITING_STATUSES:
@@ -207,3 +282,33 @@ def answered(db, t, author: str, internal: bool) -> int:
         return 0
     return (bell_settle.settle(db, ref_id=t.id, types=(REPLY,))
             + recheck_breaches(db, t.id))
+
+
+def _settle_ended(db, t, kinds: dict) -> int:
+    """The open notices about `t` of these {type: rule} whose rule now says
+    nobody owes them. Only rows already stored: one rung in this same save is
+    the next step's."""
+    from models import NexusNotification as N
+    from sqlalchemy import or_
+    n = 0
+    try:
+        for row in (db.query(N).filter(N.ref_id == t.id, N.type.in_(list(kinds)),
+                                       or_(N.actioned == False, N.actioned.is_(None))).all()):   # noqa: E712
+            if kinds[row.type](db, row) is False:
+                bell_settle.close(row)
+                n += 1
+    except Exception as e:   # noqa: BLE001 - a notice never costs the save
+        print(f"[bell-tickets] {t.id}: {type(e).__name__}: {str(e)[:120]}")
+    return n
+
+
+def assigned(db, t) -> int:
+    """The ticket got an owner: the desk's "New Ticket to Assign" bells."""
+    return _settle_ended(db, t, {TO_ASSIGN: assignment_owed})
+
+
+def approval_moved(db, t) -> int:
+    """An approver was named or changed, the request was decided, or it no
+    longer needs one: the desk's routing bells, and the ask of an approver it
+    is no longer waiting on."""
+    return _settle_ended(db, t, {TO_ASSIGN: assignment_owed, TO_APPROVE: approval_owed})

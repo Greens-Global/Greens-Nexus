@@ -13,7 +13,9 @@ Who may read one (`may_read`):
     (People > Companies), an administrator / owner / Global Admin inside the
     company wall, or a Full HR grant whose HR scope admits the company.
 Being on the ticket desk (an agent or supervisor grant) is NOT enough, and
-neither is being a manager.
+neither is being a manager. Nobody reads or works one through Act As, a Super
+Administrator included (Neil, 12/29/2026: what a person asked HR is theirs
+alone) - not as its requester and not as the HR person being acted as.
 
 Hidden everywhere by default. database.py's do_orm_execute hook leaves these
 rows out of EVERY ORM query on task_tickets (subqueries and joins included):
@@ -36,6 +38,11 @@ import models
 DESK_HR = "hr"
 DESKS = (DESK_HR,)
 DESK_LABEL = {DESK_HR: "HR"}
+
+
+def acting(user_or_email) -> bool:
+    """Is this caller acting as somebody else? (act_as.resolve_target)"""
+    return isinstance(user_or_email, dict) and bool(user_or_email.get("acting_as"))
 
 
 def is_confidential(t) -> bool:
@@ -82,6 +89,8 @@ def is_hr_for(db: Session, user_or_email, company_id: str) -> bool:
     """HR for `company_id` - the same people timesheet_review.is_hr trusts
     (the HR contact, an administrator, a Full HR grant), each inside their
     own reach: an administrator's company wall, a Full HR grant's HR scope."""
+    if acting(user_or_email):
+        return False
     who = _who(db, user_or_email)
     # Once per company per request: a list checks every confidential row.
     memo = who.setdefault("_hr_for", {}) if isinstance(user_or_email, dict) else {}
@@ -114,7 +123,7 @@ def hr_companies(db: Session, user: dict):
     the SQL side of a list; is_hr_for / may_read stays the exact check."""
     import auth
     me = (user.get("email") or "").strip().lower()
-    if not me or user.get("external"):
+    if not me or user.get("external") or acting(user):
         return set()
     out = {e.id for e in db.query(models.HrEntity.id, models.HrEntity.hr_contact_email).all()
            if me in [x.strip().lower() for x in (e.hr_contact_email or "").split(",")]}
@@ -142,6 +151,8 @@ def may_read(db: Session, user_or_email, t) -> bool:
     ticket - its own rules (the desk, participants) decide those."""
     if not is_confidential(t):
         return True
+    if acting(user_or_email):
+        return False
     who = _who(db, user_or_email)
     me = (who.get("email") or "").strip().lower()
     return bool(me) and (me in readers(t) or is_hr_for(db, who, t.company_id or ""))
@@ -151,6 +162,8 @@ def may_work(db: Session, user_or_email, t) -> bool:
     """May this person work a confidential ticket - edit, assign, resolve,
     read internal notes: its assignee or HR for its company. Its requester
     and watchers read and reply only."""
+    if acting(user_or_email):
+        return False
     who = _who(db, user_or_email)
     me = (who.get("email") or "").strip().lower()
     return bool(me) and (me == (t.assignee_email or "").strip().lower()
@@ -164,6 +177,8 @@ def visible_filter(db: Session, user: dict):
     T = models.TaskTicket
     me = (user.get("email") or "").strip().lower()
     conds = [func.coalesce(T.confidential_desk, "") == ""]
+    if acting(user):
+        return conds[0]
     if me:
         conds += [func.lower(func.coalesce(c, "")) == me
                   for c in (T.requester_email, T.created_by_email, T.assignee_email, T.approver_email)]

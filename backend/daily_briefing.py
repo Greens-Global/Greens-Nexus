@@ -527,7 +527,8 @@ def _ticket_action_rows(db: Session, email: str) -> list:
     rows = []
     for t in (db.query(models.TaskTicket)
               .filter(models.TaskTicket.approval_status == "pending",
-                      models.TaskTicket.approver_email == email).all()):
+                      models.TaskTicket.approver_email == email,
+                      models.TaskTicket.status.notin_(["resolved", "closed"])).all()):
         rows.append({
             "title": f"Approve: {t.subject}",
             "detail": f"{_ticket_ref(t.code) or 'Ticket'} - waiting on your decision",
@@ -552,11 +553,13 @@ def _ticket_action_rows(db: Session, email: str) -> list:
 
 
 def _ticket_needs_to_know_rows(db: Session, email: str, since_iso: str) -> list:
+    """By requester_update_at (a reply or change they can see, by someone else),
+    never last_comment_at: an internal note and their own reply move that one."""
     rows = []
     for t in (db.query(models.TaskTicket)
               .filter(models.TaskTicket.requester_email == email,
-                      models.TaskTicket.last_comment_at >= since_iso,
-                      models.TaskTicket.last_comment_at != "",
+                      models.TaskTicket.requester_update_at >= since_iso,
+                      models.TaskTicket.requester_update_at != "",
                       models.TaskTicket.status.notin_(["resolved", "closed"])).all()):
         rows.append({
             "ref": _ticket_ref(t.code), "title": t.subject,

@@ -114,7 +114,8 @@ import loan_prepayment
 import models
 from auth import require_module_grant
 from database import get_db
-from routers import accounting, accounting_dashboard
+from entry_edit import us_day
+from routers import accounting, accounting_compensation, accounting_dashboard
 from routers.accounting import _csv, _limit, entity_scope
 from services import egnyte as egnyte_svc
 
@@ -538,17 +539,13 @@ def owed(section: str, amount: float) -> float:
     return _r2(-amount) if section == "liability" else _r2(amount)
 
 
-async def _trial(scope: dict, entity: str, from_: str, to: str, vendor: Optional[str] = None) -> dict[str, dict]:
+async def _trial(scope: dict, entity: str, from_: str, to: str) -> dict[str, dict]:
     """GL code -> {title, section, opening, debit, credit, closing} of one
     entity for a window: the accounting app's trial balance (opening before
-    `from`, the movement inside, the closing at `to`; debits positive). With
-    `vendor` (Oct 22), only the posted lines carrying that Intacct vendor id."""
+    `from`, the movement inside, the closing at `to`; debits positive)."""
     location = await _one(scope, entity)
-    params = {"from": from_, "to": to, "location": location}
-    if vendor:
-        params["vendor"] = vendor
     async with _sem():
-        data = await accounting._acct_get("/api/internal/reports/trial-balance", params)
+        data = await accounting._acct_get("/api/internal/reports/trial-balance", {"from": from_, "to": to, "location": location})
     out: dict[str, dict] = {}
     for r in data.get("rows") or []:
         code = str(r.get("account_no") or "").strip()
@@ -556,6 +553,18 @@ async def _trial(scope: dict, entity: str, from_: str, to: str, vendor: Optional
             out[code] = {"title": r.get("title") or "", "section": r.get("section") or "", "opening": _r2(r.get("opening")),
                          "debit": _r2(r.get("debit")), "credit": _r2(r.get("credit")), "closing": _r2(r.get("closing"))}
     return out
+
+
+async def _vendor_lines(scope: dict, entity: str, from_: str, to: str, vendor: str) -> dict[str, dict]:
+    """GL code -> {title, section, debit, credit} of one Intacct vendor's posted
+    lines in one entity for a window (Oct 22). Not the trial balance: that also
+    adds up everything the vendor posted BEFORE the window, which no loan figure
+    uses, and eight of them at once all passed the ledger's 8 seconds ("Not read
+    this time", 12/31/2026). Read two at a time, and in halves when stopped."""
+    location = await _one(scope, entity)
+    data = await accounting_compensation._in_time({"from": from_, "to": to, "by": "total", "location": location, "vendor": vendor})
+    return {str(r.get("account_no") or "").strip(): {"title": r.get("title") or "", "section": r.get("section") or "", "debit": _r2(r.get("debit")), "credit": _r2(r.get("credit"))}
+            for r in data.get("rows") or [] if str(r.get("account_no") or "").strip()}
 
 
 def _line(x: dict) -> dict:
@@ -1575,14 +1584,14 @@ async def review(from_: Optional[str] = Query(default=None, alias="from"), to: O
     reads, labels = [], []
     for c in codes:
         reads += [lambda c=c: _trial(scope, c, f, t), lambda c=c: _trial(scope, c, t12, t)]
-        labels += [f"{names.get(c) or c} trial balance {f} - {t}", f"{names.get(c) or c} trial balance trailing 12"]
+        labels += [f"{names.get(c) or c} trial balance {us_day(f)} - {us_day(t)}", f"{names.get(c) or c} trial balance trailing 12"]
     # The loans wired to a vendor (Oct 22): that vendor's lines, per entity.
     pairs = sorted({(str(l.get("entity_code") or ""), str((settings.get(str(l.get("id"))) or {}).get("vendor_id") or "").strip()) for l in loans})
     pairs = [(c, v) for c, v in pairs if c and v]
     vreads, vlabels = [], []
     for c, v in pairs:
-        vreads += [lambda c=c, v=v: _trial(scope, c, f, t, v), lambda c=c, v=v: _trial(scope, c, t12, t, v)]
-        vlabels += [f"{names.get(c) or c} vendor {v} {f} - {t}", f"{names.get(c) or c} vendor {v} trailing 12"]
+        vreads += [lambda c=c, v=v: _vendor_lines(scope, c, f, t, v), lambda c=c, v=v: _vendor_lines(scope, c, t12, t, v)]
+        vlabels += [f"{names.get(c) or c} vendor {v} {us_day(f)} - {us_day(t)}", f"{names.get(c) or c} vendor {v} trailing 12"]
     (results, notes), (vresults, vnotes) = await asyncio.gather(gather_tolerant(reads, labels, lambda: None), gather_tolerant(vreads, vlabels, lambda: None))
     notes = notes + vnotes
     tbs = {}
@@ -1741,7 +1750,7 @@ async def loans_by_entity(code: str, to: Optional[str] = None, scope: dict = Dep
     # its children up), loans or no loans; a read that fails leaves it out and
     # says so, like any other figure here.
     (tb,), noi_notes = await gather_tolerant([lambda: _trial(scope, entity, data["trailingFrom"], t)],
-                                             [f"{entity} trial balance {data['trailingFrom']} - {t}"], lambda: None)
+                                             [f"{entity} trial balance {us_day(data['trailingFrom'])} - {us_day(t)}"], lambda: None)
     noi_t12 = noi(pnl_from_trial(tb))["noi"] if tb else None
     return {"entityCode": entity, "asOf": t, "trailingFrom": data["trailingFrom"], "loans": loans, "noiT12": noi_t12,
             "totals": {"loans": len(loans), "balance": _r2(sum(x["balance"] or 0 for x in loans)),
@@ -1819,7 +1828,7 @@ async def entity_noi(entities: str, from_: Optional[str] = Query(default=None, a
         raise HTTPException(status_code=400, detail="Name at least one entity.")
     await _limit(scope, None, ",".join(codes))
     days = (date.fromisoformat(t) - date.fromisoformat(f)).days + 1
-    results, notes = await gather_tolerant([(lambda c=c: _trial(scope, c, f, t)) for c in codes], [f"{c} trial balance {f} - {t}" for c in codes], lambda: None)
+    results, notes = await gather_tolerant([(lambda c=c: _trial(scope, c, f, t)) for c in codes], [f"{c} trial balance {us_day(f)} - {us_day(t)}" for c in codes], lambda: None)
     out = {}
     for c, tb in zip(codes, results):
         if tb is None:             # not read is not an NOI of nothing

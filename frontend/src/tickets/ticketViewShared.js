@@ -6,6 +6,7 @@ import { useTasks } from '../tasks/TasksContext';
 export { hasRichText } from './ticketDrafts';
 import { setPendingOpen } from '../lib/pendingOpen';
 import { isTicketDrawerOpen } from './recordingDraft';
+import { ticketHome } from './ticketHome';
 import { PRIORITY_META, PRIORITY_ORDER } from '../tasks/theme';
 import { dialog as appDialog } from '../ui/dialog';
 import {
@@ -269,7 +270,7 @@ const returnToTicketAfterRecording = (ticketId) => (v) => {
   if (v || isTicketDrawerOpen(ticketId)) return;
   setPendingOpen('ticket', ticketId);
   window.dispatchEvent(new CustomEvent('nexus:open-ticket', { detail: { ticketId } }));
-  window.dispatchEvent(new CustomEvent('nexus:navigate', { detail: { view: 'tickets' } }));
+  window.dispatchEvent(new CustomEvent('nexus:navigate', { detail: { view: ticketHome() } }));
 };
 
 export {

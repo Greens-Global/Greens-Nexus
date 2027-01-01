@@ -127,7 +127,7 @@ export default function TicketsView() {
   // event pattern instead of turning these constants into fetched state.
   useTicketConfig();
   const { tickets, ticketsLoaded, ticketsFailed, reloadTickets, ticketViews = [], createTicketView, deleteTicketView,
-    myEmail, nameOf, updateTicket, deleteTicket } = useTasks();
+    myEmail, nameOf, updateTicket, undoTicketAssign, deleteTicket } = useTasks();
   // The first load (11/17/2026): an empty list that has not arrived yet, or
   // could not be read, is not "No Tickets Yet". Rows of sheen until the list
   // lands; a failed load says so with Try Again. A list already held (an
@@ -241,13 +241,6 @@ export default function TicketsView() {
   // what HR's old Ask HR queue in People links to (setPendingOpen
   // 'ticket-desk', or the nexus:ticket-desk event when already here).
   const [deskFilter, setDeskFilter] = useState('all');
-  useEffect(() => {
-    const pendingDesk = takePendingOpen('ticket-desk');
-    if (pendingDesk) setDeskFilter(pendingDesk);
-    const onDesk = (e) => setDeskFilter(e.detail?.desk || 'all');
-    window.addEventListener('nexus:ticket-desk', onDesk);
-    return () => window.removeEventListener('nexus:ticket-desk', onDesk);
-  }, []);
   const [groupBy, setGroupBy] = useState('none');
   const [creating, setCreating] = useState(false);
   const [openId, setOpenId] = useState(null);
@@ -307,6 +300,10 @@ export default function TicketsView() {
   // The toolbar's two places Reports draws its range and Export CSV into.
   const [reportStart, setReportStart] = useState(null);
   const [reportEnd, setReportEnd] = useState(null);
+  // Reports opened from the week line: this person's own tickets, This Week.
+  // Kept beside the list's assignee filter, never in it - left there it hid
+  // everyone else's tickets from every queue afterwards.
+  const [reportMine, setReportMine] = useState(false);
   const viewRef = useRef(view);
   useEffect(() => { viewRef.current = view; }, [view]);
   // List or Board, whichever was last on screen - where a queue tab returns
@@ -316,11 +313,13 @@ export default function TicketsView() {
   // Only a ticket parked in the PANE is at stake here: the popup drawer
   // stays where it is across a view change, as it always has.
   const inPane = useCallback(() => !isMobile && viewRef.current === 'list' && layout === 'pane' && !!openIdRef.current, [isMobile, layout]);
-  const setView = useCallback((next) => {
+  const showView = useCallback((next, mine) => {
     if (next === viewRef.current) return;
-    if (next !== 'list' && inPane()) { leaveOpenTicket().then((ok) => { if (ok) setViewState(next); }); return; }
-    setViewState(next);
+    const show = () => { setReportMine(mine); setViewState(next); };
+    if (next !== 'list' && inPane()) { leaveOpenTicket().then((ok) => { if (ok) show(); }); return; }
+    show();
   }, [inPane, leaveOpenTicket]);
+  const setView = useCallback((next) => showView(next, false), [showView]);
   const setLayout = useCallback((next) => {
     if (next === layout) return;
     if (inPane()) { leaveOpenTicket().then((ok) => { if (ok) setLayoutPref(next); }); return; }
@@ -381,6 +380,27 @@ export default function TicketsView() {
     return () => window.removeEventListener('nexus:open-ticket', openTicket);
   }, [switchTo]);
 
+  // Every filter back to 'all'. Scope, search, sort and grouping are not
+  // filters and stay as they are.
+  const clearFilters = useCallback(() => {
+    setStatusFilter('all'); setPriorityFilter('all'); setTypeFilter('all'); setSlaFilter('all');
+    setHrDeptFilter('all'); setServiceAreaFilter('all'); setAssigneeFilter('all'); setDeskFilter('all');
+  }, []);
+  // A link into the desk shows the whole queue it names: nothing left over
+  // from before narrows it, and it never stays behind Reports.
+  const landOn = useCallback((q) => {
+    pickQueue(q); clearFilters(); setSearch('');
+    if (viewRef.current === 'reports') setView(listViewRef.current);
+  }, [pickQueue, clearFilters, setView]);
+  // People > Open HR Desk: every open Ask HR request, whoever has it.
+  useEffect(() => {
+    const apply = (desk) => { landOn('open'); setDeskFilter(desk); };
+    const onDesk = (e) => apply(e.detail?.desk || 'all');
+    window.addEventListener('nexus:ticket-desk', onDesk);
+    const pending = takePendingOpen('ticket-desk');
+    if (pending) apply(pending);
+    return () => window.removeEventListener('nexus:ticket-desk', onDesk);
+  }, [landOn]);
   // A list to land on (Oct 26 2026): the Tickets to Assign notice and the
   // dashboard's My Open Tickets tile open the desk on the Unassigned or the
   // Mine queue. Live event for a mounted screen, pending note for a first
@@ -388,14 +408,14 @@ export default function TicketsView() {
   useEffect(() => {
     const apply = (f) => {
       const q = queueFromFilterEvent(f);
-      if (q) { pickQueue(q); setSlaFilter('all'); setStatusFilter('all'); }
+      if (q) landOn(q);
     };
     const onFilter = (e) => apply(e.detail?.filter);
     window.addEventListener('nexus:ticket-filter', onFilter);
     const pending = takePendingOpen('ticketFilter');
     if (pending) apply(pending);
     return () => window.removeEventListener('nexus:ticket-filter', onFilter);
-  }, [pickQueue]);
+  }, [landOn]);
 
   // Guided tour - same pattern as the Task module's (views/Tasks.jsx): runs
   // itself once per person on first visit, then only from the profile menu's
@@ -493,12 +513,6 @@ export default function TicketsView() {
     if (v.group) setGroupBy(v.group);
     if (v.view) setView(v.view);
   };
-  // The phone filter sheet's Clear All - every filter back to 'all'. Scope,
-  // search, sort and grouping are not filters and stay as they are.
-  const clearFilters = () => {
-    setStatusFilter('all'); setPriorityFilter('all'); setTypeFilter('all'); setSlaFilter('all');
-    setHrDeptFilter('all'); setServiceAreaFilter('all'); setAssigneeFilter('all'); setDeskFilter('all');
-  };
   // Save View names the view in its own small dialog (SaveViewDialog) - it
   // used to be window.prompt.
   const [namingView, setNamingView] = useState(false);
@@ -545,19 +559,22 @@ export default function TicketsView() {
   // Reports (server-side, TicketReports.jsx) take the list's filters that the
   // report endpoint understands; status, SLA, scope and search are list-only.
   // The list's '' ("No Department" / "Not Set") travels as 'none'.
+  // Opened from the week line, the assignee is this person - shown, and cleared, in Filters.
+  const shownAssignee = reportMine && view === 'reports' ? (myEmail || '').toLowerCase() : assigneeFilter;
+  const pickAssignee = (v) => { setReportMine(false); setAssigneeFilter(v); };
   const reportFilters = useMemo(() => {
     const v = (x) => (x === 'all' ? '' : x);
     const blank = (x) => (x === '' ? 'none' : v(x));
     return { priority: v(priorityFilter), type: v(typeFilter), department: blank(hrDeptFilter),
-      assignee: v(assigneeFilter), service_area: blank(serviceAreaFilter) };
-  }, [priorityFilter, typeFilter, hrDeptFilter, assigneeFilter, serviceAreaFilter]);
+      assignee: v(shownAssignee), service_area: blank(serviceAreaFilter) };
+  }, [priorityFilter, typeFilter, hrDeptFilter, shownAssignee, serviceAreaFilter]);
   const reportFilterLabels = useMemo(() => [
     priorityFilter !== 'all' && `Priority: ${PRIORITY_META[priorityFilter]?.label || priorityFilter}`,
     typeFilter !== 'all' && `Type: ${TICKET_TYPE_META[typeFilter]?.label || typeFilter}`,
     hrDeptFilter !== 'all' && `Department: ${hrDeptFilter === '' ? 'No Department' : (hrDeptName(hrDeptFilter) || hrDeptFilter)}`,
-    assigneeFilter !== 'all' && `Assignee: ${nameOf(assigneeFilter) || assigneeFilter}`,
+    shownAssignee !== 'all' && `Assignee: ${nameOf(shownAssignee) || shownAssignee}`,
     serviceAreaFilter !== 'all' && `Service Area: ${serviceAreaFilter === '' ? 'Not Set' : (serviceAreaLabel(serviceAreaFilter) || serviceAreaFilter)}`,
-  ].filter(Boolean), [priorityFilter, typeFilter, hrDeptFilter, assigneeFilter, serviceAreaFilter, hrDeptName, nameOf]);
+  ].filter(Boolean), [priorityFilter, typeFilter, hrDeptFilter, shownAssignee, serviceAreaFilter, hrDeptName, nameOf]);
 
   // List-view sort - applied before grouping so it holds within each bucket too.
   const sortTickets = useCallback((list) => {
@@ -606,6 +623,9 @@ export default function TicketsView() {
   const movesOn = view === 'list' && MOVE_QUEUES.has(queue) && !activeSaved && groupBy === 'none' && rowsAs === 'moves';
   const moveCtx = useMemo(() => ({ ...qctx, nameOf }), [qctx, nameOf]);
   const moveGroups = useMemo(() => (movesOn && queue === 'mine' ? groupByMove(visible, moveCtx) : null), [movesOn, queue, visible, moveCtx]);
+  // A group that empties (a reply came in, a search) takes its narrowing with
+  // it: the sentence no longer has its phrase, so there would be no way back.
+  const onlyShown = onlyMove && moveGroups?.[onlyMove]?.length ? onlyMove : null;
   const ownerless = useMemo(() => (movesOn && queue === 'unassigned' ? byUrgency(visible, moveCtx) : null), [movesOn, queue, visible, moveCtx]);
   // The Mine tab's number is what needs the person NOW - Your Move over the
   // whole workspace, in red when any of it is late - not everything they hold.
@@ -618,10 +638,7 @@ export default function TicketsView() {
   // an empty queue keep the page's ordinary states.
   // The week line opens Reports for this person's own tickets (the report
   // takes the list's assignee filter; Reports is a computer's tab).
-  const openMyReports = useCallback(() => {
-    if (myEmail) setAssigneeFilter(myEmail.toLowerCase());
-    setView('reports');
-  }, [myEmail, setView]);
+  const openMyReports = useCallback(() => showView('reports', !!myEmail), [myEmail, showView]);
   const movesShown = movesOn && !firstLoad && visible.length > 0;
   const onPage = movesShown || view === 'reports';
   // The toolbar's sides are the body's (12/12/2026, "tighten up ticketing"):
@@ -640,9 +657,9 @@ export default function TicketsView() {
   // Select-all - the rows actually on screen: each group's first 200. It used
   // to take every filtered ticket, so a bulk Delete also hit rows nobody
   // could see (Oct 2026 review).
-  const allVisibleIds = useMemo(() => (moveGroups ? moveOrder(moveGroups, onlyMove)
+  const allVisibleIds = useMemo(() => (moveGroups ? moveOrder(moveGroups, onlyShown)
     : ownerless ? ownerless.slice(0, 200).map((t) => t.id)
-      : groups.flatMap((g) => g.rows.slice(0, 200)).map((t) => t.id)), [groups, moveGroups, ownerless, onlyMove]);
+      : groups.flatMap((g) => g.rows.slice(0, 200)).map((t) => t.id)), [groups, moveGroups, ownerless, onlyShown]);
   // Keyboard flow (Neil, 10/31/2026): ↑ ↓ move a highlight through the rows
   // on screen, Enter opens. In the pane the arrows open as they move (the
   // conversation stays in view); as a popup the list goes quiet while a
@@ -697,9 +714,16 @@ export default function TicketsView() {
     if (failed.length) reportBulkFailure(results, ids.length, verb);
   };
   const bulkPatch = async (patch) => {
-    if (patch?.status && selIds.some((id) => needsResolution(tickets.find((x) => x.id === id), patch.status))) {
-      setResolveReq({ ids: selIds, status: patch.status });
-      return;
+    if (patch?.status && CLOSED_STATES.includes(patch.status)) {
+      // Only the tickets still being worked get the resolution. One already
+      // finished keeps its own written answer (it used to be overwritten, and
+      // a closed ticket went back to Resolved).
+      const ids = selIds.filter((id) => needsResolution(tickets.find((x) => x.id === id), patch.status));
+      if (ids.length) { setResolveReq({ ids, status: patch.status, skipped: selIds.length - ids.length }); return; }
+      if (patch.status === 'resolved') {
+        appDialog.alert('Every ticket you picked is already finished, so nothing was changed.', { title: 'Already Finished' });
+        return;
+      }
     }
     await runBulk(selIds, (id) => updateTicket(id, patch), 'updated');
   };
@@ -722,15 +746,17 @@ export default function TicketsView() {
     return r.canWorking && !r.requesterOnly && t.approvalStatus !== 'pending' && !CLOSED_STATES.includes(t.status);
   }, [myEmail, privileged]);
   // Take It / Assign save at once, with Undo for a few seconds (dialog.undo)
-  // - the same promise every ticket field makes now (Neil, 12/05/2026).
+  // - the same promise every ticket field makes now (Neil, 12/05/2026). Undo
+  // is the server's own (undo-assign): assigning also moved the status.
   const giveOwner = useCallback((t, email, note = '') => {
-    const before = t.assigneeId || '';
-    const who = (email || '').toLowerCase() === (myEmail || '').toLowerCase() ? 'yours' : `assigned to ${nameOf(email) || email}`;
+    const to = (email || '').toLowerCase();
+    if (to === (t.assigneeId || '').toLowerCase()) return Promise.resolve();   // the phone sheet's "Unassigned" on a ticket nobody has
+    const who = !to ? 'unassigned' : to === (myEmail || '').toLowerCase() ? 'yours' : `assigned to ${nameOf(email) || email}`;
     return updateTicket(t.id, { assigneeId: email, ...(note ? { handoffNote: note } : {}) })
-      .then(() => appDialog.undo(`Ticket ${ticketNoShort(t.code)} is ${who}.`, () => updateTicket(t.id, { assigneeId: before })
+      .then(() => appDialog.undo(`Ticket ${ticketNoShort(t.code)} is ${who}.`, () => undoTicketAssign(t.id)
         .catch((e) => appDialog.alert(`Could not undo: ${e?.message || e}`))))
       .catch((e) => appDialog.alert(`Could not assign the ticket: ${e?.message || e}`));
-  }, [updateTicket, myEmail, nameOf]);
+  }, [updateTicket, undoTicketAssign, myEmail, nameOf]);
   const takeTicket = useCallback((t) => giveOwner(t, myEmail), [giveOwner, myEmail]);
   // The Assign picker: one, anchored to whichever row's button opened it.
   const assignAnchor = useRef(null);
@@ -759,7 +785,8 @@ export default function TicketsView() {
   const [keysSheet, setKeysSheet] = useState(false);
   const searchRef = useRef(null);
   const keyRef = useRef({});
-  useEffect(() => { keyRef.current = { focusId, tickets, canWork, canAssign, takeTicket, openAssign, openTicketFor }; });
+  // ringId: in the pane the open ticket, whatever row the arrows were last on.
+  useEffect(() => { keyRef.current = { onId: ringId, tickets, canWork, canAssign, takeTicket, openAssign, openTicketFor }; });
   useEffect(() => {
     if (!keysOn) return undefined;
     const onKey = (e) => {
@@ -769,7 +796,7 @@ export default function TicketsView() {
       const k = e.key.length === 1 ? e.key.toLowerCase() : '';
       if (!'rneta'.includes(k) || !k) return;
       const c = keyRef.current;
-      const t = c.focusId ? c.tickets.find((x) => x.id === c.focusId) : null;
+      const t = c.onId ? c.tickets.find((x) => x.id === c.onId) : null;
       if (!t) return;
       if (k === 't' || k === 'a') {
         if (t.assigneeId && k === 't') return;
@@ -779,7 +806,7 @@ export default function TicketsView() {
         else c.openAssign(t, document.querySelector(`[data-move-id="${CSS.escape(String(t.id))}"] .tk-move-btn`) || document.querySelector(`[data-move-id="${CSS.escape(String(t.id))}"]`));
         return;
       }
-      if (!c.canWork(t)) return;
+      if (!c.canWork(t) || (k === 'e' && CLOSED_STATES.includes(t.status))) return;
       e.preventDefault();
       c.openTicketFor(t.id, k === 'r' ? 'reply' : k === 'n' ? 'note' : 'resolve');
     };
@@ -922,7 +949,7 @@ export default function TicketsView() {
               slaFilter={slaFilter} setSlaFilter={setSlaFilter}
               hrDeptFilter={hrDeptFilter} setHrDeptFilter={setHrDeptFilter} hrDepts={hrDepts}
               serviceAreaFilter={serviceAreaFilter} setServiceAreaFilter={setServiceAreaFilter}
-              assigneeFilter={assigneeFilter} setAssigneeFilter={setAssigneeFilter} assigneeOptions={assigneeOptions}
+              assigneeFilter={shownAssignee} setAssigneeFilter={pickAssignee} assigneeOptions={assigneeOptions}
             />
             {/* Reports' range presets stand here, right after Filters
                 (TicketReports portals them in; Neil, 12/09/2026). */}
@@ -980,6 +1007,7 @@ export default function TicketsView() {
         paddingRight: onPage ? (isMobile ? 18 : pane ? 20 : 32) : view === 'board' ? 12 : 16, paddingBottom: isMobile ? 8 : 76 }}>
         {view === 'reports' ? (
           <TicketReports listFilters={reportFilters} filterLabels={reportFilterLabels} companies={companies}
+            initialPreset={reportMine ? 'this_week' : undefined}
             toolbar={!isMobile ? { start: reportStart, end: reportEnd } : null} />
         ) : firstLoad === 'loading' ? (
           <div role="status" aria-busy="true" aria-label="Loading tickets" data-testid="tickets-loading">
@@ -997,14 +1025,14 @@ export default function TicketsView() {
         ) : visible.length === 0 ? (
           <EmptyState icon={TicketToken} title={emptyWords.title} hint={emptyWords.hint} />
         ) : moveGroups ? (
-          <MoveList groups={moveGroups} summary={moveSummary(moveGroups, moveCtx)} ctx={moveCtx} only={onlyMove} onOnly={setOnlyMove}
+          <MoveList groups={moveGroups} summary={moveSummary(moveGroups, moveCtx)} ctx={moveCtx} only={onlyShown} onOnly={setOnlyMove}
             focusedId={ringId} openId={pane ? openId : null} compact={pane} mobile={isMobile}
-            onOpen={openTicketFor} onHighlight={pane ? undefined : setFocusId} onNudge={nudge} canAct={canWork}
+            onOpen={openTicketFor} onHighlight={setFocusId} onNudge={nudge} canAct={canWork}
             foot={weekWords} onFoot={isMobile ? null : openMyReports} onKeys={() => setKeysSheet(true)} />
         ) : ownerless ? (
           <OwnerlessList rows={ownerless} summary={ownerlessSummary(ownerless, moveCtx)} ctx={moveCtx}
             focusedId={ringId} openId={pane ? openId : null} compact={pane} mobile={isMobile}
-            onOpen={openTicketFor} onHighlight={pane ? undefined : setFocusId} canAssign={canAssign}
+            onOpen={openTicketFor} onHighlight={setFocusId} canAssign={canAssign}
             onTake={takeTicket} onAssign={openAssign} onKeys={() => setKeysSheet(true)} />
         ) : isMobile ? (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -1018,7 +1046,7 @@ export default function TicketsView() {
                 {g.rows.slice(0, 200).map((t, idx) => (
                   <TicketRow key={t.id} t={t} nameOf={nameOf} hrDeptName={hrDeptName} companyName={companyName}
                     myEmail={myEmail} privileged={privileged} updateTicket={guardedUpdate} onOpen={openTicket}
-                    people={people}
+                    people={people} now={clockNow}
                     checked={selected.has(t.id)} onToggle={toggleSel} band={idx % 2 === 1} mobile />
                 ))}
                 {g.rows.length > 200 && <div style={{ padding: '8px 16px', fontSize: 12, color: NX.faint }}>+ {g.rows.length - 200} more - filter to narrow down</div>}
@@ -1049,7 +1077,7 @@ export default function TicketsView() {
                 below every column's floor (min-content). Once EVERY data
                 column carries a dragged px width, fit-content again, so there
                 is no blank strip past the last column. */}
-            <div ref={wrapRef} style={cols.every((c) => c.fixed || widths[c.key])
+            <div ref={wrapRef} role="table" aria-label="Tickets" style={cols.every((c) => c.fixed || widths[c.key])
               ? { width: 'fit-content', minWidth: 'fit-content', '--nx-grid': template }
               : { width: '100%', minWidth: 'min-content', '--nx-grid': template }}>
               <TicketListHeader cols={cols} widths={widths} startResize={startResize} resetWidth={resetWidth} autofitWidth={autofitWidth}
@@ -1067,7 +1095,7 @@ export default function TicketsView() {
                   {g.rows.slice(0, 200).map((t, idx) => (
                     <TicketRow key={t.id} t={t} nameOf={nameOf} hrDeptName={hrDeptName} companyName={companyName}
                     myEmail={myEmail} privileged={privileged} updateTicket={guardedUpdate} onOpen={openTicket}
-                    people={people} focused={ringId === t.id}
+                    people={people} focused={ringId === t.id} now={clockNow}
                       checked={selected.has(t.id)} onToggle={toggleSel} cols={cols} band={idx % 2 === 1} />
                   ))}
                   {g.rows.length > 200 && <div style={{ padding: '8px 16px', fontSize: 12, color: NX.faint }}>+ {g.rows.length - 200} more - filter to narrow down</div>}
@@ -1139,7 +1167,7 @@ export default function TicketsView() {
               slaFilter={slaFilter} setSlaFilter={setSlaFilter}
               hrDeptFilter={hrDeptFilter} setHrDeptFilter={setHrDeptFilter} hrDepts={hrDepts}
               serviceAreaFilter={serviceAreaFilter} setServiceAreaFilter={setServiceAreaFilter}
-              assigneeFilter={assigneeFilter} setAssigneeFilter={setAssigneeFilter} assigneeOptions={assigneeOptions}
+              assigneeFilter={shownAssignee} setAssigneeFilter={pickAssignee} assigneeOptions={assigneeOptions}
               groupBy={groupBy} setGroupBy={setGroupBy} showGroup={view === 'list'}
               showSort={view === 'list'} sort={sort} setSort={setSort} onClearAll={clearFilters}
             />
@@ -1176,12 +1204,14 @@ export default function TicketsView() {
             const failed = ids.filter((_, i) => results[i].status === 'rejected');
             if (ids.length === 1) {
               if (failed.length) throw new Error(results[0].reason?.message || 'Could not resolve.');
+              if (resolveReq.skipped) { clearSel(); appDialog.alert(skippedWords(resolveReq.skipped), { title: 'Already Finished' }); }
               return;
             }
             // Bulk: the ones that failed stay selected, and the dialog closes
             // with a count of what did not go through.
             setSelected(new Set(failed));
-            if (failed.length) reportBulkFailure(results, ids.length, 'resolved');
+            if (failed.length) reportBulkFailure(results, ids.length, 'resolved', resolveReq.skipped);
+            else if (resolveReq.skipped) appDialog.alert(skippedWords(resolveReq.skipped), { title: 'Already Finished' });
           }}
           onClose={() => setResolveReq(null)} />
       )}
@@ -1203,7 +1233,8 @@ export function bulkFailureMessage(results, total, verb) {
   return `${failed.length} of ${total} ticket${total === 1 ? '' : 's'} could not be ${verb}${reason ? `: ${reason}` : '.'}`
     + (failed.length < total ? ' The rest went through; the ones that failed are still selected.' : '');
 }
-function reportBulkFailure(results, total, verb) {
-  const msg = bulkFailureMessage(results, total, verb);
+const skippedWords = (n) => `${n} of the tickets you picked ${n === 1 ? 'was already finished and was' : 'were already finished and were'} left as ${n === 1 ? 'it was' : 'they were'}.`;
+function reportBulkFailure(results, total, verb, skipped = 0) {
+  const msg = [bulkFailureMessage(results, total, verb), skipped ? skippedWords(skipped) : ''].filter(Boolean).join(' ');
   if (msg) appDialog.alert(msg, { title: 'Some Tickets Not Changed' });
 }

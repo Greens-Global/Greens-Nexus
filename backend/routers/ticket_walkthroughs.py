@@ -51,6 +51,7 @@ import code_sequence
 import models
 import property_links
 import ticket_property_company
+import ticket_property_link
 import ticket_sla
 import ticket_taxonomy
 from auth import get_current_user
@@ -89,7 +90,7 @@ class WalkLine(BaseModel):
     application: Optional[str] = ""      # the help topic ("Plumbing or Water Leak") or an Other answer
     priority: Optional[str] = "medium"
     type: Optional[str] = "incident"
-    location: Optional[str] = ""         # unit / area - stored as typeFields.svc_unit
+    location: Optional[str] = ""         # unit / area - typeFields.svc_unit, and the Unit when it names one
     description: Optional[str] = ""      # plain text; escaped into paragraphs server-side
     assignee_email: Optional[str] = ""   # desk callers only
     images: Optional[List[str]] = None   # canonical ticket-evidence URLs
@@ -274,7 +275,7 @@ def _bells(db: Session, batch: models.TicketBatch, tickets: list, actor: str, de
                 continue
             task_notify(db, kind="ticket_needs_assignment", for_email=em,
                         title=f"Batch{at}: {n} New Ticket{s}",
-                        body=f"{span} - {', '.join(parts)}. Filed by {who}."[:500],
+                        body=f"{span} - {', '.join(parts)}. Filed by {who}."[:500], request_id=batch.id,
                         nexus_action={"view": "tickets", "label": "View Tickets"})
             told.add(em)
 
@@ -329,6 +330,9 @@ def create_walkthrough(body: WalkthroughBody, background_tasks: BackgroundTasks,
     now = now_iso()
     prop_id = prop.id if prop is not None else ""
     prop_name = property_links.display_name(prop) if prop is not None else ""
+    # A location that names one of the property's units is the ticket's Unit
+    # too, so the line stands on that unit like a ticket filed by itself.
+    unit_opts = ticket_property_link.unit_options(db, prop)
     # Loads every property + People: before the lock.
     manager = property_links.manager_email(db, prop) if prop is not None else ""
     desk_list = list(T._it_admins(db, company_id))
@@ -366,6 +370,7 @@ def create_walkthrough(body: WalkthroughBody, background_tasks: BackgroundTasks,
             component="", csat_rating=0, csat_comment="", application=c["application"],
             service_area=service_areas[c["application"]], sla_due_on="", resolved_at="",
             created_at=now, modified_at=now, property_asset_id=prop_id, property_name=prop_name,
+            property_unit=ticket_property_link.unit_named(unit_opts, c["location"]) if prop is not None else "",
             batch_id=batch_id, approver_email="", property_locked=1 if body.property_locked and prop is not None else 0,
             approval_status="pending" if c["type"] in gated else "none")
         ticket_sla.start(t, sla[c["priority"]])

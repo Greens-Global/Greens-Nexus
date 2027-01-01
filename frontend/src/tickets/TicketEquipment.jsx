@@ -15,6 +15,7 @@ import { label, field, ticketNoShort, TICKET_STATUS_META } from './ticketMeta';
 import { SkeletonBlocks, Spinner } from '../components/AsyncState';
 import { StatusLabel } from '../components/StatusLabel';
 import { dialog as appDialog } from '../ui/dialog';
+import { openTicketById } from './ticketHome';
 
 const hint = (text) => <div style={{ fontSize: 12, color: NX.faint, marginTop: 4 }}>{text}</div>;
 
@@ -161,10 +162,6 @@ export function TicketEquipmentIntake({ value = [], onChange, requester = '', co
   );
 }
 
-function openTicket(id) {
-  window.dispatchEvent(new CustomEvent('nexus:open-ticket', { detail: { ticketId: id } }));
-}
-
 /** An item's other tickets, collapsed to a count until opened. */
 function OtherTickets({ item }) {
   const [open, setOpen] = useState(false);
@@ -181,7 +178,7 @@ function OtherTickets({ item }) {
           {(item.otherTickets || []).map((x) => {
             const m = TICKET_STATUS_META[x.status] || { label: x.status || 'Open', color: NX.dim };
             return (
-              <button key={x.id} type="button" onClick={() => openTicket(x.id)}
+              <button key={x.id} type="button" onClick={() => openTicketById(x.id)}
                 style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '4px 6px', border: 'none', borderRadius: 6,
                   background: 'transparent', cursor: 'pointer', textAlign: 'left', font: 'inherit', fontSize: 13, color: NX.ink }}>
                 <span style={{ color: NX.dim, flexShrink: 0 }}>{ticketNoShort(x.code)}</span>

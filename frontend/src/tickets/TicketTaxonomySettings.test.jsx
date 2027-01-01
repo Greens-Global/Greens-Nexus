@@ -106,7 +106,7 @@ describe('TicketTaxonomySettings - the five types (Oct 1)', () => {
     await screen.findByText('Ticket Types & Intake Questions');
     fireEvent.click(intakeSwitch('Feature Request'));
     expect(intakeSwitch('Feature Request')).toHaveAttribute('aria-checked', 'false');
-    expect(screen.getByText(/TURNED OFF/)).toBeTruthy();
+    expect(screen.getByText('Turned Off')).toBeTruthy();
     await waitFor(() => expect(api.updateTicketTaxonomySettings).toHaveBeenCalledTimes(1));
     expect(api.updateTicketTaxonomySettings.mock.calls[0][0].typeOrder).toEqual(['incident', 'bug', 'access_request', 'other']);
   });

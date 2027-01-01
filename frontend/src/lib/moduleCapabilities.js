@@ -80,10 +80,10 @@ export const MODULE_CAPABILITIES = {
     tiers:  { manager: 'all of Full without a grant' },
   },
   tickets: {
-    viewer: 'Raise and follow their own tickets and open the Tickets screen.',
+    viewer: 'Works the ticket desk - every ticket, internal notes and repair costs, assigning, replying and resolving.',
     editor: 'Same as Viewer today.',
-    full:   'Same as Viewer today.',
-    note:   "The ticket desk's own roles (Requester, Agent, Supervisor) are set under Settings > Tickets and are under review.",
+    full:   'Also supervises the desk - sends tickets for approval, and a manager may change desk settings.',
+    note:   'Everyone can raise and follow their own tickets, and work one assigned to them, without this. Settings > Tickets > Desk Access holds the rule.',
     tiers:  { manager: 'desk departments, routing and notification settings', administrator: "supervises every company's desk" },
   },
   sop: {

@@ -22,6 +22,7 @@ import os
 import threading
 import time
 import unittest
+from datetime import date, timedelta
 import uuid
 
 os.environ.setdefault("NEXUS_SKIP_AUTH", "true")
@@ -458,6 +459,10 @@ class EndpointTests(unittest.TestCase):
                 return _sheet(clean.get("location"), clean.get("asof"))
             if path.endswith("/reports/trial-balance"):
                 return _tb(clean.get("location"), clean["from"], clean["to"])
+            if path.endswith("/reports/buckets"):
+                if self.ledger_stops(clean):
+                    raise accounting.UpstreamError(500, accounting.TOO_MANY_LINES)
+                return _tb(clean.get("location"), clean["from"], clean["to"])
             if path.endswith("/search"):
                 return _search(clean)
             if path.endswith("/internal/accounts"):
@@ -467,6 +472,7 @@ class EndpointTests(unittest.TestCase):
             return {"ok": True, "echo": clean}
 
         self.fail_chart = False
+        self.ledger_stops = lambda params: False      # which vendor reads the ledger's time limit cancels
         self.stale_loans = None          # what a stale cached tables read (another worker) still says
 
         async def fake_dash(op, params, fresh_by=None):
@@ -1537,12 +1543,37 @@ class EndpointTests(unittest.TestCase):
         self.assertEqual(r.status_code, 200, r.text)
         self.calls.clear()
         [row] = self._review()["loans"]
-        vendor_reads = [c[1] for c in self.calls if c[0].endswith("/trial-balance") and c[1].get("vendor")]
+        vendor_reads = [c[1] for c in self.calls if c[0].endswith("/reports/buckets")]
+        self.assertFalse([c for c in self.calls if c[0].endswith("/trial-balance") and c[1].get("vendor")])   # it adds up the vendor's whole past
         self.assertEqual(sorted((c["location"], c["vendor"]) for c in vendor_reads), [("15000", "V-FM"), ("15000", "V-FM")])
         self.assertEqual((row["vendorId"], row["vendorName"], row["interestSource"]), ("V-FM", "F&M Bank", "vendor"))
         self.client.put("/accounting/loans/FL1", json={"vendorId": ""})
         [row] = self._review()["loans"]
         self.assertEqual((row["vendorId"], row["vendorName"], row["interestSource"]), ("", "", "matched"))
+
+    def test_a_vendor_read_the_ledger_stops_is_read_in_halves(self):
+        """12/31/2026: "Not read this time" on loans whose vendor reads passed the ledger's 8 seconds."""
+        _as(EDITOR)
+        self.client.put("/accounting/loans/FL1", json={"vendorId": "V-FM", "vendorName": "F&M Bank"})
+        whole = self._review()
+        accounting._ACCT_CACHE.clear()
+        self.calls.clear()
+        self.ledger_stops = lambda p: (date.fromisoformat(p["to"]) - date.fromisoformat(p["from"])).days > 200
+        halved = self._review()
+        reads = sorted((c[1]["from"], c[1]["to"]) for c in self.calls if c[0].endswith("/reports/buckets"))
+        self.assertGreater(len(reads), 2)
+        self.assertEqual((halved["notes"], halved["loans"][0]["vendorUnread"]), ([], False))
+        start, end = whole["trailingFrom"], whole["to"]
+        pieces = [r for r in reads if r[0] == start and r[1] < end] + [r for r in reads if r[0] > start and r[1] == end and (date.fromisoformat(end) - date.fromisoformat(r[0])).days > 100]
+        self.assertEqual(len(pieces), 2)                                     # the twelve months, in two parts with no day lost or read twice
+        self.assertEqual(date.fromisoformat(pieces[1][0]) - date.fromisoformat(pieces[0][1]), timedelta(days=1))
+        # Nothing answers: the loan says so, in words that fit and with American dates.
+        accounting._ACCT_CACHE.clear()
+        self.ledger_stops = lambda p: True
+        failed = self._review()
+        self.assertTrue(failed["loans"][0]["vendorUnread"])
+        self.assertIn("The ledger is busy", failed["notes"][0])
+        self.assertNotRegex(" ".join(failed["notes"]), r"\d{4}-\d{2}-\d{2}")
 
     def test_vendor_list_for_a_loan(self):
         _as(EDITOR)

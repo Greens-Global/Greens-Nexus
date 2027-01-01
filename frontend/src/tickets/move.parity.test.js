@@ -18,7 +18,10 @@ const iso = (ms) => new Date(ms).toISOString();
 const ticket = (c) => ({
   status: c.status, approvalStatus: c.approval, requesterId: c.requester, assigneeId: c.assignee,
   firstResponseAt: c.answered ? iso(NOW - 86400000) : '',
-  latestComment: c.lastPublicBy ? { authorId: c.lastPublicBy, internal: false, createdAt: iso(NOW - 3600000) } : null,
+  resolvedAt: ['resolved', 'closed'].includes(c.status) ? iso(NOW - 86400000) : '',
+  // A finished case says which side of the resolution the last words fell on.
+  latestComment: c.lastPublicBy ? { authorId: c.lastPublicBy, internal: false,
+    createdAt: iso('saidAfterResolved' in c ? NOW - (c.saidAfterResolved ? 0 : 2 * 86400000) : NOW - 3 * 86400000) } : null,
   followUpAt: c.followUp === 'past' ? iso(NOW - 3 * 3600000) : c.followUp === 'future' ? iso(NOW + 2 * 86400000) : '',
 });
 

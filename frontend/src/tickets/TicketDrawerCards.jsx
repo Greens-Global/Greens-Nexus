@@ -7,6 +7,7 @@ import { StatusChip } from '../tasks/components';
 import { LINK_TYPES, linkTypeLabel, ticketNoShort } from './ticketMeta';
 import { TicketSelect } from './TicketAtoms';
 import { CSAT_LABELS } from './ticketViewShared';
+import TicketStars from './TicketStars';
 
 // ── Tasks spawned from / linked to a ticket (one ticket → many tasks) ─────────
 // Each row opens the task in place (onOpen) and carries its live status chip,
@@ -137,27 +138,19 @@ function SatisfactionCard({ ticket, nameOf }) {
   );
 }
 
-// ── CSAT - a 1-5 satisfaction rating shown once a ticket is resolved/closed ────
-function CsatWidget({ ticket, canRate, onRate, onComment }) {
-  const [hover, setHover] = useState(0);
+// ── CSAT - a 1-5 satisfaction rating, asked of the requester once a ticket is
+// resolved / closed. Only ever drawn for the person who may give it. ─────────
+function CsatWidget({ ticket, onRate, onComment }) {
   const rating = ticket.csatRating || 0;
   const [comment, setComment] = useState(ticket.csatComment || '');
   useEffect(() => setComment(ticket.csatComment || ''), [ticket.csatComment]);
   return (
     <div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-        {[1, 2, 3, 4, 5].map((n) => (
-          <Star key={n} size={22} onClick={() => canRate && onRate(n)} onMouseEnter={() => canRate && setHover(n)} onMouseLeave={() => setHover(0)}
-            style={{ cursor: canRate ? 'pointer' : 'default', color: (hover || rating) >= n ? NX.amber : NX.border, fill: (hover || rating) >= n ? NX.amber : 'none' }} />
-        ))}
-        {rating > 0 && <span style={{ fontSize: 13, color: NX.dim, marginLeft: 6 }}>{rating}/5</span>}
-      </div>
-      {canRate ? (
-        <input value={comment} onChange={(e) => setComment(e.target.value)} onBlur={() => { if (comment !== (ticket.csatComment || '')) onComment(comment); }}
-          placeholder="Optional feedback…" style={{ ...inputStyle, marginTop: 8 }} />
-      ) : ticket.csatComment ? (
-        <p style={{ margin: '6px 0 0', fontSize: 13, color: NX.dim, fontStyle: 'italic' }}>“{ticket.csatComment}”</p>
-      ) : null}
+      <TicketStars rating={rating} onRate={onRate} label="How satisfied are you?">
+        {(n) => n > 0 && <span style={{ fontSize: 13, color: NX.dim }}>{CSAT_LABELS[n]}</span>}
+      </TicketStars>
+      <input value={comment} onChange={(e) => setComment(e.target.value)} onBlur={() => { if (comment !== (ticket.csatComment || '')) onComment(comment); }}
+        placeholder="Optional feedback…" aria-label="Optional feedback" style={{ ...inputStyle, marginTop: 8 }} />
     </div>
   );
 }

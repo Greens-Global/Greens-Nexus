@@ -132,12 +132,13 @@ def _training(db: Session, me: str) -> int:
     return n
 
 
-def _my_tickets(db: Session, me: str) -> int:
+def _my_tickets(db: Session, me: str, acting: bool = False) -> int:
     """Tickets I raised that wait on me: the desk asked me something
     (waiting_user) or replied since I last looked (Support's unread dot)."""
     T = models.TaskTicket
-    # My own Ask HR tickets count too - the query is mine only.
-    return (db.query(func.count(T.id)).execution_options(include_confidential=True)
+    # My own Ask HR tickets count too - the query is mine only. Not under Act
+    # As: nobody else learns that a person asked HR.
+    return (db.query(func.count(T.id)).execution_options(include_confidential=not acting)
             .filter(func.lower(T.requester_email) == me,
                     or_(T.status.is_(None), T.status.notin_(("resolved", "closed"))),
                     or_(T.status == "waiting_user",
@@ -220,7 +221,7 @@ def _action_counts(db: Session, user: dict) -> dict:
         },
         "support": {
             "kb": s(lambda: _kb_signoffs(db, me)) + s(lambda: _training(db, me)),
-            "open": s(lambda: _my_tickets(db, me)),
+            "open": s(lambda: _my_tickets(db, me, bool(user.get("acting_as")))),
         },
         "dashboard": {
             # Dashboard > Approvals (Oct 30 2026): the inbox total on the tab -

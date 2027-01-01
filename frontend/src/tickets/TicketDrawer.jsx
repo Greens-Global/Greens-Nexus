@@ -19,7 +19,7 @@ import LiveView from '../components/LiveView';
 import { externalizeInlineImages } from '../tasks/lib';
 import RichDescription from '../tasks/RichDescription';
 import { setOpenTicketId, clearOpenTicketId } from './recordingDraft';
-import { useTicketReplyDraft, draftOwner, noteHeld, clearHeld, leaveQuestion, toLane, afterSent, hasParked } from './ticketDrafts';
+import { useTicketReplyDraft, draftOwner, noteHeld, clearHeld, leaveQuestion, toLane, addToLane, afterSent, hasParked } from './ticketDrafts';
 import { NX, FONT, chip, btn, input as inputStyle, PRIORITY_META } from '../tasks/theme';
 import TaskDetailDrawer, { MenuSelect } from '../tasks/TaskDetailDrawer';
 import { Prop, PeopleCell } from '../tasks/taskSheet/TaskFields';
@@ -69,7 +69,7 @@ import { ApprovalPanel } from './TicketApproval';
 import { TicketActionDialog } from './TicketActionDialog';
 import { TicketTasks, TicketLinks, SatisfactionCard, CsatWidget } from './TicketDrawerCards';
 import { TicketConversation } from './TicketConversation';
-import { openRecord } from '../lib/recordKinds';
+import { openTicketById, useTicketHome } from './ticketHome';
 import AssignPicker from './AssignPicker';
 import { TicketAttachments } from './TicketAttachments';
 import { TicketActivity } from './TicketActivity';
@@ -172,7 +172,7 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
   initialMode = null, nextTicket = null, onOpenNext = undefined }) {
   const { tickets, ticketsLoaded, tasks, projects = [], loading: tasksLoading,
     addTicketLink, removeTicketLink, escalateTicket, createTaskFromTicket, myEmail, nameOf, updateTicket, deleteTicket,
-    reloadTickets, markTicketSeen } = useTasks();
+    reloadTickets, markTicketSeen, undoTicketAssign } = useTasks();
   // An approval decision changes status/resolution server-side, so pull the
   // ticket list rather than patching one field locally - the tickets only,
   // not the whole task workspace.
@@ -185,7 +185,8 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
   const collabExtras = useCollaboratorExtras();
   const sites = useTicketSites();
   const isMobile = useIsMobile();
-  const { myLevel, canAccessModule, realEmail, actingAs } = useRole();
+  const { myLevel, canAccessModule, realEmail, actingAs, can, myGrantedModules } = useRole();
+  useTicketHome({ can, myGrantedModules });   // a recording that ends elsewhere comes back to the right screen
   // The desk role the server gives this person (ticket_roles.py) - internal
   // notes and deleting follow it, not the raw module grants.
   const deskAccess = useTicketAccess();
@@ -372,6 +373,7 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
   // Pasted images already stored by a Done whose save then failed - filed
   // under Attachments by the save that lands (see commit).
   const storedImagesRef = useRef([]);
+  const fieldSave = useRef(null);   // the field save on its way (saveField)
   // Not in the list that has landed: the list may simply predate the ticket
   // (a bell click on a ticket raised seconds ago - the background refresh is
   // once a minute), so pull the tickets once more before saying it is gone.
@@ -389,7 +391,7 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
     && ((draft.subject ?? t.subject ?? '') !== (t.subject || '') || (draft.description ?? t.description ?? '') !== (t.description || ''));
   const heldEdits = Object.keys(pending).length > 0 || editDirty;
   const heldReply = hasRichText(reply.body);
-  const dirtyNow = heldEdits || heldReply;
+  const dirtyNow = heldEdits || heldReply || voiceRec;
   useEffect(() => {
     if (!dirtyRef) return undefined;
     dirtyRef.current = dirtyNow;
@@ -398,9 +400,9 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
   // ...and what it would be: field edits are discarded, the reply is a
   // draft that stays with the ticket (drawerGuard words its question from this).
   useEffect(() => {
-    noteHeld(ticketId, heldEdits, heldReply);
+    noteHeld(ticketId, heldEdits, heldReply, voiceRec);
     return () => clearHeld(ticketId);
-  }, [ticketId, heldEdits, heldReply]);
+  }, [ticketId, heldEdits, heldReply, voiceRec]);
   const meIsRequester = !!t && (t.requesterId || '').toLowerCase() === (myEmail || '').toLowerCase();
   useEffect(() => {
     if (!t || !meIsRequester || seenBefore !== undefined) return;
@@ -526,7 +528,11 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
   // HR's to work: the server says per ticket whether this viewer is HR for it
   // or its assignee (hrCanWork) - a manager or a desk role is not.
   const confidential = !!t.confidentialDesk;
-  const privileged = confidential ? !!t.hrCanWork : (myLevel >= 3 || deskAccess.privileged);   // + Super Administrators (server's _ticket_privileged)
+  // Who the server lets change this ticket at all (_may_patch_ticket): the
+  // desk, who asked, who has it. Anyone else on it - a collaborator, whoever
+  // filed it for a colleague, an approver - reads it and replies.
+  const mayWork = confidential ? !!t.hrCanWork || isRequester : deskAccess.canWorkQueue || isRequester || isAssignee;
+  const privileged = mayWork && (confidential ? !!t.hrCanWork : (myLevel >= 3 || deskAccess.privileged));   // + Super Administrators (server's _ticket_privileged)
   // Request Control: LiveView's `assist` mode (components/LiveView.jsx) -
   // consent-first, NOT the Workforce Analytics roster's disclosed-monitoring
   // model. Nothing is visible until the requester accepts a control prompt
@@ -555,10 +561,11 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
   // Not when they are also the assignee - it is theirs to work (backend parity).
   const requesterLocked = isRequester && !isAssignee && !privileged && t.status !== 'open';
   const locked = t.status === 'in_progress' && !!t.assigneeId;
-  const fullAccess = privileged || (!requesterLocked && (locked ? isAssignee : isRequester));
+  // (The assignee keeps it while the ticket waits, too.)
+  const fullAccess = privileged || (isAssignee && mayWork) || (!requesterLocked && !locked && isRequester);
   // The always-open "working fields" (type/status/priority/assignee/department/
-  // resolution) - open to anyone pre-lock, restricted to the assignee once locked.
-  const canWorking = privileged || (!requesterLocked && (locked ? isAssignee : true));
+  // resolution) - open to whoever works tickets pre-lock, restricted to the assignee once locked.
+  const canWorking = privileged || (mayWork && !requesterLocked && (locked ? isAssignee : true));
   // Status is carved out of canWorking for the requester specifically (Pranshu,
   // Sep 10 2026): letting them set it straight from the dropdown - even while
   // pre-lock, when canWorking otherwise hands them the rest of the ticket - let
@@ -570,8 +577,6 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
   // privileged) keeps normal dropdown access; this only takes it away from a
   // requester who isn't.
   const canEditStatus = canWorking && !(isRequester && !privileged && !isAssignee);
-  // Just the person who raised it - not working it, not a manager.
-  const requesterOnly = isRequester && !privileged && !isAssignee;
   // The person it was raised by and for, who is not working it - whatever
   // their role. They get the requester's own Mark Resolved and are the one
   // asked how satisfied they are (a manager's own ticket included).
@@ -603,7 +608,7 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
   // requester or the desk - may add or remove them, whatever its state. They
   // are not the ticket's content, so neither lock above applies (mirrors
   // _COLLABORATOR_FIELDS in routers/tickets.py).
-  const canEditCollaborators = privileged || isRequester || (!confidential && deskAccess.canWorkQueue);
+  const canEditCollaborators = mayWork;
   // Escalate is a distress flare, not a priority bump: it mails the ticket's
   // department head that it needs instant care. The assignee or a manager -
   // whoever is actually working it - can raise it any time it's open,
@@ -648,18 +653,30 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
   // away; a save the server refuses puts the old value back and says why.
   // `undo` (Status, Priority, Assignee): the words for the Undo toast.
   // Resolves true when it saved (or there was nothing to save).
-  const saveField = async (p, { undo = '' } = {}) => {
-    const changed = Object.fromEntries(Object.entries(p).filter(([k, val]) => !sameValue(val, t[k])));
+  // `undoWith`: the Undo's own call (Assignee), instead of saving the old value.
+  // Measured against what is on SCREEN (`v`), and sent one after another: a
+  // field put straight back while its first save is on its way is a change too,
+  // and the last pick is the one that stays.
+  const saveField = async (p, { undo = '', undoWith = null } = {}) => {
+    const changed = Object.fromEntries(Object.entries(p).filter(([k, val]) => !sameValue(val, v[k])));
     const keys = Object.keys(changed);
     if (!keys.length) return true;
-    const before = Object.fromEntries(keys.map((k) => [k, t[k] ?? (Array.isArray(changed[k]) ? [] : '')]));
+    const before = Object.fromEntries(keys.map((k) => [k, v[k] ?? (Array.isArray(changed[k]) ? [] : '')]));
     setOptimistic((o) => ({ ...o, ...changed }));
+    const send = () => sendField(changed, keys, before, undo, undoWith);
+    const mine = fieldSave.current ? fieldSave.current.then(send) : send();
+    fieldSave.current = mine;
+    const ok = await mine;
+    if (fieldSave.current === mine) fieldSave.current = null;
+    return ok;
+  };
+  const sendField = async (changed, keys, before, undo, undoWith) => {
     let ok = true;
     try {
       const r = await updateTicket(t.id, changed);
       if (baseRef.current && r?.id) baseRef.current = { ...baseRef.current, ...Object.fromEntries(keys.map((k) => [k, r[k]])), modifiedAt: r.modifiedAt };
       if (undo) {
-        appDialog.undo(undo, () => updateTicket(t.id, before)
+        appDialog.undo(undo, () => (undoWith ? undoWith() : updateTicket(t.id, before))
           .catch((e) => appDialog.alert(`Could not undo that: ${e.message || e}`, { title: 'Not Undone' })));
       }
     } catch (e) {
@@ -676,25 +693,37 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
   };
   // A field edit: held for Send / Done on a phone, saved at once on a computer.
   const edit = phone ? stage : saveField;
+  // The public-reply / internal-note switch is the desk's. The person
+  // who raised the ticket just replies (Neil, Sep 30: "they should
+  // not see public reply versus an internal note").
+  const canInternal = confidential ? (!!t.hrCanWork && !isRequester) : ((privileged || isAssignee || !isRequester) && deskAccess.canReadInternal);
   const hasReply = hasRichText(reply.body);
-  const dirty = Object.keys(pending).length > 0 || hasReply;
+  // A note kept from when this person worked the desk: it stays readable, and
+  // it is never sent - the server refuses it (403), and it must not go out as
+  // a reply. The reason waits until the desk role is known.
+  const noteBlocked = canInternal ? '' : deskAccess.loaded === false ? 'Checking what you may do on this ticket…'
+    : 'You can no longer add internal notes on this ticket, so this one was not sent. Copy what you need, or clear it.';
+  const sendable = hasReply && !(reply.internal && !canInternal);
+  const dirty = Object.keys(pending).length > 0 || sendable;
   // A screenshot pasted into a reply or the description is stored in the
   // private ticket-evidence bucket before it goes out (see commit).
-  const uploadPasted = async (f) => {
+  // `internal`: it was pasted into a note, so the file is the desk's too.
+  const uploadPasted = (internal) => async (f) => {
     const url = await uploadTicketEvidence(f, 'image');
-    storedImagesRef.current.push({ name: f.name, size: `${Math.max(1, Math.round(f.size / 1024))} KB`, kind: 'image', url });
+    storedImagesRef.current.push({ name: f.name, size: `${Math.max(1, Math.round(f.size / 1024))} KB`, kind: 'image', url, ...(internal ? { internal: true } : null) });
     return { url };
   };
   const fileStoredImages = () => {
-    for (const a of storedImagesRef.current) api.addTicketAttachment(t.id, a).catch(attachFailed(a.name));
+    const files = storedImagesRef.current;
     storedImagesRef.current = [];
+    return Promise.all(files.map((a) => api.addTicketAttachment(t.id, a).catch(attachFailed(a.name))));
   };
   // The phone's one save (Send / Save Changes / Done): everything held, plus the reply. `extra` is a dialog's
   // own change (Confirm / Reopen) that goes out with the rest.
   // Returns false when nothing went out because the person chose not to
   // overwrite someone else's change.
   const commit = async (extra = {}) => {
-    if (!Object.keys(pending).length && !hasReply && !Object.keys(extra).length) return true;
+    if (!Object.keys(pending).length && !sendable && !Object.keys(extra).length) return true;
     // Someone else saved this ticket while these edits were held, and a field
     // being sent is one they changed: ask before overwriting their change.
     const clashes = changedUnderneath(Object.keys(pending));
@@ -703,7 +732,7 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
       { title: 'Ticket Changed', confirmText: 'Save Anyway', cancelText: 'Keep Editing' }))) return false;
     // Crisis support (11/02/2026): resources card first when a reply
     // expresses suicidal intent or self-harm; the reply still goes out.
-    if (hasReply) await crisisCheck(textOf(reply.body));
+    if (sendable) await crisisCheck(textOf(reply.body));
     // A screenshot pasted into the reply or the description is held inline
     // (a data: URL) while typing. Before it goes out it is stored in the
     // private ticket-evidence bucket and the HTML points at that copy, the
@@ -713,19 +742,18 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
     // - never worse. The stored copy goes straight back into the held edit,
     // so a save that fails and is retried does not upload the same images
     // again.
-    const upload = uploadPasted;
     let replyBody = reply.body;
-    if (hasReply) {
-      replyBody = await externalizeInlineImages(reply.body, upload);
+    if (sendable) {
+      replyBody = await externalizeInlineImages(reply.body, uploadPasted(!!reply.internal));
       if (replyBody !== reply.body) setReply((r) => r.body === reply.body ? { ...r, body: replyBody } : r);
     }
     let description = pending.description;
     if (description) {
-      description = await externalizeInlineImages(description, upload);
+      description = await externalizeInlineImages(description, uploadPasted(false));
       if (description !== pending.description) setPending((p) => ({ ...p, description }));
     }
     const body = { ...pending, ...(description !== undefined ? { description } : {}), ...extra };
-    if (hasReply) {
+    if (sendable) {
       // A reply being written AND a dialog's own comment (Mark Resolved's
       // "What fixed it?") go out as one reply, the dialog's line last.
       body.comment = extra.comment ? `${replyBody}${extra.comment}` : replyBody;
@@ -735,7 +763,7 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
     // made while it was on its way (the phone card stays open and editable
     // during a save) is still held afterwards, not wiped.
     const sentPending = { ...pending, ...(description !== undefined ? { description } : {}) };
-    const sentBodies = new Set([reply.body, replyBody]);
+    const sentBodies = new Set(sendable ? [reply.body, replyBody] : []);
     const saved = await updateTicket(t.id, body);
     fileStoredImages();
     baseRef.current = saved && saved.id ? saved : null;
@@ -777,7 +805,7 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
   // never lost - it is a draft that stays with the ticket, and the question
   // says so.
   const closeDrawer = async () => {
-    const q = leaveQuestion({ edits: heldEdits, reply: hasReply }, 'Close');
+    const q = leaveQuestion({ edits: heldEdits, reply: hasReply, voice: voiceRec }, 'Close');
     if (q && !(await appDialog.confirm(q.message, q.opts))) return;
     onClose();
   };
@@ -811,7 +839,7 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
     setBusy(true);
     try {
       if (p.description) {
-        const stored = await externalizeInlineImages(p.description, uploadPasted);
+        const stored = await externalizeInlineImages(p.description, uploadPasted(false));
         if (stored !== p.description) {
           p.description = stored;
           setDraft((cur) => ({ subject: d.subject, ...(cur || {}), description: stored }));
@@ -1025,7 +1053,7 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
         )}
         {/* Unit + View Property (Ops review, Oct 20) - TicketPropertyFields.jsx. */}
         {!confidential && <TicketPropertyDetail v={v} canEdit={fullAccess} stage={edit} style={sel}
-          others={alsoOpenHere(v, tickets)} onOpenTicket={(id) => openRecord(`ticket:${id}`)} />}
+          others={alsoOpenHere(v, tickets)} onOpenTicket={openTicketById} />}
         {/* Derived from the application by the server, and re-derived whenever
             it changes. A manager can still override it here for an app the
             directory has mapped wrongly - correcting the mapping itself is a
@@ -1126,7 +1154,7 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
       <div style={field}>
         <label style={label}>Linked Tickets</label>
         <TicketLinks ticket={t} tickets={tickets} onAdd={(target, type) => addTicketLink(t.id, target, type).catch((e) => appDialog.alert(`Could not link the ticket: ${e.message || e}`))}
-          onRemove={(target) => removeTicketLink(t.id, target).catch((e) => appDialog.alert(`Could not remove the link: ${e.message || e}`))} readOnly={!fullAccess} />
+          onRemove={(target) => removeTicketLink(t.id, target).catch((e) => appDialog.alert(`Could not remove the link: ${e.message || e}`))} readOnly={!fullAccess || !deskAccess.canWorkQueue} />
       </div>
 
       <div style={field}>
@@ -1138,10 +1166,10 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
       <TicketWarranties ticket={t} />
       </>)}
 
-      {onPhone && CLOSED_STATES.includes(t.status) && !(t.csatRating > 0) && (
+      {onPhone && ownRequester && CLOSED_STATES.includes(t.status) && !(t.csatRating > 0) && (
         <div style={field}>
           <label style={label}>Satisfaction</label>
-          <CsatWidget ticket={v} canRate={!t.requesterId || t.requesterId === myEmail} onRate={(rating) => edit({ csatRating: rating })}
+          <CsatWidget ticket={v} onRate={(rating) => edit({ csatRating: rating })}
             onComment={(comment) => edit({ csatComment: comment })} />
           <TicketKudos ticket={t} rating={v.csatRating} myEmail={myEmail} nameOf={nameOf}
             assigneeExternal={!!personById.get((t.assigneeId || '').toLowerCase())?.external} />
@@ -1157,23 +1185,14 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
           frame={(title, body) => <div style={field}><label style={label}>{title}</label>{body}</div>} />
       )}
   </>);
-  // The public-reply / internal-note switch is the desk's. The person
-  // who raised the ticket just replies (Neil, Sep 30: "they should
-  // not see public reply versus an internal note").
-  const canInternal = confidential ? (!!t.hrCanWork && !isRequester) : ((privileged || isAssignee || !isRequester) && deskAccess.canReadInternal);
   // Saved Replies are the desk's (Oct 2026) - never the requester view.
   const canSavedReplies = deskAccess.canWorkQueue && (privileged || isAssignee || !isRequester);
-  const conversationProps = {
-    ticketId: t.id, ticketType: t.type, nameOf, newSince: meIsRequester ? seenBefore : undefined,
-    reply, onReplyChange: setReply, onDone: done, onVoiceRecordingChange: setVoiceRec,
-    canInternal,
-    canDelete: deskAccess.canDelete && !confidential,
-    savedReplies: canSavedReplies,
-    ticket: t, myEmail,
-  };
-  const attachmentsBody = <TicketAttachments key={t.id} ticketId={t.id} ticketType={t.type} canDelete={deskAccess.canDelete && !confidential}
+  // Removing a comment or a file: a desk supervisor, and then only their own
+  // unless they are a manager (the server's rule on both routes).
+  const canRemove = (x) => deskAccess.canDelete && !confidential && (privileged || lower(x?.authorId || x?.addedBy) === lower(myEmail));
+  const attachmentsBody = <TicketAttachments key={t.id} ticketId={t.id} ticketType={t.type} canDelete={canRemove} onVoiceRecordingChange={setVoiceRec}
     markupSource={{ kind: 'ticket', id: t.id, label: [ticketNo(t.code), t.subject].filter(Boolean).join(' ').slice(0, 200) || 'Ticket', url: `/tickets?ticket=${encodeURIComponent(t.id)}` }} />;
-  const activityBody = <TicketActivity ticketId={t.id} nameOf={nameOf} companies={companies} allDepts={allDepts} plain={!phone} />;
+  const activityBody = <TicketActivity ticketId={t.id} reloadKey={`${threadKey}:${t.modifiedAt || ''}:${t.lastCommentAt || ''}`} nameOf={nameOf} companies={companies} allDepts={allDepts} plain={!phone} />;
 
   // The requester's other tickets of the last year, newest first, from the
   // list this person already holds - never an Ask HR ticket. (Plain work, no
@@ -1195,6 +1214,10 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
   // Resolve is the desk's written resolution; the requester's own "a colleague
   // helped me" stays its small dialog (Mark Resolved, below).
   const canResolveMode = canEditStatus && !ownRequester && !closedNow;
+  // Confirm and Reopen: the desk's, and the requester's while it is Resolved.
+  const canFinish = canEditStatus || isRequester;
+  // The server puts the last person AND the status back, and tells nobody.
+  const undoAssign = undoTicketAssign ? () => undoTicketAssign(t.id) : null;
   // Waiting for User is a status move, and never the requester's own.
   const canSendAndWait = canEditStatus && !closedNow && !meIsRequester;
   // A kept draft that was written as an internal note stays a note until the
@@ -1236,7 +1259,7 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
     if (!!internal !== noteMode) throw new Error('the reply box changed while this was being sent. Check the words and send again.');
     const words = shown.body;
     await crisisCheck(textOf(words));
-    const body = await externalizeInlineImages(words, uploadPasted);
+    const body = await externalizeInlineImages(words, uploadPasted(!!internal));
     if (body !== words) setComposerReply((r) => r.body === words ? { ...r, body } : r);
     const sent = new Set([words, body]);
     await updateTicket(t.id, { comment: body, comment_internal: !!internal });
@@ -1268,9 +1291,17 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
   });
   const addNote = () => runBusy(async () => { await postComment(true); });
   // Resolve: the note, the outcome and the status in ONE save.
+  // Its pictures are stored and filed under Attachments FIRST: the resolution
+  // itself is plain words, and a preventive ticket is refused without a photo.
   const resolveNow = (p) => runBusy(async () => {
+    const words = shown.body;
+    const body = await externalizeInlineImages(words, uploadPasted(false));
+    if (body !== words) setComposerReply((r) => r.body === words ? { ...r, body } : r);
+    if (/<img\b[^>]*\bsrc="data:/i.test(body)) throw new Error('a picture could not be stored. Try again, or take it out.');
+    await fileStoredImages();
     await updateTicket(t.id, p);
-    setReply((r) => afterSent(toLane(r, false)));
+    const sent = new Set([words, body]);
+    setReply((r) => { const cur = toLane(r, false); return sent.has(cur.body) ? afterSent(cur) : r; });
     setModeState('reply'); setResolveTarget('resolved');
     setSentNote({ kind: 'resolved' });
     setThreadKey((k) => k + 1);
@@ -1278,12 +1309,14 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
   // The phone's Send and Wait: its one save (held edits and the reply), then
   // Waiting for User.
   const phoneSendAndWait = async () => {
-    if (saving || voiceRec || !hasReply) return;
+    if (saving || voiceRec || !sendable) return;
     setSaving(true);
     try {
       if (await commit()) {
-        await updateTicket(t.id, { status: 'waiting_user' });
         setThreadKey((k) => k + 1);
+        // The reply is out: a status that fails now is said as just that.
+        await updateTicket(t.id, { status: 'waiting_user' }).catch((e) => appDialog.alert(
+          `Your reply was sent, but the ticket could not be set to Waiting for User: ${e.message || e}`, { title: 'Reply Sent' }));
       }
     } catch (e) { appDialog.alert(`Could not update ticket: ${e.message || e}`); }
     setSaving(false);
@@ -1333,16 +1366,17 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
           onRequestClose={() => (openTaskId ? closeTask() : closeDrawer())}
           titleBlock={editorBlock} editing={editing && canEditText} canEditText={canEditText} startEdit={startEdit} confidential={confidential}
           overviewBody={overviewBody(true)} attachmentsBody={attachmentsBody} activityBody={activityBody}
-          conversationProps={{ ...conversationProps,
-            render: ({ lead }) => <TicketConversation key={t.id} {...conversationProps} onDone={send} composer={false} lead={lead} reloadKey={threadKey} /> }}
-          approvalPanel={<ApprovalPanel ticket={t} myEmail={myEmail} nameOf={nameOf} onDecided={onDecided} />}
+          conversationProps={{ canInternal, noteBlocked, savedReplies: canSavedReplies,
+            render: ({ lead }) => <TicketConversation key={t.id} ticketId={t.id} ticket={t} nameOf={nameOf} canDelete={canRemove}
+              newSince={meIsRequester ? seenBefore : undefined} lead={lead} reloadKey={threadKey} /> }}
+          approvalPanel={<ApprovalPanel ticket={t} myEmail={myEmail} myLevel={myLevel} nameOf={nameOf} onDecided={onDecided} />}
           aiSummary={<TicketAiSummary ticketId={t.id} canWorkQueue={deskAccess.canWorkQueue && !confidential} />}
           tab={tab} setTab={setTab} newReplies={newReplies} clearNewReplies={() => setNewReplies(0)}
-          canWorking={canWorking} canEditStatus={canEditStatus} canSeeAssignSla={canSeeAssignSla} ownRequester={ownRequester}
+          canWorking={canWorking} canEditStatus={canEditStatus} canFinish={canFinish} canSeeAssignSla={canSeeAssignSla} ownRequester={ownRequester}
           canEscalate={canEscalate} canDelete={canDelete} canRequestControl={canRequestControl}
           stage={stage} setStatus={setStatus} statusOpts={statusOptions()} priorityOpts={priorityOptions()}
           typeOpts={TICKET_TYPE_ORDER.includes(v.type) ? typeIntakeOptions() : [...typeIntakeOptions(), { id: v.type, label: TICKET_TYPE_META[v.type]?.label || v.type }]}
-          pending={pending} reply={reply} setReply={setReply} hasReply={hasReply} saving={saving}
+          pending={pending} reply={reply} setReply={setReply} hasReply={sendable} saving={saving}
           voiceRec={voiceRec} setVoiceRec={setVoiceRec} send={send} done={done}
           // The two phone lines of the 12/05/2026 screen: the sentence that
           // goes under the subject, and Send and Wait for the pinned reply box
@@ -1369,11 +1403,9 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
   const priorityMark = (k) => <PriorityMark priority={k} color={PRIORITY_META[k]?.color} />;
   const typeMark = (k) => { const m = TICKET_TYPE_META[k] || TICKET_TYPE_META.request; return <m.icon size={15} strokeWidth={1.8} />; };
   const assigneeExternal = !!personById.get(lower(t.assigneeId))?.external;
-  const canRate = !t.requesterId || lower(t.requesterId) === lower(myEmail);
   const watcherNames = (v.watcherIds || []).filter((em) => lower(em) !== lower(myEmail) && lower(em) !== lower(t.requesterId)).map((em) => nameOf(em) || em);
   // Who a public reply reaches: the requester and the collaborators (never yourself).
   const recipients = [...(t.requesterId && !meIsRequester ? [requesterName] : []), ...watcherNames].slice(0, 4);
-  const openOther = (id) => window.dispatchEvent(new CustomEvent('nexus:open-ticket', { detail: { ticketId: id } }));
   const copyLink = () => {
     // The same /support?ticket= link the ticket's emails carry.
     const link = `${window.location.origin}/support?ticket=${t.id}`;
@@ -1458,7 +1490,7 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
   // Above the first message: what blocks the work (the approval), the AI
   // summary (hidden while AI is off) and where it is on the map.
   const lead = (<>
-    <ApprovalPanel ticket={t} myEmail={myEmail} nameOf={nameOf} onDecided={onDecided} />
+    <ApprovalPanel ticket={t} myEmail={myEmail} myLevel={myLevel} nameOf={nameOf} onDecided={onDecided} />
     <TicketAiSummary ticketId={t.id} canWorkQueue={deskAccess.canWorkQueue && !confidential} />
     <TicketMapSpotCard ticketId={t.id} propertyId={t.propertyAssetId} onOpenMap={onClose} />
   </>);
@@ -1511,10 +1543,10 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
       {kudosOffered({ ticket: t, rating: t.csatRating, myEmail, assigneeExternal }) && (
         <TicketKudos ticket={t} rating={t.csatRating} myEmail={myEmail} nameOf={nameOf} assigneeExternal={assigneeExternal} />
       )}
-      {!(t.csatRating > 0) && canRate && t.status === 'closed' && (
+      {!(t.csatRating > 0) && ownRequester && t.status === 'closed' && (
         <div style={{ marginTop: 10, maxWidth: 420 }}>
           <div style={{ fontSize: 13, fontWeight: 600, color: NX.ink, marginBottom: 6 }}>How Satisfied Are You?</div>
-          <CsatWidget ticket={{ ...t, csatRating: csat.rating, csatComment: csat.comment }} canRate
+          <CsatWidget ticket={{ ...t, csatRating: csat.rating, csatComment: csat.comment }}
             onRate={(rating) => setCsat((c) => ({ ...c, rating }))} onComment={(comment) => setCsat((c) => ({ ...c, comment }))} />
           <div className="tks-res-acts">
             <button type="button" className="tks-btn" disabled={!csat.rating}
@@ -1525,7 +1557,7 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
       <div className="tks-res-acts">
         {/* The requester confirms with a rating; the desk just closes it out
             (the resolution was written when it was resolved). */}
-        {t.status === 'resolved' && (
+        {t.status === 'resolved' && canFinish && (
           <button type="button" className="tks-btn" title="Close this ticket now instead of waiting for it to auto-close"
             onClick={() => (ownRequester ? setDialog({ mode: 'confirm' }) : saveField({ status: 'closed' }))}>
             <CheckCircle2 size={15} aria-hidden="true" /> Confirm Resolution
@@ -1533,9 +1565,9 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
         )}
         {/* Reopen while it is Resolved (Oct 1). A closed ticket is closed for
             the requester - the desk can still reopen one. */}
-        {(t.status === 'resolved' || canEditStatus)
+        {(t.status === 'resolved' ? canFinish : canEditStatus)
           ? <button type="button" className="tks-btn" onClick={reopen}>Reopen</button>
-          : <span>Closed - if the problem is back, submit a new ticket.</span>}
+          : t.status === 'closed' && <span>Closed - if the problem is back, submit a new ticket.</span>}
       </div>
       {sentNote?.kind === 'resolved' && nextLine}
     </div>
@@ -1558,8 +1590,8 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
             </button>
             <AssignPicker anchorRef={assignBtn} open={assigning} onClose={() => setAssigning(false)} people={people} me={myEmail}
               ticketId={t.id} current={v.assigneeId || ''}
-              onPick={(email, note) => saveField({ assigneeId: email, ...(note ? { handoffNote: note } : {}) }, { undo: `Assigned to ${nameOf(email) || email}.` })}
-              onUnassign={() => saveField({ assigneeId: '' }, { undo: 'Unassigned.' })} />
+              onPick={(email, note) => saveField({ assigneeId: email, ...(note ? { handoffNote: note } : {}) }, { undo: `Assigned to ${nameOf(email) || email}.`, undoWith: undoAssign })}
+              onUnassign={() => saveField({ assigneeId: '' }, { undo: 'Unassigned.', undoWith: undoAssign })} />
             {v.assigneeId && (
               <PersonActions email={v.assigneeId} name={nameOf(v.assigneeId)} known={personById.has(lower(v.assigneeId))}
                 external={!!personById.get(lower(v.assigneeId))?.external} myEmail={myEmail} size="sm" />
@@ -1611,7 +1643,7 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
       </Prop>
 
       <div className="tks-sep" role="separator" />
-      <RequesterBlock t={t} nameOf={nameOf} personById={personById} myEmail={myEmail} context={context} onOpenTicket={openOther} history={requesterYear}
+      <RequesterBlock t={t} nameOf={nameOf} personById={personById} myEmail={myEmail} context={context} onOpenTicket={openTicketById} history={requesterYear}
         extra={canRequestControl ? (
           <button type="button" className="tks-textlink is-quiet" style={{ marginTop: 8, display: 'inline-flex', alignItems: 'center', gap: 5 }}
             onClick={() => setRequestingControl(true)}
@@ -1644,10 +1676,11 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
 
       {context?.solvedBefore?.id && !closedNow && (<>
         <div className="tks-sep" role="separator" />
-        <SolvedBefore solved={context.solvedBefore} nameOf={nameOf} onOpenTicket={openOther}
+        <SolvedBefore solved={context.solvedBefore} nameOf={nameOf} onOpenTicket={openTicketById}
           onUse={canResolveMode ? (note) => {
-            // Into the reply box, in Resolve mode, to be edited - never sent.
-            setReply((r) => ({ ...toLane(r, false), body: textToHtml(note) }));
+            // Into the reply box, in Resolve mode, after whatever is already
+            // written there, to be edited - never sent.
+            setReply((r) => addToLane(toLane(r, false), false, textToHtml(note)));
             setModeState('resolve'); setShowDetails(false); focusComposer();
           } : null} />
       </>)}
@@ -1666,7 +1699,7 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
       <div className="tks-body">
         <div className="tks-thread">
           <TicketThread key={t.id} ticket={t} description={v.description} nameOf={nameOf} myEmail={myEmail}
-            canDelete={deskAccess.canDelete && !confidential} seenAt={seenAtOpen} reloadKey={threadKey}
+            canDelete={canRemove} seenAt={seenAtOpen} reloadKey={threadKey}
             lead={lead} requestExtra={requestExtra} after={sentLine} tail={resolutionTail}>
             {editing && canEditText ? editorBlock : null}
           </TicketThread>
@@ -1675,6 +1708,7 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
             reply={shown} onReplyChange={setComposerReply} parked={hasParked(shown) ? (noteMode ? 'reply' : 'note') : ''}
             busy={busy} voiceRec={voiceRec} onVoiceRecordingChange={setVoiceRec}
             onSend={sendReply} onSendAndWait={canSendAndWait ? sendAndWait : null} onAddNote={addNote} onResolve={resolveNow}
+            noteBlocked={noteBlocked} onAttached={(html, note) => setReply((r) => addToLane(r, note, html))}
             resolveTarget={resolveTarget} recipients={recipients} requesterFirst={meIsRequester ? '' : requesterFirst}
             savedReplies={canSavedReplies} apiRef={composerApi}
             extraActions={ownRequester && !closedNow ? (

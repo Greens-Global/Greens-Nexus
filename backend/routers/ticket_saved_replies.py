@@ -10,7 +10,7 @@ Two kinds, one table (models.TicketSavedReply):
              and deleted by ticket supervisors only (ticket_roles.can_manage_desk).
   personal - owner_email = the agent; only they see, edit or delete it.
 Every route is desk-only (ticket_roles.can_work_queue) and walled by company
-(auth.assert_company / company_ok - another company's reply is 404).
+(ticket_roles.assert_company - another company's reply is 404).
 
 Placeholders, filled in the browser when a reply is inserted (the drawer has
 the ticket and the agent; frontend/src/tickets/savedReplies.js fillPlaceholders
@@ -216,7 +216,7 @@ def _visible_or_404(db: Session, user: dict, reply_id: str) -> models.TicketSave
     if owner and owner != _me(user):
         raise HTTPException(404, "Saved reply not found")   # someone else's personal reply
     if not owner:
-        auth.assert_company(r.company_id or "", user, db)   # another company's shared reply is 404
+        ticket_roles.assert_company(r.company_id or "", user, db)   # another company's shared reply is 404
     return r
 
 
@@ -234,9 +234,9 @@ def list_saved_replies(company_id: str = "", user: dict = Depends(get_current_us
     `company_id` (the ticket being answered), that company's shared replies."""
     q = db.query(models.TicketSavedReply)
     me = _me(user)
-    scope = auth.company_scope(user, db)
+    scope = ticket_roles.company_scope(user, db)
     if company_id:
-        auth.assert_company(company_id, user, db)
+        ticket_roles.assert_company(company_id, user, db)
         shared = (models.TicketSavedReply.owner_email == "") & (models.TicketSavedReply.company_id == company_id)
     else:
         shared = models.TicketSavedReply.owner_email == ""
@@ -254,7 +254,7 @@ def create_saved_reply(body: SavedReplyIn, user: dict = Depends(get_current_user
     company = (body.company_id if body.company_id is not None else auth.company_of(user, db)) or ""
     company = company.strip()
     if body.company_id:
-        auth.assert_company(company, user, db)
+        ticket_roles.assert_company(company, user, db)
     # A shared reply belongs to one company's desk. Once companies exist,
     # one must be named - a Global Admin with no company of their own picks.
     if body.shared and not company and db.query(models.HrEntity.id).first() is not None:

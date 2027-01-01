@@ -1756,6 +1756,7 @@ def _assert_hr_reads_request(db: Session, user: dict, r: HrSelfRequest) -> None:
 
 @router.get("/requests")
 def list_self_requests(status: str = "", user: dict = Depends(require_hr_read), db: Session = Depends(get_db)):
+    people_guard.refuse_acting(user, "Ask HR")
     scope = hr_scope(user, db)
     q = db.query(HrSelfRequest)
     if scope is not None:
@@ -1777,6 +1778,7 @@ def list_self_requests(status: str = "", user: dict = Depends(require_hr_read), 
 
 @router.get("/requests/{rid}/attachment-url")
 def self_request_attachment_url(rid: str, user: dict = Depends(require_hr_read), db: Session = Depends(get_db)):
+    people_guard.refuse_acting(user, "Ask HR")
     r = db.query(HrSelfRequest).filter(HrSelfRequest.id == rid).first()
     if not r or not r.attachment_path:
         raise HTTPException(404, "No attachment")

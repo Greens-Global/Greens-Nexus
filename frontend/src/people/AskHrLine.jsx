@@ -16,7 +16,7 @@ import { setPendingOpen } from '../lib/pendingOpen';
 // documents). An old request that could not be moved yet keeps its Resolve.
 const ASK_HR_KIND = { document: 'Document Update', profile: 'Profile Change', question: 'HR Question', other: 'Other HR Request' };
 export function EmployeeRequestsPanel({ toastOk, toastErr }) {
-  const { can, myGrantedModules } = useRole();
+  const { can, myGrantedModules, actingAs } = useRole();
   const canOpenTickets = can('administrator') || myGrantedModules.has('tickets') || myGrantedModules.has('tasks');
   const [desk, setDesk] = useState(null);             // open HR tickets, null while loading
   const [failed, setFailed] = useState(false);
@@ -27,9 +27,10 @@ export function EmployeeRequestsPanel({ toastOk, toastErr }) {
   const [filedKind, setFiledKind] = useState('other');
   const [filed, setFiled] = useState({});             // request id -> true once added to docs
   useEffect(() => {
+    if (actingAs) return;   // Ask HR is never opened through Act As - the server refuses it
     api.askHrDesk(true).then(r => setDesk(Array.isArray(r) ? r : [])).catch(() => setFailed(true));
     api.hrSelfRequests().then(r => setReqs(Array.isArray(r) ? r : [])).catch(() => {});
-  }, []);
+  }, [actingAs]);
   const stuck = reqs.filter(r => r.status === 'open' && !r.ticketId);   // not moved into a ticket yet
   if (failed) return <div style={{ fontSize: 13, color: 'var(--muted)', margin: '0 6px 14px' }}>Couldn&apos;t load the Ask HR requests.</div>;
   if (!desk || (desk.length === 0 && stuck.length === 0)) return null;

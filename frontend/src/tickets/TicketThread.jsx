@@ -104,7 +104,9 @@ export function buildThread({ ticket, description, comments, activity, seenAt, m
 }
 
 export function TicketThread({
-  ticket, description, nameOf, myEmail = '', canDelete = false, seenAt, reloadKey = 0,
+  ticket, description, nameOf, myEmail = '',
+  // canDelete(comment): whether this person may remove that one.
+  canDelete = null, seenAt, reloadKey = 0,
   lead = null, requestExtra = null, after = null, tail = null, children = null,
 }) {
   const ticketId = ticket.id;
@@ -189,7 +191,7 @@ export function TicketThread({
                 <span className="tks-who">{name}</span>
                 {!Number.isNaN(r.at) && <span className="tks-when">{formatTime(new Date(r.at))}</span>}
                 {r.internal && <span className="tks-note-mark"><Lock size={11} aria-hidden="true" />Internal note, only the desk sees it</span>}
-                {r.comment && canDelete && (
+                {r.comment && canDelete?.(r.comment) && (
                   <button type="button" className="tks-msg-x" onClick={() => del(r.comment)} title="Delete" aria-label="Delete comment"><X size={13} /></button>
                 )}
               </div>

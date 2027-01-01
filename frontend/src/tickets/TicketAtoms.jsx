@@ -9,7 +9,7 @@ import {
   TICKET_TYPE_META, TICKET_STATUS_META, SLA_META, slaState, toEmailList, fmtDueAt, fmtMoment,
   firstResponseState,
 } from './ticketMeta';
-import { DateInput, DateTimeInput } from '../ui/DateInput';
+import { DateTimeInput } from '../ui/DateInput';
 
 // The kit dropdown, shaped like the <select> it replaces (same value/onChange,
 // options as [id, label] pairs) so a conversion is one line per call site.
@@ -69,8 +69,7 @@ export function TicketSelect({
 // this used to be - saves on every keystroke, and once activity logging
 // started diffing typeFields (Sept 8 2026) that meant one "changed X from
 // ... to ..." row per CHARACTER typed. This is the actual fix, not a
-// workaround for the log after the fact - same blur-commit pattern
-// TicketCustomFieldInput already uses below.
+// workaround for the log after the fact.
 function DebouncedTextInput({ value, onChange, ...props }) {
   const [v, setV] = useState(value ?? '');
   useEffect(() => setV(value ?? ''), [value]);
@@ -224,25 +223,3 @@ export function TicketStatusChip({ status, size }) {
   const m = TICKET_STATUS_META[status] || { label: status, color: '#64748b' };
   return <StatusLabel className="nx-label-flat" label={m.label} color={m.color} size={size} />;
 }
-
-
-// Saved-views dropdown - apply a saved filter set, save the current one, or delete.
-
-// ── Custom field input (reuses the Manage custom-field definitions) ───────────
-export function TicketCustomFieldInput({ field, value, onChange }) {
-  const [v, setV] = useState(value ?? '');
-  useEffect(() => setV(value ?? ''), [value]);
-  const style = { ...inputStyle, width: 'auto', minWidth: 180, padding: '6px 9px', fontSize: 13 };
-  if (field.type === 'select' && Array.isArray(field.options)) {
-    return (
-      <TicketSelect value={v} onChange={(id) => { setV(id); onChange(id); }} style={style}
-        options={[['', '-'], ...field.options.map((o) => [o, o])]} placeholder="-" />
-    );
-  }
-  if (field.type === 'date') return <DateInput ariaLabel={field.name || field.label} className="" value={v} onChange={(d) => { setV(d); onChange(d); }} style={style} />;
-  return (
-    <input type={field.type === 'number' ? 'number' : 'text'} value={v}
-      onChange={(e) => setV(e.target.value)} onBlur={() => onChange(v)} style={style} />
-  );
-}
-

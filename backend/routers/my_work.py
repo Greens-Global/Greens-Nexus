@@ -229,21 +229,24 @@ def _my_open_tickets(db: Session, user: dict, me: str, tz_offset_min: int = 0) -
     """Open tickets the caller raised (or filed for someone - list_tickets'
     `mine` rule) or is assigned to. Resolved / closed are done; deleted ones
     never load (database._hide_soft_deleted)."""
-    import auth
+    import ticket_confidential
+    import ticket_roles
     from routers.tickets import _has_desk_grant, dept_name
     T = models.TaskTicket
     # My own Ask HR tickets come too (ticket_confidential) - the query is
-    # only ever mine: raised by, filed by or assigned to me.
+    # only ever mine: raised by, filed by or assigned to me, and never under
+    # Act As (may_read below).
     q = (db.query(T).execution_options(include_confidential=True)
          .filter(or_(T.status.is_(None), T.status.notin_(TICKET_CLOSED)),
                  or_(func.lower(T.requester_email) == me,
                      func.lower(T.created_by_email) == me,
                      func.lower(T.assignee_email) == me)))
     rows = q.all()
-    # Company wall, exactly as list_tickets applies it.
-    scope = auth.company_scope(user, db)
-    if scope is not None:
-        rows = [t for t in rows if (t.company_id or "") in scope]
+    # Company wall, exactly as list_tickets applies it; an Ask HR ticket has
+    # its own rule.
+    scope = ticket_roles.company_scope(user, db)
+    rows = [t for t in rows if (ticket_confidential.may_read(db, user, t) if ticket_confidential.is_confidential(t)
+                                else scope is None or (t.company_id or "") in scope)]
     if not rows:
         return []
     # Where a ticket opens for this person - the Tickets desk for agents, the
@@ -305,15 +308,15 @@ def _my_open_tickets(db: Session, user: dict, me: str, tz_offset_min: int = 0) -
 #               never disagree)
 # Both behind the company wall, exactly as list_tickets applies it.
 def ticket_focus_counts(db: Session, user: dict, me: str) -> dict:
-    import auth
     import ticket_assign_alerts
+    import ticket_roles
     T = models.TaskTicket
     rows = (db.query(T)
             .filter(or_(T.status.is_(None), T.status.notin_(TICKET_CLOSED)),
                     func.lower(T.assignee_email) == me)
             .all()) if me else []
     unassigned = ticket_assign_alerts.waiting_for(db, me)
-    scope = auth.company_scope(user, db)
+    scope = ticket_roles.company_scope(user, db)
     if scope is not None:
         rows = [t for t in rows if (t.company_id or "") in scope]
         unassigned = [t for t in unassigned if (t.company_id or "") in scope]

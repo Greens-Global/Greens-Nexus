@@ -141,6 +141,10 @@ class RequesterStatusLockTests(unittest.TestCase):
 
     def test_assigning_an_open_ticket_moves_it_to_in_progress(self):
         self._ticket("open")
+        if not T.active_person(self.db, ASSIGNEE["email"]):   # an assignee is on the People list
+            self.db.add(models.NexusEmployee(id="e-assignee", first_name="A", last_name="B", work_email=ASSIGNEE["email"], status="active",
+                                             deleted_at=""))
+            self.db.commit()
         out = self._update(MANAGER, assignee_email=ASSIGNEE["email"])
         self.assertEqual(out["status"], "in_progress")
 
