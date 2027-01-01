@@ -120,6 +120,10 @@ class T(unittest.TestCase):
         self.assertEqual(got["board"], {"lanes": "label", "columns": "due", "previews": False})
         self.assertEqual(got["showSubtasks"], {"board": True, "timeline": False})
         self.assertEqual(got["group"], "priority")
+        # The Calendar and Workload have the switch too (01/01/2027).
+        c.put("/task-prefs/richlist", json={"showSubtasks": {"calendar": True, "workload": True}})
+        self.assertEqual(c.get("/task-prefs").json()["prefs"]["richlist"]["showSubtasks"],
+                         {"calendar": True, "workload": True})
         c.put("/task-prefs/richlist", json={"board": {"lanes": "cf:abc123"}})
         self.assertEqual(c.get("/task-prefs").json()["prefs"]["richlist"]["board"], {"lanes": "cf:abc123"})
 

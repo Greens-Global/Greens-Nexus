@@ -57,7 +57,7 @@ BOARD_LANES = ("none", "assignee", "priority", "project", "label")
 BOARD_COLUMNS = ("status", "section", "priority", "due")
 CUSTOM_FIELD_PREFIX = "cf:"
 # Show Subtasks, per view that has the switch.
-SUBTASK_VIEWS = ("board", "timeline")
+SUBTASK_VIEWS = ("board", "timeline", "calendar", "workload")
 # The table key the Tasks module keeps row-color settings under
 # (frontend/src/tasks/rowColorState.js useRowColorPrefs).
 ROW_COLORS_TABLE = "rowColors"
@@ -107,7 +107,8 @@ class TablePrefIn(BaseModel):
     totals:    dict | None = None
     # {"lanes", "columns", "previews"} - the Board's layout (Oct 22 2026).
     board:     dict | None = None
-    # {"board": bool, "timeline": bool} - Show Subtasks (Oct 22 2026).
+    # {"board": bool, "timeline": bool, "calendar": bool, "workload": bool} -
+    # Show Subtasks (Oct 22 2026).
     showSubtasks: dict | None = None
     # Single short words a screen remembers per person (Nov 1 2026): the left
     # navigation's motion strength (table "nav") and the Tickets desk's

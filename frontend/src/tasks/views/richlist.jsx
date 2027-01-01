@@ -18,8 +18,9 @@ import DictateButton from '../../components/DictateButton';
 import MoveTaskModal from '../MoveTaskModal';
 import { MyDayMenuItem } from '../MyDayToggle';
 import { useCanEditTask } from '../canEditTask';
-import { groupTasks, matchesFilter, sortTasks, topLevel, groupAddDefaults, fieldsForProject, teamInProject, teamColumnApplies, rootParent, effectiveProjectId, cfKey, taskAssignees, requiredFieldsFor, projectTracksTime, anyTaskTracksTime, todayISO, withTaskFields, recurrencePatch } from '../lib';
+import { groupTasks, matchesFilter, sortTasks, topLevel, groupAddDefaults, fieldsForProject, teamInProject, teamColumnApplies, rootParent, effectiveProjectId, cfKey, taskAssignees, requiredFieldsFor, projectTracksTime, anyTaskTracksTime, todayISO, withTaskFields, recurrencePatch, placedPositions, fmtDate, dueWords } from '../lib';
 import { formatMonthDay } from '../../lib/datetime';
+import { formatHoursWords } from '../../lib/hoursText';
 import { NX, FONT, btn, input as inputStyle, PRIORITY_META, PRIORITY_ORDER, STATUS_META, STATUS_ORDER, colorForKey, isMissed, MISSED_TITLE } from '../theme';
 import { useTableColumns, useTableSetting, ColResizer, nextSort, ResetColumnsButton } from '../tableCols';
 import { selectionAfterClick, selectionAfterArrow } from '../rowSelection';
@@ -209,10 +210,12 @@ const dueColor = (iso, completed) => {
 // priority signal (components/StatusLabel.jsx) - the monday.com-style solid
 // cell fills were retired (Neil, Oct 14 2026).
 // Exported for Manage > Data Quality, whose table is this one's (Oct 14 2026).
+// `readOnly` (here and on the other cell editors below, 01/01/2027): a task
+// this person may only view shows the value with nothing to press.
 // `search`: a box over the list - words find a name, digits an option's
 // entity number (entityCodes.js) - with Up / Down / Enter.
 const SEARCH_FROM = 8;
-export function PillSelect({ label, color, tint, icon, options, currentKey, onSelect, center, variant, search = false, hint }) {
+export function PillSelect({ label, color, tint, icon, options, currentKey, onSelect, center, variant, search = false, hint, readOnly = false }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
   const ref = useRef(null);
@@ -223,18 +226,21 @@ export function PillSelect({ label, color, tint, icon, options, currentKey, onSe
   const shown = typed ? searchOptions(options.filter((o) => o.key !== ''), q) : options;
   const nav = useListNav(shown, { open: open && search, query: q, onPick: (o) => { onSelect(o.key); close(); },
     startAt: shown.findIndex((o) => o.key === currentKey) });
+  const face = variant === 'status' ? <StatusLabel className="nx-label-flat" label={label} color={color} />
+    : variant === 'priority' ? <PrioritySignal priority={currentKey} />
+    : <>{icon}<span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{label}</span></>;
+  const faceStyle = variant ? {
+    display: 'flex', alignItems: 'center', justifyContent: center ? 'center' : 'flex-start', gap: 4, minWidth: 0, width: '100%', padding: 0,
+    background: 'none', border: 'none', fontFamily: FONT, color: NX.dim,
+  } : {
+    display: 'inline-flex', alignItems: 'center', gap: 4, maxWidth: '100%', padding: '2px 8px', borderRadius: 999,
+    fontSize: 12, fontWeight: 600, background: tint, color, border: 'none',
+  };
+  if (readOnly) return <span title={hint} style={faceStyle}>{face}</span>;
   return (
     <div ref={ref} style={{ position: 'relative', display: 'flex', justifyContent: center ? 'center' : 'flex-start', minWidth: 0, maxWidth: '100%', ...(variant ? { width: '100%', alignSelf: 'stretch' } : {}) }}>
-      <button title={hint} onClick={(e) => { e.stopPropagation(); setOpen((o) => !o); }} style={variant ? {
-        display: 'flex', alignItems: 'center', justifyContent: center ? 'center' : 'flex-start', gap: 4, minWidth: 0, width: '100%', padding: 0,
-        background: 'none', border: 'none', cursor: 'pointer', fontFamily: FONT, color: NX.dim,
-      } : {
-        display: 'inline-flex', alignItems: 'center', gap: 4, maxWidth: '100%', padding: '2px 8px', borderRadius: 999,
-        fontSize: 12, fontWeight: 600, background: tint, color, border: 'none', cursor: 'pointer',
-      }}>
-        {variant === 'status' ? <StatusLabel className="nx-label-flat" label={label} color={color} />
-          : variant === 'priority' ? <PrioritySignal priority={currentKey} />
-          : <>{icon}<span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{label}</span></>}
+      <button title={hint} onClick={(e) => { e.stopPropagation(); setOpen((o) => !o); }} style={{ ...faceStyle, cursor: 'pointer' }}>
+        {face}
         {/* A label is its own affordance; the hidden chevron's room would
             only truncate it in a narrow column. */}
         {!variant && <ChevronDown size={12} className="rl-chevron" style={{ flexShrink: 0 }} />}
@@ -269,7 +275,7 @@ export function PillSelect({ label, color, tint, icon, options, currentKey, onSe
   );
 }
 
-function AssigneeCell({ value, people, onSelect, compact }) {
+function AssigneeCell({ value, people, onSelect, compact, readOnly = false }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
   const ref = useRef(null);
@@ -286,6 +292,7 @@ function AssigneeCell({ value, people, onSelect, compact }) {
     open, query: q, onPick: (p) => pick(p ? p.email : null),
     startAt: navItems.findIndex((p) => (p ? p.email === value : !value)),
   });
+  if (readOnly) return value ? <Avatar email={value} name={name} size={26} /> : <UnassignedAvatar size={26} />;
   return (
     <div ref={ref} style={{ position: 'relative', ...(compact ? { width: '100%' } : {}) }}>
       {/* The cell value itself is the dropdown trigger - clicking it opens the
@@ -367,7 +374,7 @@ function TypedCell({ value, onCommit, ...rest }) {
   );
 }
 
-function TaskRow({ t, cols, customFields = [], store, people, selected, toggleSel, onPick, onOpen, onMove = null, groupColor, onDragStartRow, onDragEndRow, onRowDragOver, onRowDrop, onRowDragLeave, dropEdge = null, band = false, personWidth = 120, projectOptions = [], formula = null }) {
+function TaskRow({ t, cols, customFields = [], store, people, selected, toggleSel, onPick, onOpen, onMove = null, groupColor, onDragStartRow, onDragEndRow, onRowDragOver, onRowDrop, onRowDragLeave, dropEdge = null, band = false, personWidth = 120, projectOptions = [], formula = null, editable = true }) {
   // Only a person-scoped list hands a subtask to this row; then its parent and
   // its parent's project are what the title/project cells show.
   const parent = t.parentTaskId ? rootParent(t, store.taskById) : null;
@@ -376,6 +383,9 @@ function TaskRow({ t, cols, customFields = [], store, people, selected, toggleSe
   // a compact ~36px; status and priority are soft labels (Oct 14 2026).
   const cellPad = { minWidth: 0, display: 'flex', alignItems: 'center', minHeight: 36, padding: '2px 8px', borderRight: `1px solid ${NX.border2}`, boxSizing: 'border-box' };
   const editCell = { ...cellPad };
+  // A task this person may only view (`editable` false): every cell is its
+  // value, and a click anywhere on the row opens the task.
+  const stop = editable ? (e) => e.stopPropagation() : undefined;
   const pm = PRIORITY_META[t.priority] || { label: t.priority, color: NX.dim, tint: NX.border2 };
   const sm = store.statusMeta[t.status] || { label: t.status, color: NX.dim, tint: NX.border2 };
   const team = t.teamId ? store.teamById(t.teamId) : null;
@@ -418,9 +428,9 @@ function TaskRow({ t, cols, customFields = [], store, people, selected, toggleSe
         // checkbox
         checkbox: (
         <div style={{ ...cellPad, justifyContent: 'center', padding: '2px 4px' }}>
-          <button onClick={(e) => { e.stopPropagation(); onPick(t.id, e); }} style={{ width: 16, height: 16, borderRadius: 3, border: `1.5px solid ${selected ? NX.primary : NX.border}`, background: selected ? NX.primary : 'transparent', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', padding: 0, flexShrink: 0 }}>
+          {editable && <button onClick={(e) => { e.stopPropagation(); onPick(t.id, e); }} role="checkbox" aria-checked={selected} aria-label={`Select ${t.title}`} style={{ width: 16, height: 16, borderRadius: 3, border: `1.5px solid ${selected ? NX.primary : NX.border}`, background: selected ? NX.primary : 'transparent', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', padding: 0, flexShrink: 0 }}>
             {selected && <Check size={11} strokeWidth={3} color="#fff" />}
-          </button>
+          </button>}
         </div>
         ),
         // task - the complete toggle rides inline, first in the cell, same as
@@ -428,10 +438,16 @@ function TaskRow({ t, cols, customFields = [], store, people, selected, toggleSe
         // column.
         task: (
         <div style={{ ...cellPad, gap: 6 }}>
-          <button title={isMissed(t) ? MISSED_TITLE : 'Complete'} onClick={(e) => { e.stopPropagation(); store.toggleComplete(t); }}
-            style={{ ...btn('ghost'), padding: 0, flexShrink: 0, color: isMissed(t) ? NX.faint : t.completed ? NX.green : NX.faint }}>
-            {isMissed(t) ? <XCircle size={15} /> : t.completed ? <CheckCircle2 size={15} /> : <Circle size={15} />}
-          </button>
+          {editable ? (
+            <button title={isMissed(t) ? MISSED_TITLE : 'Complete'} onClick={(e) => { e.stopPropagation(); store.toggleComplete(t); }}
+              style={{ ...btn('ghost'), padding: 0, flexShrink: 0, color: isMissed(t) ? NX.faint : t.completed ? NX.green : NX.faint }}>
+              {isMissed(t) ? <XCircle size={15} /> : t.completed ? <CheckCircle2 size={15} /> : <Circle size={15} />}
+            </button>
+          ) : (isMissed(t) || t.completed) && (
+            <span title={isMissed(t) ? 'Missed' : 'Completed'} style={{ display: 'inline-flex', flexShrink: 0, color: isMissed(t) ? NX.faint : NX.green }}>
+              {isMissed(t) ? <XCircle size={15} /> : <CheckCircle2 size={15} />}
+            </span>
+          )}
           {t.isMilestone && <Diamond size={12} style={{ color: NX.purpleInk, flexShrink: 0 }} />}
           <span style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: t.completed ? NX.faint : NX.ink, textDecoration: t.completed ? 'line-through' : 'none', ...boldTitleStyle(rc, t.completed) }}><TaskTitle task={t} /></span>
           {rc && <span style={srOnly}>, colored {rc.name}</span>}
@@ -464,7 +480,7 @@ function TaskRow({ t, cols, customFields = [], store, people, selected, toggleSe
         // assignee - monday Person cell: avatar + follower stack, spread to
         // whatever room the Person column has been given.
         assignee: (
-        <div className="rl-cell" style={editCell} onClick={(e) => e.stopPropagation()}>
+        <div className="rl-cell" style={editCell} onClick={stop}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%' }}>
             {people_.shown.map((pn, i) => {
               // Faces in the stack overlap; the dashed "nobody yet" chip is not
@@ -481,7 +497,7 @@ function TaskRow({ t, cols, customFields = [], store, people, selected, toggleSe
                      sharing the task. Adding or removing the rest is done in the
                      drawer, where there is room for a real multi-picker. */
                   <span key="primary" style={{ display: 'inline-flex', borderRadius: '50%', boxShadow: `0 0 0 2px ${NX.surface}`, zIndex: z }}>
-                    <AssigneeCell compact value={assignees[0] || null} people={people}
+                    <AssigneeCell compact readOnly={!editable} value={assignees[0] || null} people={people}
                       onSelect={(em) => {
                         const rest = assignees.slice(1).filter((x) => x !== em);
                         store.updateTask(t.id, { assigneeIds: em ? [em, ...rest] : rest });
@@ -508,7 +524,7 @@ function TaskRow({ t, cols, customFields = [], store, people, selected, toggleSe
         ),
         // project
         project: (
-        <div className="rl-cell" style={editCell} onClick={(e) => e.stopPropagation()}>
+        <div className="rl-cell" style={editCell} onClick={stop}>
           {/* Nothing here is built per row: the option list is memoized once for
               the whole table and handed down, and SearchSelect renders its menu
               only while open. The old cell emitted one <option> per project PER
@@ -519,6 +535,8 @@ function TaskRow({ t, cols, customFields = [], store, people, selected, toggleSe
               {!parentProjectId && <EmptyMark icon={FolderOpen} size={20} />}
               <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{parentProjectId ? store.projectName(parentProjectId) : 'No project'}</span>
             </span>
+          ) : !editable ? (
+            <span style={{ fontSize: 13, color: t.projectId ? NX.dim : NX.faint, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.projectId ? store.projectName(t.projectId) : 'No project'}</span>
           ) : (
           <SearchSelect value={t.projectId || ''} placeholder="No project" searchPlaceholder="Search projects…"
             emptyText="No projects yet." menuMinWidth={240}
@@ -531,47 +549,50 @@ function TaskRow({ t, cols, customFields = [], store, people, selected, toggleSe
         ),
         // due
         due: (
-        <div className="rl-cell" style={{ ...editCell, gap: 4, justifyContent: 'center' }} onClick={(e) => e.stopPropagation()}>
+        <div className="rl-cell" style={{ ...editCell, gap: 4, justifyContent: 'center' }} onClick={stop}>
           {/* Repeat rides in the calendar, as on the task itself (Oct 14 2026). */}
-          <DateField value={t.dueOn || ''} onChange={(v) => store.updateTask(t.id, { dueOn: v })} noPast quick color={onTint(dueColor(t.dueOn, t.completed), rc)} title="Due Date" compact relative style={{ fontSize: 12, fontWeight: t.dueOn && t.dueOn <= todayISO() && !t.completed ? 600 : 400 }}
+          {!editable ? <span style={{ fontSize: 12, color: onTint(dueColor(t.dueOn, t.completed), rc) }}>{t.dueOn ? dueWords(t.dueOn) : '-'}</span>
+          : <DateField value={t.dueOn || ''} onChange={(v) => store.updateTask(t.id, { dueOn: v })} noPast quick color={onTint(dueColor(t.dueOn, t.completed), rc)} title="Due Date" compact relative style={{ fontSize: 12, fontWeight: t.dueOn && t.dueOn <= todayISO() && !t.completed ? 600 : 400 }}
             repeat={repeatOption({
               value: t.recurrence, seedDate: t.dueOn, subtask: !!t.parentTaskId,
               mainRule: t.parentTaskId ? store.taskById?.[t.parentTaskId]?.recurrence || null : null,
               onChange: (r) => store.updateTask(t.id, recurrencePatch(t, r)),
-            })} />
+            })} />}
           <DueBadge task={t} nameOf={store.nameOf} compact />
         </div>
         ),
         // estimate
         estimate: (
-        <div className="rl-cell" style={{ ...editCell, gap: 2 }} onClick={(e) => e.stopPropagation()}>
+        <div className="rl-cell" style={{ ...editCell, gap: 2 }} onClick={stop}>
+          {!editable ? <span style={{ fontSize: 12, color: NX.dim }}>{t.estimateHours ? formatHoursWords(t.estimateHours, { compact: true }) : '-'}</span> : <>
           <TypedCell type="number" className="rl-num nx-inline-edit" min={0} value={estH} placeholder="hrs" onCommit={(v) => setEst(v, estM)} style={{ width: 30, textAlign: 'right', border: 'none', fontSize: 12, color: NX.dim, fontFamily: FONT }} />
           <span style={{ color: NX.faint, fontSize: 12 }}>:</span>
           <TypedCell type="number" className="rl-num nx-inline-edit" min={0} max={59} step={5} value={estM} placeholder="min" onCommit={(v) => setEst(estH, v)} style={{ width: 30, textAlign: 'left', border: 'none', fontSize: 12, color: NX.dim, fontFamily: FONT }} />
+          </>}
         </div>
         ),
         // actual
         actual: (
-        <div className="rl-cell" style={{ ...editCell, gap: 3 }} onClick={(e) => e.stopPropagation()}>
+        <div className="rl-cell" style={{ ...editCell, gap: 3 }} onClick={stop}>
           <TypedCell type="number" className="rl-num nx-inline-edit" min={0} value={t.actualHours ?? ''} placeholder="0"
-            readOnly={t.timeEntryCount > 0} title={t.timeEntryCount > 0 ? `From ${t.timeEntryCount} time ${t.timeEntryCount === 1 ? 'entry' : 'entries'} - edit them in the task` : undefined}
-            onCommit={(v) => { if (t.timeEntryCount > 0) return; store.updateTask(t.id, { actualHours: v === '' ? null : Number(v) }); }}
-            style={{ width: 34, textAlign: 'right', border: 'none', fontSize: 12, color: NX.dim, fontFamily: FONT, cursor: t.timeEntryCount > 0 ? 'default' : 'text' }} />
+            readOnly={!editable || t.timeEntryCount > 0} title={t.timeEntryCount > 0 ? `From ${t.timeEntryCount} time ${t.timeEntryCount === 1 ? 'entry' : 'entries'} - edit them in the task` : undefined}
+            onCommit={(v) => { if (!editable || t.timeEntryCount > 0) return; store.updateTask(t.id, { actualHours: v === '' ? null : Number(v) }); }}
+            style={{ width: 34, textAlign: 'right', border: 'none', fontSize: 12, color: NX.dim, fontFamily: FONT, cursor: !editable || t.timeEntryCount > 0 ? 'default' : 'text' }} />
           <span style={{ color: NX.faint, fontSize: 12 }}>h</span>
         </div>
         ),
         // priority - the shared priority signal (Oct 14 2026)
         priority: (
-        <div className="rl-cell" style={editCell} onClick={(e) => e.stopPropagation()}>
-          <PillSelect variant="priority" center label={pm.label} color={pm.color} tint={pm.tint} currentKey={t.priority}
+        <div className="rl-cell" style={editCell} onClick={stop}>
+          <PillSelect variant="priority" center readOnly={!editable} label={pm.label} color={pm.color} tint={pm.tint} currentKey={t.priority}
             options={PRIORITY_ORDER.map((p) => ({ key: p, label: PRIORITY_META[p].label, color: PRIORITY_META[p].color }))}
             onSelect={(k) => store.updateTask(t.id, { priority: k })} />
         </div>
         ),
         // status - the shared soft status label (Oct 14 2026)
         status: (
-        <div className="rl-cell" style={editCell} onClick={(e) => e.stopPropagation()}>
-          <PillSelect variant="status" center label={sm.label} color={sm.color} tint={sm.tint} currentKey={t.status}
+        <div className="rl-cell" style={editCell} onClick={stop}>
+          <PillSelect variant="status" center readOnly={!editable} label={sm.label} color={sm.color} tint={sm.tint} currentKey={t.status}
             // This row's OWN project, not the view's - the list is cross-project in My Tasks.
             options={(store.statusOrderFor ? store.statusOrderFor(t.projectId) : store.statusOrder).map((s) => ({ key: s, label: store.statusMeta[s]?.label || s, color: store.statusMeta[s]?.color }))}
             onSelect={(k) => store.setStatus(t.id, k)} />
@@ -579,8 +600,8 @@ function TaskRow({ t, cols, customFields = [], store, people, selected, toggleSe
         ),
         // team - scoped to this task's own project, since a team lives inside one project
         team: (
-        <div className="rl-cell" style={editCell} onClick={(e) => e.stopPropagation()}>
-          <PillSelect center
+        <div className="rl-cell" style={editCell} onClick={stop}>
+          <PillSelect center readOnly={!editable}
             label={team ? team.name : '-'} color={team ? team.color : NX.faint} tint={team ? `${team.color}1a` : 'transparent'}
             icon={team ? <span style={{ width: 8, height: 8, borderRadius: '50%', background: team.color, flexShrink: 0 }} /> : null}
             currentKey={t.teamId || ''}
@@ -590,8 +611,8 @@ function TaskRow({ t, cols, customFields = [], store, people, selected, toggleSe
         ),
         // timeline - monday date-range pill in the group's color
         timeline: (
-        <div className="rl-cell" style={editCell} onClick={(e) => e.stopPropagation()}>
-          <TimelineCell t={t} color={groupColor || NX.blue} onChange={(patch) => store.updateTask(t.id, patch)} />
+        <div className="rl-cell" style={editCell} onClick={stop}>
+          <TimelineCell t={t} readOnly={!editable} color={groupColor || NX.blue} onChange={(patch) => store.updateTask(t.id, patch)} />
         </div>
         ),
       };
@@ -610,8 +631,8 @@ function TaskRow({ t, cols, customFields = [], store, people, selected, toggleSe
       );
     }
     return (
-      <div className="rl-cell" style={{ ...editCell, justifyContent: 'center' }} onClick={(e) => e.stopPropagation()}>
-        <FieldCell field={f} value={(t.customFieldValues || {})[f.id]} people={staff}
+      <div className="rl-cell" style={{ ...editCell, justifyContent: 'center' }} onClick={stop}>
+        <FieldCell field={f} value={(t.customFieldValues || {})[f.id]} people={staff} readOnly={!editable}
           onChange={(v) => store.updateTask(t.id, { customFieldValues: { ...(t.customFieldValues || {}), [f.id]: v } })} />
       </div>
     );
@@ -642,7 +663,7 @@ function TaskRow({ t, cols, customFields = [], store, people, selected, toggleSe
         e.preventDefault();
         onPick(t.id, e);
       }}
-      data-task-row data-row-id={t.id} data-flip={t.id} draggable className={`nx-row-hover${rcAttrs.className ? ` ${rcAttrs.className}` : ''}`} data-selected={selected ? 'true' : undefined} data-row-color={rc?.id}
+      data-task-row data-row-id={t.id} data-flip={t.id} draggable={editable} className={`nx-row-hover${rcAttrs.className ? ` ${rcAttrs.className}` : ''}`} data-selected={selected ? 'true' : undefined} data-row-color={rc?.id}
       onDragStart={(e) => { e.dataTransfer.effectAllowed = 'move'; onDragStartRow?.(t.id); }}
       onDragEnd={() => onDragEndRow?.()}
       onDragOver={onRowDragOver} onDrop={onRowDrop} onDragLeave={onRowDragLeave}
@@ -876,18 +897,20 @@ function AddFieldMenu({ createCustomField, allCustomFields, updateCustomField, l
 // Serves both the multiselect and the people cell. Goes through PortalDropdown
 // like every other menu here - an absolutely-positioned panel gets clipped by
 // the grid, which scrolls on both axes. `email` on an option renders an avatar.
-function MultiPillSelect({ options, picked, onToggle, placeholder = '-' }) {
+function MultiPillSelect({ options, picked, onToggle, placeholder = '-', readOnly = false }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
   const panelRef = useRef(null);
   useClickOutside([ref, panelRef], () => setOpen(false), open);
   const chosen = options.filter((o) => picked.includes(o.key));
+  const face = {
+    width: '100%', border: 'none', background: 'transparent', fontFamily: FONT,
+    display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 4, flexWrap: 'wrap', padding: '2px 0', minHeight: 22,
+  };
+  const Face = readOnly ? 'span' : 'button';
   return (
     <div ref={ref} style={{ width: '100%' }}>
-      <button onClick={(e) => { e.stopPropagation(); setOpen((o) => !o); }} style={{
-        width: '100%', border: 'none', background: 'transparent', cursor: 'pointer', fontFamily: FONT,
-        display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 4, flexWrap: 'wrap', padding: '2px 0', minHeight: 22,
-      }}>
+      <Face onClick={readOnly ? undefined : (e) => { e.stopPropagation(); setOpen((o) => !o); }} style={{ ...face, cursor: readOnly ? 'inherit' : 'pointer' }}>
         {chosen.length === 0 && <span style={{ fontSize: 13, color: NX.faint }}>{placeholder}</span>}
         {chosen.map((o) => (
           <span key={o.key} style={{
@@ -900,7 +923,7 @@ function MultiPillSelect({ options, picked, onToggle, placeholder = '-' }) {
             {o.label}
           </span>
         ))}
-      </button>
+      </Face>
       {open && (
         <PortalDropdown anchorRef={ref} panelRef={panelRef} width={208}>
           <div className="nx-scroll" style={{ maxHeight: 260, overflowY: 'auto', padding: 4 }}>
@@ -938,7 +961,7 @@ const fieldOpts = (field) =>
     : { key: o.id, label: o.label, color: o.color || FIELD_PALETTE[i % FIELD_PALETTE.length], code: o.code || '' }));
 
 // Value editor for one custom-field cell, keyed by type.
-function FieldCell({ field, value, onChange, people = [] }) {
+function FieldCell({ field, value, onChange, people = [], readOnly = false }) {
   if (field.readOnly) {
     // Calculated in Asana, which rejects writes - display only.
     return (
@@ -957,21 +980,21 @@ function FieldCell({ field, value, onChange, people = [] }) {
       .map((em) => ({ email: em, name: emailToName(em) }))]
       .map((p, i) => ({ key: p.email, label: p.name, email: p.email, color: FIELD_PALETTE[i % FIELD_PALETTE.length] }));
     const toggle = (k) => onChange(picked.includes(k) ? picked.filter((x) => x !== k) : [...picked, k]);
-    return <MultiPillSelect options={opts} picked={picked} onToggle={toggle} />;
+    return <MultiPillSelect options={opts} picked={picked} onToggle={toggle} readOnly={readOnly} />;
   }
   if (field.type === 'multiselect') {
     const opts = fieldOpts(field);
     const picked = Array.isArray(value) ? value : [];
     const toggle = (k) => onChange(picked.includes(k) ? picked.filter((x) => x !== k) : [...picked, k]);
     return (
-      <MultiPillSelect options={opts} picked={picked} onToggle={toggle} />
+      <MultiPillSelect options={opts} picked={picked} onToggle={toggle} readOnly={readOnly} />
     );
   }
   if (field.type === 'checkbox') {
     return (
-      <button onClick={() => onChange(!value)} title={value ? 'Checked' : 'Unchecked'} style={{
+      <button disabled={readOnly} onClick={() => onChange(!value)} title={value ? 'Checked' : 'Unchecked'} style={{
         width: 18, height: 18, borderRadius: 4, border: `1.5px solid ${value ? NX.primary : NX.border}`,
-        background: value ? NX.primary : 'transparent', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', padding: 0,
+        background: value ? NX.primary : 'transparent', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: readOnly ? 'default' : 'pointer', padding: 0,
       }}>
         {value && <Check size={12} strokeWidth={3} color="#fff" />}
       </button>
@@ -985,8 +1008,12 @@ function FieldCell({ field, value, onChange, people = [] }) {
     return (
       <PillSelect center label={cur ? cur.label : '-'} color={cur ? cur.color : NX.faint} tint={cur ? `${cur.color}1a` : 'transparent'}
         currentKey={value || ''} options={[{ key: '', label: 'None', color: NX.faint }, ...opts]} onSelect={onChange}
-        search={opts.length > SEARCH_FROM || opts.some((o) => o.code)} hint={cur?.code ? `${cur.code} ${cur.label}` : undefined} />
+        search={opts.length > SEARCH_FROM || opts.some((o) => o.code)} hint={cur?.code ? `${cur.code} ${cur.label}` : undefined} readOnly={readOnly} />
     );
+  }
+  if (readOnly) {
+    const text = field.type === 'date' ? fmtDate(value) : value ?? '';
+    return <span title={String(text)} style={{ fontSize: 13, color: text === '' ? NX.faint : NX.dim, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{text === '' ? '-' : text}</span>;
   }
   if (field.type === 'date') {
     return <DateField value={value || ''} onChange={onChange} color={NX.dim} compact style={{ fontSize: 12 }} />;
@@ -1001,7 +1028,7 @@ function FieldCell({ field, value, onChange, people = [] }) {
 
 // monday-style Timeline cell: a colored date-range pill (start → due); click to
 // edit both dates in a small popover. Uses the group's color like monday does.
-function TimelineCell({ t, color, onChange }) {
+function TimelineCell({ t, color, onChange, readOnly = false }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
   const panelRef = useRef(null);
@@ -1023,6 +1050,7 @@ function TimelineCell({ t, color, onChange }) {
   const fmtShort = (iso) => formatMonthDay(iso);
   const label = t.startOn && t.dueOn ? `${fmtShort(t.startOn)} – ${fmtShort(t.dueOn)}`
     : t.dueOn ? fmtShort(t.dueOn) : t.startOn ? `${fmtShort(t.startOn)} →` : '';
+  if (readOnly) return <span style={{ width: '100%', textAlign: 'center', fontSize: 12, color: label ? NX.dim : NX.faint }}>{label || '-'}</span>;
   return (
     <div ref={ref} style={{ position: 'relative', width: '100%', display: 'flex', justifyContent: 'center' }}>
       <button onClick={(e) => { e.stopPropagation(); setOpen((o) => !o); }} title="Set Timeline" style={{
@@ -1141,12 +1169,25 @@ const soleTeamId = (store, projectId) => {
   return own.length === 1 ? own[0].id : '';
 };
 
-function AddTaskInline({ store, defaults, lockedProjectId, onFullCreate }) {
+/** A group's key as a custom field's stored value: a People or multi-select
+ *  field keeps a list, a checkbox true / false, a number a number. */
+function fieldValueOfGroup(field, key) {
+  if (field?.type === 'people' || field?.type === 'multiselect') return String(key).split(',').filter(Boolean);
+  if (field?.type === 'checkbox') return key === true || key === 'true';
+  if (field?.type === 'number') return Number(key);
+  return key;
+}
+
+// `onAdded(task)`: what is left to do once the task exists (a personal
+// section is filed after the create - groupAddDefaults).
+function AddTaskInline({ store, defaults, lockedProjectId, onFullCreate, onAdded = null }) {
   const [title, setTitle] = useState('');
   const addRef = useRef(null);
   const add = () => {
     const t = title.trim(); if (!t) return;
     const projectId = defaults.projectId || lockedProjectId || '';
+    const values = Object.entries(defaults.customFieldValues || {})
+      .map(([id, key]) => [id, fieldValueOfGroup((store.customFields || []).find((f) => f.id === id), key)]);
     const task = {
       title: t, type: 'task',
       status: defaults.status || 'not_started', priority: defaults.priority || 'medium',
@@ -1154,12 +1195,14 @@ function AddTaskInline({ store, defaults, lockedProjectId, onFullCreate }) {
       teamId: defaults.teamId || soleTeamId(store, projectId),
       dueOn: defaults.dueOn || '', assigneeIds: defaults.assigneeIds || (defaults.assigneeId ? [defaults.assigneeId] : []),
       ...(defaults.tags?.length ? { tags: defaults.tags } : {}),
+      ...(defaults.sectionId ? { sectionId: defaults.sectionId } : {}),
+      ...(values.length ? { customFieldValues: Object.fromEntries(values) } : {}),
     };
     // A project with required custom fields (Oct 13 2026) cannot take a
     // title-only task - the server refuses it - so the full Create form
     // opens with the title already in, to fill in the rest.
     if (onFullCreate && requiredFieldsFor(store.customFields, projectId).length) onFullCreate(task);
-    else store.createTask(task).catch((e) => dialog.alert(e?.message || 'Could not add the task.'));
+    else store.createTask(task).then((made) => onAdded?.(made)).catch((e) => dialog.alert(e?.message || 'Could not add the task.'));
     setTitle('');
   };
   return (
@@ -1277,8 +1320,9 @@ function TotalCell({ kind, agg, value, colKey, field, onPick, placeholder }) {
   );
 }
 
-export default function RichListView({ visible, group, sort, setSort, ctx, store, people, selected, setSelected, toggleSel, onOpen, lockedProjectId = '', hidden, setHidden, onFullCreate, customSections = null, canManageFields = false, narrowed = false }) {
-  // Move To... from a row's menu (Oct 22 2026) - only on rows this person can edit.
+export default function RichListView({ visible, group, sort, setSort, ctx, store, people, selected, setSelected, toggleSel, onOpen, lockedProjectId = '', hidden, setHidden, onFullCreate, customSections = null, canManageFields = false, narrowed = false, onPickable = null }) {
+  // Only rows this person can edit are offered anything to change (the server
+  // refuses the rest): the cells, Complete, the checkbox, Move To...
   const canEditTask = useCanEditTask(store);
   const [moving, setMoving] = useState(null);
   // Formula columns (Oct 22 2026): one engine for the snapshot, memoizing
@@ -1414,24 +1458,26 @@ export default function RichListView({ visible, group, sort, setSort, ctx, store
     if (!dragId || dragId === t.id) return;
     e.preventDefault(); e.stopPropagation();
     const list = g.tasks.filter((x) => x.id !== dragId);
-    const idx = list.findIndex((x) => x.id === t.id);
     const edge = dropRow?.taskId === t.id && dropRow.groupKey === g.key ? dropRow.edge : 'below';
-    const before = edge === 'above' ? list[idx - 1] : list[idx];
-    const after = edge === 'above' ? list[idx] : list[idx + 1];
-    const beforePos = before ? (before.position ?? 0) : null;
-    const afterPos = after ? (after.position ?? 0) : null;
-    let newPos;
-    if (beforePos != null && afterPos != null) newPos = (beforePos + afterPos) / 2;
-    else if (beforePos != null) newPos = beforePos + 1;
-    else if (afterPos != null) newPos = afterPos - 1;
-    else newPos = 0;
+    // Descending shows the order upside down: turned back, so `at` counts from
+    // the smallest position.
+    const down = sort?.dir === 'desc';
+    if (down) list.reverse();
+    const at = list.findIndex((x) => x.id === t.id) + ((edge === 'below') !== down ? 1 : 0);
+    const placed = placedPositions(list, dragId, at);
+    const newPos = placed.find((p) => p.id === dragId).position;
+    const others = placed.filter((p) => p.id !== dragId);
     // Dropping into a DIFFERENT group also re-homes the task onto that group's
     // value (same rule the group-header drop already applies), so a manual
     // drag can move and reorder in one gesture.
     // A Custom section is filed by its own rule (a personal one is not a field
     // on the task at all), then the task takes its place in it.
     const { section, ...groupPatch } = dropPatch(g.key, g) || {};
-    const place = () => store.updateTask(dragId, withTaskFields(draggedTask(dragId), { ...groupPatch, position: newPos }));
+    const place = () => {
+      // Rows that shared a position make room in the same moment, in one call.
+      if (others.length) store.orderTasks(others).catch(() => {});
+      return store.updateTask(dragId, withTaskFields(draggedTask(dragId), { ...groupPatch, position: newPos }));
+    };
     (section === undefined ? place() : customSections.move([dragId], section).then(place)).catch(() => {});
     setDragId(null); setDragFrom(null); setDropKey(null); setDropRow(null);
   };
@@ -1519,6 +1565,11 @@ export default function RichListView({ visible, group, sort, setSort, ctx, store
   // them (12/16/2026) - it used to take them, and the bulk bar then acted on
   // rows nobody was looking at.
   const visibleIds = [...new Set(groups.flatMap((g) => (collapsed.has(g.key) ? [] : g.tasks.map((t) => t.id))))];
+  // The rows the caller's bulk bar may act on: on screen, and this person's to
+  // change. Said before the paint, so a group folded under the bar never
+  // leaves it counting rows that are gone.
+  const pickable = groups.flatMap((g) => (collapsed.has(g.key) ? [] : g.tasks)).filter(canEditTask).map((t) => t.id);
+  useLayoutEffect(() => { onPickable?.(pickable); });
   // Where a range is measured from, and the end that last moved. Kept here
   // rather than with the selection itself because they are meaningless without
   // the row ORDER, and the order is this component's business - it is what
@@ -1703,7 +1754,7 @@ export default function RichListView({ visible, group, sort, setSort, ctx, store
     });
   };
   const groupHeader = (g) => {
-    const ids = g.tasks.map((t) => t.id);
+    const ids = g.tasks.filter(canEditTask).map((t) => t.id);
     const allSel = ids.length > 0 && ids.every((id) => selected.has(id));
     const someSel = !allSel && ids.some((id) => selected.has(id));
     return (
@@ -1820,7 +1871,7 @@ export default function RichListView({ visible, group, sort, setSort, ctx, store
                 <div style={{ border: `1px solid ${isDropTarget ? gc : NX.border}`, borderRadius: 12, background: NX.surface, boxShadow: isDropTarget ? `0 0 0 2px ${gc}55` : 'none', transition: 'box-shadow 0.12s' }}>
                   {groupHeader(g)}
                   {g.tasks.slice(0, groupBudgets[gi] ?? g.tasks.length).map((t, ri) => (
-                    <TaskRow key={t.id} t={t} band={ri % 2 === 1} cols={cols} customFields={customFields} template={template} store={store} people={people} selected={selected.has(t.id)} toggleSel={toggleSel} onPick={pickRow} onOpen={onOpen}
+                    <TaskRow key={t.id} t={t} editable={canEditTask(t)} band={ri % 2 === 1} cols={cols} customFields={customFields} template={template} store={store} people={people} selected={selected.has(t.id)} toggleSel={toggleSel} onPick={pickRow} onOpen={onOpen}
                       onMove={store.moveTask && !t.hrChecklist && canEditTask(t) ? setMoving : null}
                       personWidth={personWidth} groupColor={gc} projectOptions={projectOptions} onDragStartRow={(id) => { setDragId(id); setDragFrom(g.key); }} onDragEndRow={() => { setDragId(null); setDragFrom(null); setDropKey(null); setDropRow(null); }}
                       onRowDragOver={manualSort ? rowDragOver(g, t) : undefined}
@@ -1829,7 +1880,8 @@ export default function RichListView({ visible, group, sort, setSort, ctx, store
                       dropEdge={manualSort && dropRow?.taskId === t.id && dropRow.groupKey === g.key ? dropRow.edge : null} formula={formula} />
                   ))}
                   {showTotals && anyTotal && groups.length > 1 && totalsRow(g.tasks, false)}
-                  {!g.cubby && <AddTaskInline store={store} lockedProjectId={lockedProjectId} defaults={effGroup === 'section' && customSections?.personal ? {} : groupAddDefaults(effGroup, g.key, g)} onFullCreate={onFullCreate} />}
+                  {!g.cubby && <AddTaskInline store={store} lockedProjectId={lockedProjectId} defaults={effGroup === 'section' && customSections?.personal ? {} : groupAddDefaults(effGroup, g.key, g)} onFullCreate={onFullCreate}
+                    onAdded={effGroup === 'section' && customSections?.personal && g.key !== '-' ? (made) => { if (made?.id) customSections.move([made.id], g.key); } : null} />}
                 </div>
               )}
             </div>

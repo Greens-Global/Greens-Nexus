@@ -12,7 +12,8 @@ import { render, screen, act, fireEvent } from '@testing-library/react';
 
 const api = vi.hoisted(() => ({
   updateTask: vi.fn(), deleteTask: vi.fn(), restoreTask: vi.fn(), createTask: vi.fn(), getTasksDelta: vi.fn(), useTaskTemplate: vi.fn(),
-  bulkUpdateTasks: vi.fn(),
+  bulkUpdateTasks: vi.fn(), orderTasks: vi.fn(), importTasks: vi.fn(), deleteTaskCustomStatus: vi.fn(), deleteTaskPortfolio: vi.fn(),
+  getTaskProjects: vi.fn(), getTaskPortfolios: vi.fn(),
 }));
 vi.mock('../api', () => ({
   api: new Proxy({}, {
@@ -317,5 +318,43 @@ describe('people a create could not add (Oct 21 2026)', () => {
     await act(async () => { r = await live.store.startFromTemplate('tpl1', { title: 'From template' }); });
     expect('droppedPeople' in r).toBe(false);
     expect(screen.getByTestId('dropped-people').textContent).toContain('Not added: Jane Doe');
+  });
+});
+
+// The Tasks review (01/01/2027).
+describe('several rows at once', () => {
+  const at = (id) => live.store.tasks.find((t) => t.id === id);
+
+  it('a new order lands at once, in one call, and goes back when it is refused', async () => {
+    await mount();
+    api.orderTasks.mockResolvedValue({ moved: 2 });
+    await act(async () => { await live.store.orderTasks([{ id: 'a', position: -2 }, { id: 'b', position: -1 }]); });
+    expect(api.orderTasks).toHaveBeenCalledTimes(1);
+    expect([at('a').position, at('b').position, at('c').position]).toEqual([-2, -1, undefined]);
+    api.orderTasks.mockRejectedValue(Object.assign(new Error('No'), { status: 403 }));
+    await act(async () => { await live.store.orderTasks([{ id: 'a', position: 9 }]).catch(() => {}); });
+    expect(at('a').position).toBe(-2);
+  });
+
+  it('copies come in with the next delta', async () => {
+    await mount();
+    api.importTasks.mockResolvedValue({ created: 1, errors: [], droppedPeople: [] });
+    api.getTasksDelta.mockResolvedValue({ tasks: [{ id: 'a2', title: 'Alpha (copy)', priority: 'low', status: 'not_started' }], deletedIds: [], serverTime: 'u' });
+    await act(async () => { await live.store.duplicateTasks(['a'], 'k1'); });
+    expect(api.importTasks).toHaveBeenCalledWith({ source: 'copy', copy_ids: ['a'], dry_run: false, notify_assignees: true, import_id: 'k1' });
+    expect(api.createTask).not.toHaveBeenCalled();
+    expect(at('a2').title).toBe('Alpha (copy)');
+  });
+
+  it('a deleted status moves its tasks only once the server said yes', async () => {
+    await mount();
+    await act(async () => { live.store.applyServerTask({ id: 'a', status: 'wait' }); });
+    api.deleteTaskCustomStatus.mockRejectedValue(new Error('Insufficient permissions'));
+    await act(async () => { await live.store.deleteCustomStatus('wait').catch(() => {}); });
+    expect(at('a').status).toBe('wait');
+    api.deleteTaskCustomStatus.mockResolvedValue(null);
+    await act(async () => { await live.store.deleteCustomStatus('wait'); });
+    expect(at('a').status).toBe('not_started');
+    expect(api.updateTask).not.toHaveBeenCalled();
   });
 });

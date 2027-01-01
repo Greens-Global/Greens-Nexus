@@ -268,7 +268,7 @@ function TeamsTab({ store }) {
         <TeamModal
           team={editing.id ? editing : null}
           onClose={() => setEditing(null)}
-          onDelete={editing.id ? () => dialog.confirm(`Delete "${editing.name}"? This can't be undone.`, { title: 'Delete Team?', hold: true, holdMs: HOLD_MAJOR_MS, confirmText: 'Delete Team', doneText: 'Deleted', onConfirm: async () => { await deleteTeam(editing.id); setEditing(null); } }) : null}
+          onDelete={editing.id ? () => dialog.confirm(`Delete "${editing.name}"? It goes to the Recycle Bin and can be restored from there. Its tasks and projects stay.`, { title: 'Delete Team?', hold: true, holdMs: HOLD_MAJOR_MS, confirmText: 'Delete Team', doneText: 'Deleted', onConfirm: async () => { await deleteTeam(editing.id); setEditing(null); } }) : null}
         />
       )}
     </div>

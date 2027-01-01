@@ -128,6 +128,17 @@ def project_to_dict(p: models.TaskProject) -> dict:
     }
 
 
+def _on_live_portfolios(db: Session, rows: list) -> list:
+    """Project payloads whose portfolio is in the Recycle Bin say none
+    (01/01/2027). The row keeps the link, so a restore brings them back; while
+    the portfolio is binned nothing lists it, and a project still naming it
+    stood under neither the portfolio nor No Portfolio."""
+    named = {r["portfolioId"] for r in rows if r.get("portfolioId")}
+    live = ({i for (i,) in db.query(models.TaskPortfolio.id).filter(models.TaskPortfolio.id.in_(named)).all()}
+            if named else set())
+    return [r if not r.get("portfolioId") or r["portfolioId"] in live else {**r, "portfolioId": None} for r in rows]
+
+
 def _color_rules_of(p: models.TaskProject) -> list:
     rules = getattr(p, "color_rules", None)
     return [r for r in rules if isinstance(r, dict)] if isinstance(rules, list) else []
@@ -470,11 +481,11 @@ def list_projects(user: dict = Depends(get_current_user), db: Session = Depends(
     # The company wall first (Oct 21 2026): a manager's see-everything stops
     # at their companies. No-op while the walls are off / for a Global Admin.
     rows = wall_rows(db, user, db.query(models.TaskProject).all())
-    if is_manager(user):
-        return [project_to_dict(p) for p in rows]
-    # User dict, not email: externals only see projects they explicitly belong to (Aug 17).
-    visible = visible_project_ids(db, user)
-    return [project_to_dict(p) for p in rows if p.id in visible]
+    if not is_manager(user):
+        # User dict, not email: externals only see projects they explicitly belong to (Aug 17).
+        visible = visible_project_ids(db, user)
+        rows = [p for p in rows if p.id in visible]
+    return _on_live_portfolios(db, [project_to_dict(p) for p in rows])
 
 
 @router.post("/task-projects", status_code=201)
@@ -774,7 +785,8 @@ def update_project(project_id: str, body: ProjectBody, user: dict = Depends(get_
     p.modified_at = now_iso()
     db.commit()
     db.refresh(p)
-    return {**project_to_dict(p), **({"tasksMadePrivate": went_private} if went_private else {})}
+    return {**_on_live_portfolios(db, [project_to_dict(p)])[0],
+            **({"tasksMadePrivate": went_private} if went_private else {})}
 
 
 @router.delete("/task-projects/{project_id}")

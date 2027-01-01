@@ -293,6 +293,9 @@ export default function CreateTaskModal({ onClose, defaults = {}, lockedProjectI
       startOn: form.startOn || '', dueOn: form.dueOn || '', estimateHours: (form.estimateHrs || form.estimateMin) ? (Number(form.estimateHrs || 0) + Number(form.estimateMin || 0) / 60) : null, tags: form.labels, recurrence: recurrence(),
       followerIds: form.followerIds,
       customFieldValues: form.customFieldValues,
+      // Opened from a section's "Add task..." row: filed there, unless the
+      // task went to another project (a section belongs to one).
+      ...(!isEdit && defaults.sectionId && form.projectId && form.projectId === (defaults.projectId || lockedProjectId) ? { sectionId: defaults.sectionId } : {}),
     };
     try {
       // Made from another record (a form entry, a recurring expense): its From line.
@@ -817,6 +820,7 @@ export default function CreateTaskModal({ onClose, defaults = {}, lockedProjectI
           defaults={{ text: several.text, source: several.source, fromForm: true,
             projectId: lockedProjectId || form.projectId || '', lockedProjectId, assigneeIds: form.assigneeIds,
             dueOn: form.dueOn || '', startOn: form.startOn || '', priority: form.priority, status: form.recurFreq !== 'none' ? '' : form.status,
+            sectionId: form.projectId === (defaults.projectId || lockedProjectId) ? defaults.sectionId : '',
             tags: form.labels, teamId: form.teamId || '', customFieldValues: form.customFieldValues }}
           onClose={(added) => { setSeveral(null); if (added) onClose(true); }} />
       )}

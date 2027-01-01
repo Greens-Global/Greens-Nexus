@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, act, within } from '@testing-library/react';
 import { Modal, DateField, ProjectAccessButton } from './components';
+import AnchoredMenu from '../components/AnchoredMenu';
 
 // The calendar and the Share dialog's role menu (11/17/2026):
 //   - Escape closes the popover alone, not the sheet around it (it used to
@@ -54,6 +55,30 @@ describe('Escape with a calendar open in a sheet', () => {
     await press('Escape', document.body);
     expect(document.querySelectorAll('[data-nx-calendar]')).toHaveLength(1);
     expect(day('11/10/2026')).toBeTruthy();
+  });
+});
+
+// 01/01/2027: a date box in a menu (the batch bar's Dates, the Calendar's Move
+// To Date). Escape took the calendar and the menu away together.
+describe('a calendar opened from a menu', () => {
+  function Menu() {
+    const ref = useRef(null);
+    const [open, setOpen] = useState(true);
+    return <><button ref={ref}>Dates</button>
+      <AnchoredMenu anchorRef={ref} open={open} onClose={() => setOpen(false)} role="dialog" aria-label="Change Dates">
+        <DateField value="2026-11-10" onChange={() => {}} />
+      </AnchoredMenu></>;
+  }
+
+  it('closes before the menu does', async () => {
+    render(<Menu />);
+    fireEvent.click(screen.getByText('11/10/2026'));
+    expect(days().length).toBeGreaterThan(0);
+    await press('Escape', document.body);
+    expect(days()).toHaveLength(0);
+    expect(document.querySelector('[aria-label="Change Dates"]:not(.is-closing)')).toBeTruthy();
+    await press('Escape', document.body);
+    expect(document.querySelector('[aria-label="Change Dates"]:not(.is-closing)')).toBeNull();
   });
 });
 

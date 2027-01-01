@@ -3,7 +3,7 @@
 // editing an existing task never opens it; the form closes once the list is
 // added.
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup, act } from '@testing-library/react';
 
 const createTask = vi.fn();
 const editingTask = { id: 't9', title: 'Old task', assigneeIds: ['me@greensglobal.com'], followerIds: [], tags: [], customFieldValues: {}, status: 'not_started', priority: 'medium', projectId: '' };
@@ -28,16 +28,30 @@ import CreateTaskModal from './CreateTaskModal';
 
 afterEach(() => { cleanup(); createTask.mockReset(); });
 
+describe('CreateTaskModal opened from a section', () => {
+  it('files the task there, and not when another project is picked', async () => {
+    createTask.mockResolvedValue({ id: 'n1' });
+    const defaults = { title: 'Order steel', projectId: 'p1', sectionId: 's1', dueOn: '2099-01-01' };
+    const view = render(<CreateTaskModal onClose={() => {}} defaults={defaults} lockedProjectId="p1" />);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^Create/ })); });
+    expect(createTask.mock.calls[0][0]).toMatchObject({ projectId: 'p1', sectionId: 's1' });
+    view.unmount();
+    render(<CreateTaskModal onClose={() => {}} defaults={{ ...defaults, projectId: '' }} />);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^Create/ })); });
+    expect(createTask.mock.calls[1]?.[0]?.sectionId).toBeUndefined();
+  });
+});
+
 describe('CreateTaskModal + Add Several', () => {
   it('a pasted list in the Title opens Add Several with the form\'s fields, and the form closes when it is added', async () => {
     const onClose = vi.fn();
-    render(<CreateTaskModal onClose={onClose} defaults={{ projectId: 'p1', dueOn: '2026-11-05', tags: ['Q4'] }} lockedProjectId="p1" />);
+    render(<CreateTaskModal onClose={onClose} defaults={{ projectId: 'p1', sectionId: 's1', dueOn: '2026-11-05', tags: ['Q4'] }} lockedProjectId="p1" />);
     const title = screen.getByLabelText('Title');
     fireEvent.change(title, { target: { value: 'Typed' } });
     fireEvent.paste(title, { clipboardData: { getData: () => 'One\nTwo' } });
     const modal = await screen.findByTestId('add-several');
     expect(JSON.parse(modal.dataset.defaults)).toMatchObject({
-      text: 'Typed\nOne\nTwo', source: 'paste', fromForm: true, projectId: 'p1', lockedProjectId: 'p1',
+      text: 'Typed\nOne\nTwo', source: 'paste', fromForm: true, projectId: 'p1', sectionId: 's1', lockedProjectId: 'p1',
       assigneeIds: ['me@greensglobal.com'], dueOn: '2026-11-05', tags: ['Q4'], status: 'not_started', priority: 'medium',
     });
     expect(createTask).not.toHaveBeenCalled();

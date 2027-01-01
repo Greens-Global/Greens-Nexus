@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, act, within } from '@testing-library/react';
+import { render, screen, fireEvent, act, within, waitFor } from '@testing-library/react';
 
 // Tasks Home at a desk after the Oct 23 2026 pass (Neil) and Round 3
 // (12/10/2026, "Home that tells you, not a wall of boxes"): one sentence
@@ -445,6 +445,8 @@ describe('keyboard', () => {
     const upcoming = screen.getByRole('tab', { name: 'Upcoming' });
     fireEvent.keyDown(upcoming, { key: 'ArrowRight' });
     expect(screen.getByRole('tab', { name: 'Overdue' }).getAttribute('aria-selected')).toBe('true');
+    // Focus goes along, so the next press starts from the tab on show (01/01/2027).
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Overdue' })));
     fireEvent.keyDown(screen.getByRole('tab', { name: 'Overdue' }), { key: 'ArrowLeft' });
     fireEvent.keyDown(screen.getByRole('button', { name: 'Open Open me' }), { key: 'Enter' });
     expect(screen.getByTestId('drawer').textContent).toBe(store.tasks[0].id);

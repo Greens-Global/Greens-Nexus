@@ -103,7 +103,7 @@ const MAX_TIMELINE_ROWS = 300;
 const INDENT = 14, INDENT_PHONE = 8;
 export function TimelineView({ tasks, onOpen, nameOf, showSubtasks = false, onToggleSubtasks = null, taskById = null, projectId = null, projectRole = null }) {
   const store = useTasks();
-  const { applyServerTask, offerUndo } = store;
+  const { applyServerTask, offerUndo, statusMeta } = store;
   // Schedule baselines (Neil, 11/08/2026): a project's dates frozen on a
   // day. The menu lists them; the one picked draws every baselined bar as a
   // gray ghost under the current one with the due date's slip at its end,
@@ -443,7 +443,7 @@ export function TimelineView({ tasks, onOpen, nameOf, showSubtasks = false, onTo
             </svg>
             {rows.map((t, i) => {
               const g = barGeom(t);
-              const meta = STATUS_META[t.status] || { label: t.status, color: NX.dim };
+              const meta = (statusMeta || STATUS_META)[t.status] || { label: t.status, color: NX.dim };
               const dragging = drag?.id === t.id;
               const pointer = {
                 onPointerDown: (e) => onBarPointerDown(t, e),
@@ -667,7 +667,7 @@ export function FilesView({ tasks, onOpen, nameOf }) {
 
 // ── Workload (open-task hours per assignee) ──────────────────────────────────
 const CAPACITY = 40; // default weekly capacity (Nexus has no per-user capacity field)
-export function WorkloadView({ tasks, nameOf }) {
+export function WorkloadView({ tasks, nameOf, showSubtasks = false, onToggleSubtasks = null }) {
   const rows = useMemo(() => {
     // Counted per ASSIGNEE, not per task: a task two people share is real work
     // on both their plates, and a workload view that credited only the primary
@@ -686,13 +686,25 @@ export function WorkloadView({ tasks, nameOf }) {
   }, [tasks]);
   const maxHours = Math.max(1, CAPACITY, ...rows.map((r) => r.hours));
 
-  if (!rows.length) return <div style={{ padding: 16 }}><EmptyState icon={AlertTriangle} title="No Assigned Open Tasks" hint="Assign tasks with estimates to see workload." /></div>;
+  // The Board's and the Timeline's switch: a subtask's hours count too.
+  const subtasksSwitch = onToggleSubtasks && (
+    <button type="button" onClick={onToggleSubtasks} aria-pressed={!!showSubtasks}
+      title={showSubtasks ? 'Count main tasks only' : 'Count the hours on subtasks too'}
+      style={{ ...btn('outline'), fontSize: 13, color: showSubtasks ? NX.blueInk : NX.dim, flexShrink: 0 }}>
+      <ListTree size={14} /> Show Subtasks {showSubtasks && <Check size={13} />}
+    </button>
+  );
+
+  if (!rows.length) return <div style={{ padding: 16 }}>{subtasksSwitch}<EmptyState icon={AlertTriangle} title="No Assigned Open Tasks" hint="Assign tasks with estimates to see workload." /></div>;
 
   return (
     <div style={{ margin: 16, border: `1px solid ${NX.border}`, borderRadius: 14, background: NX.surface, padding: 20, fontFamily: FONT }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
         <div style={{ fontSize: 14, fontWeight: 700, color: NX.ink }}>Team Workload</div>
-        <div style={{ fontSize: 12, color: NX.dim }}>Open task hours vs {CAPACITY}h weekly capacity</div>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 12, flexWrap: 'wrap' }}>
+          <span style={{ fontSize: 12, color: NX.dim }}>Open task hours vs {CAPACITY}h weekly capacity</span>
+          {subtasksSwitch}
+        </div>
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
         {rows.map((r) => {
