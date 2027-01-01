@@ -13,15 +13,17 @@
 //   LetterRequestsPanel  People: the requests waiting on HR
 //   HrLettersSettings    Settings > Hiring & Onboarding > HR Letters
 // Server side: routers/hr_letters.py + hr_letters.py.
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ArrowRight, Check, Download, FileSignature, RefreshCw, Send, X } from 'lucide-react';
 import { api } from '../api';
 import { StatusLabel } from './StatusLabel';
 import { SkeletonBlocks, Spinner } from './AsyncState';
+import PdfFrame from './PdfFrame';
 import { SettingCard, SettingRow, SwitchRow } from './settings/SettingsUI';
 import { formatDate } from '../lib/datetime';
 import { useIsMobile } from '../lib/useIsMobile';
 import { DateField, Modal, AvatarName } from '../tasks/components';
+import { openFile } from '../lib/openFile';
 
 const STATUS_COLOR = {
   requested: '#64748b', in_review: '#2563eb', awaiting_signature: '#b45309', issued: '#15803d', declined: '#b91c1c',
@@ -77,7 +79,7 @@ export function MyLetterRow({ r, fresh = false, flash }) {
   const [busy, setBusy] = useState(false);
   const download = async () => {
     setBusy(true);
-    try { const { url } = await api.myHrDocDownload(r.documentId); window.open(url, '_blank', 'noopener'); }
+    try { await openFile(() => api.myHrDocDownload(r.documentId)); }
     catch (e) { flash?.(e?.message || 'Could not download the letter', false); }
     finally { setBusy(false); }
   };
@@ -250,13 +252,12 @@ export function LetterReviewModal({ id, onClose, onChanged, toastOk, toastErr })
   const [failed, setFailed] = useState('');
   const [values, setValues] = useState({});
   const [payValues, setPayValues] = useState({});
-  const [pdfUrl, setPdfUrl] = useState('');
+  const [pdf, setPdf] = useState(null);
   const [previewing, setPreviewing] = useState(false);
   const [busy, setBusy] = useState('');
   const [ack, setAck] = useState(false);
   const [declining, setDeclining] = useState(false);
   const [reason, setReason] = useState('');
-  const urlRef = useRef('');
 
   const adopt = (r) => {
     setReview(r);
@@ -278,7 +279,6 @@ export function LetterReviewModal({ id, onClose, onChanged, toastOk, toastErr })
     })();
     return () => { live = false; };
   }, [id]);   // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => () => { if (urlRef.current) URL.revokeObjectURL(urlRef.current); }, []);
 
   const req = review?.request;
   const editable = req && ['requested', 'in_review'].includes(req.status);
@@ -292,17 +292,14 @@ export function LetterReviewModal({ id, onClose, onChanged, toastOk, toastErr })
     setPreviewing(true);
     try {
       const { blob } = await api.hrLetterPreview(id, body());
-      const url = URL.createObjectURL(blob);
-      if (urlRef.current) URL.revokeObjectURL(urlRef.current);
-      urlRef.current = url;
-      setPdfUrl(url);
+      setPdf(blob);
     } catch (e) { toastErr?.(e?.message || 'Could not build the preview'); }
     finally { setPreviewing(false); }
   }, [review, values, payValues]);   // eslint-disable-line react-hooks/exhaustive-deps
   // The preview follows the values, a moment after typing stops.
   useEffect(() => {
     if (!review) return undefined;
-    const t = setTimeout(refresh, pdfUrl ? 700 : 0);
+    const t = setTimeout(refresh, pdf ? 700 : 0);
     return () => clearTimeout(t);
   }, [review, values, payValues]);   // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -414,8 +411,8 @@ export function LetterReviewModal({ id, onClose, onChanged, toastOk, toastErr })
                     {previewing ? <Spinner size={12} /> : <RefreshCw size={12} />} Refresh
                   </button>
                 </div>
-                {pdfUrl
-                  ? <iframe title="Letter preview" src={pdfUrl} style={{ flex: 1, width: '100%', border: 'none', minHeight: 380 }} />
+                {pdf
+                  ? <PdfFrame title="Letter preview" blob={pdf} style={{ flex: 1, width: '100%', border: 'none', minHeight: 380 }} />
                   : <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Spinner size="section" label="Building the preview" /></div>}
               </div>
             </div>

@@ -51,6 +51,21 @@ describe('ExternalActivate', () => {
     expect(screen.getByText('Email Me a Code')).toBeTruthy();
   });
 
+  it('opened again while the emailed code is good, asks for it and sends nothing', async () => {
+    lookupResult = { ...lookupResult, codeStep: 'code', codeChannel: 'email' };
+    render(<ExternalActivate token="tok-abc" />);
+    expect(await screen.findByText('Enter your code')).toBeTruthy();
+    expect(screen.getByText(/We emailed you a 6-digit code/)).toBeTruthy();
+    expect(calls.some(c => c.url.includes('/activate/send-code'))).toBe(false);
+  });
+
+  it('opened again at the second step, asks for the texted code', async () => {
+    lookupResult = { ...lookupResult, codeStep: 'phone', codeChannel: 'sms' };
+    render(<ExternalActivate token="tok-abc" />);
+    expect(await screen.findByText('Now verify your phone')).toBeTruthy();
+    expect(screen.getByText(/\*\*\*1234/)).toBeTruthy();
+  });
+
   it('moves to the code screen after sending', async () => {
     render(<ExternalActivate token="tok-abc" />);
     fireEvent.click(await screen.findByText('Text Me a Code'));

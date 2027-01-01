@@ -142,3 +142,16 @@ describe('a sign-in that expired while the tab sat open', () => {
     expect(readPendingBods()).toEqual([]);
   });
 });
+
+describe('whose message it is', () => {
+  it('never goes out under the next person who signs in on the same tablet', async () => {
+    const { _setIdentity } = await import('./offline/identity');
+    clearPendingBods();
+    localStorage.setItem('nexus:pendingBods', JSON.stringify([{ id: 'a1', owner: 'ana@x.com|', body: { kind: 'bod', message: 'Ana' }, queued_at: new Date().toISOString() }]));
+    _setIdentity({ email: 'ben@x.com' });
+    expect(await replayPendingBods()).toBeNull();
+    expect(readPendingBods()).toHaveLength(1);
+    _setIdentity(undefined);
+    clearPendingBods();
+  });
+});

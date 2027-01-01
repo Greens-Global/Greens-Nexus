@@ -17,6 +17,7 @@ import PeoplePick from '../components/PeoplePick';
 import ReadingReport from './ReadingReport';
 import PhotoReviews from './PhotoReviews';
 import { dialog } from '../../ui/dialog';
+import SideScroll from '../../ui/SideScroll';
 
 const KIND_WORDS = { created: 'created', submitted: 'submitted for review', published: 'published', changes_requested: 'asked for changes on', archived: 'archived', restored: 'restored', verified: 'verified', flagged: 'reported a problem with', signed: 'signed', translated: 'translated', revision_opened: 'started a revision of', revision_submitted: 'submitted a revision of', revision_discarded: 'discarded a revision of', task_started: 'started a task from', flag_resolved: 'resolved a report on', withdrawn: 'withdrew',
   request_assigned: 'assigned a page request:', request_closed: 'closed a page request:', sign_sent: 'sent a signing request for', sign_declined: 'declined to sign',
@@ -121,7 +122,7 @@ function MigrationModal({ onClose, onApplied }) {
               </div>
             )}
             <details><summary className="kb-meta" style={{ cursor: 'pointer' }}>All {rows.length} rows</summary>
-              <table className="kb-table" style={{ marginTop: 8 }}><thead><tr><th>Kind</th><th>Title</th><th>Becomes</th><th>Action</th></tr></thead><tbody>{rows.map((r, i) => <tr key={i}><td>{r.kind}</td><td>{r.title || r.name}</td><td>{r.new_type || r.parent || ''}{r.version ? ` v${r.version}` : ''}</td><td>{r.action}</td></tr>)}</tbody></table></details>
+              <SideScroll><table className="kb-table" style={{ marginTop: 8 }}><thead><tr><th>Kind</th><th>Title</th><th>Becomes</th><th>Action</th></tr></thead><tbody>{rows.map((r, i) => <tr key={i}><td>{r.kind}</td><td>{r.title || r.name}</td><td>{r.new_type || r.parent || ''}{r.version ? ` v${r.version}` : ''}</td><td>{r.action}</td></tr>)}</tbody></table></SideScroll></details>
           </>
         )}
       </div>

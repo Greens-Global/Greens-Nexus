@@ -15,11 +15,12 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import BodModal from '../../components/BodModal';
-import { punchDurable, replayPending, replayNotice, readPending, holdPunch, signedIn } from '../../lib/punchQueue';
+import { punchDurable, replayPending, replayNotice, readPending, holdPunch, signedIn, parkedText } from '../../lib/punchQueue';
+import { useParkedPunch } from '../../lib/useParkedPunch';
 import { bodDurable } from '../../lib/bodQueue';
 import { punchPosition } from '../../lib/geoPosition';
 import { askPunchPosition } from '../../lib/punchLocation';
-import { applyPunch, useTimeStatus, refetchTimeStatusFresh } from '../../lib/useTimeStatus';
+import { applyPunch, useTimeStatus, refetchTimeStatusFresh, savedLine } from '../../lib/useTimeStatus';
 import { pairLocalAgent } from '../../lib/agentPair';
 import { formatTime } from '../../lib/datetime';
 import { dialog } from '../../ui/dialog';
@@ -106,6 +107,10 @@ export function usePunchClock() {
   const shared = useTimeStatus({ pollMs: STATUS_POLL_MS });
   const status = shared.status || (shared.loaded ? {} : shared.failed ? { error: true } : null);
   const [now, setNow] = useState(() => new Date());
+  // One quiet line while the clock is not the live one (01/01/2027): a punch
+  // saved on this phone, or the copy the app opened from with no signal.
+  const parked = useParkedPunch();
+  const saved = parkedText(parked) || savedLine(status);
   const [busy, setBusy] = useState('');
   const [note, setNote] = useState(null);             // { ok, text } - what the last punch did, or why it did not
   // 'bod' while the beginning-of-day message is owed; 'break' / 'break_end'
@@ -141,11 +146,15 @@ export function usePunchClock() {
   // `short`: the same news in a few words, for the one-tap tile whose caption
   // has a line or two (the full sentence was clamped there, and its title
   // tooltip never shows on a phone).
-  const say = (ok, text, short) => {
+  const say = (ok, text, short, aboutSaved = false) => {
     clearTimeout(noteTimer.current);
-    setNote({ ok, text, short: short || text });
+    setNote({ ok, text, short: short || text, aboutSaved });
     if (ok) noteTimer.current = setTimeout(() => { if (alive.current) setNote(null); }, 6000);
   };
+
+  // The punch a note said was saved on the phone has gone in: the note goes too.
+  const waiting = !!parked;
+  useEffect(() => { if (!waiting) setNote((n) => (n?.aboutSaved ? null : n)); }, [waiting]);
 
   async function act(kind) {
     if (busy || inFlight.current) return;
@@ -162,6 +171,8 @@ export function usePunchClock() {
 
   async function runAct(kind) {
     setNote(null);
+    // The moment of the tap, whatever follows: it is what the punch records.
+    clickedAt.current = new Date().toISOString().slice(0, 19);
     // The monitoring notice needs an acknowledgment this tile does not carry -
     // the Time Clock screen has it, right above its Punch In. Checked BEFORE
     // the screen picker: sharing a screen only to be sent elsewhere left the
@@ -189,8 +200,16 @@ export function usePunchClock() {
         return;
       }
     }
+    // This very punch is saved on the phone already: send that one, at its own
+    // time - its message went out with the first try.
+    const own = readPending();
+    if (own?.kind === kind) {
+      // ...unless the server is waiting for the day message it never got.
+      if (own.needs) { setGate(own.needs); return true; }
+      await punch(kind);
+      return false;
+    }
     if (kind === 'in') {
-      clickedAt.current = new Date().toISOString().slice(0, 19);
       // Beginning-of-day message, when today's is still owed (bodRequired:
       // no message sent and no clock-in yet today; never for role-exempt
       // people). The punch records once it is sent or acknowledged. The
@@ -199,7 +218,7 @@ export function usePunchClock() {
       if (status?.bodRequired && !status?.bodExempt) {
         // A sign-in that expired while the tab sat open is found before the
         // message is typed, not after (the page goes to sign in now).
-        if (!(await signedIn())) return false;
+        if (!(await stillSignedIn(kind))) return false;
         setGate('bod');
         return true;
       }
@@ -208,8 +227,7 @@ export function usePunchClock() {
     // the server for every surface - it refuses an "out" with no EOD on
     // record). Sent or acknowledged, then the punch records.
     if (kind === 'out' && status?.eodRequired && !status?.bodExempt) {
-      if (!(await signedIn())) return false;
-      clickedAt.current = new Date().toISOString().slice(0, 19);
+      if (!(await stillSignedIn(kind))) return false;
       setGate('eod');
       return true;
     }
@@ -219,13 +237,19 @@ export function usePunchClock() {
     // Oct 14 2026). The punch records once the message is sent; closing the
     // prompt cancels it. Role-flagged people (bodExempt) punch straight through.
     if ((kind === 'break_start' || kind === 'break_end') && !status?.bodExempt) {
-      if (!(await signedIn())) return false;
-      clickedAt.current = new Date().toISOString().slice(0, 19);
+      if (!(await stillSignedIn(kind))) return false;
       setGate(kind === 'break_start' ? 'break' : 'break_end');
       return true;
     }
     await punch(kind);
     return false;
+  }
+
+  // The sign-in check takes a moment on a weak signal: the button says it is
+  // working (it used to sit there looking dead, and people walked off).
+  async function stillSignedIn(kind) {
+    setBusy(kind);
+    try { return await signedIn(); } finally { if (alive.current) setBusy(''); }
   }
 
   // The durable punch itself: land a parked punch first (punching past it
@@ -240,16 +264,25 @@ export function usePunchClock() {
         const r = await replayPending();
         if (!r) {
           if (kind === 'in') dropCapture();
-          say(false, 'An earlier punch has not recorded yet. Open Time Clock to retry it before punching again.', 'An earlier punch is still pending.');
+          say(false, held.kind === kind ? parkedText(held) : `${parkedText(held)} It has to go in before the next one.`, 'Saved on this phone - no signal yet.', true);
           return;
         }
         // The saved copy is gone now: say what became of it before the next punch.
-        if (!r.told && !r.restored && !r.stale) { r.told = true; await dialog.alert(replayNotice(r), { title: 'Saved Punch' }); }
+        const told = r.told;
+        r.told = true;
+        if (!told && !r.restored && !r.stale) await dialog.alert(replayNotice(r), { title: 'Saved Punch' });
+        // The saved one WAS this punch: it is in, at the time it was pressed.
+        if (held.kind === kind && (r.restored || r.stale || r.requested)) {
+          say(!r.requested, replayNotice(r));
+          window.dispatchEvent(new CustomEvent('nexus:timeclock-changed'));
+          await Promise.resolve(refetchTimeStatusFresh()).catch(() => {});
+          return;
+        }
       }
       const tzOffsetMin = new Date().getTimezoneOffset();
       // Held on the device from here (punchQueue.holdPunch): the location wait
       // below can take seconds, and a sign-in redirect meanwhile lost the punch.
-      const res = await holdPunch({ kind, clickedAt: clickedAt.current, tzOffsetMin }, async () => {
+      const res = await holdPunch({ kind, clickedAt: clickedAt.current, tzOffsetMin }, async (at) => {
         const posP = posRef.current || punchPosition(kind);
         posRef.current = null;
         const [early, pairNonce] = await Promise.all([
@@ -264,9 +297,9 @@ export function usePunchClock() {
         const { pos, locationOff } = await askPunchPosition(early ?? punchPosition(kind));
         return punchDurable({
           kind, tzOffsetMin, pos, locationOff,
-          // The moment the button was pressed, when a prompt stood between it
-          // and the punch (the server backdates, bounded to 15 minutes).
-          clickedAt: clickedAt.current || undefined,
+          // The moment the button was pressed (holdPunch; the server backdates,
+          // bounded to 15 minutes).
+          clickedAt: at || clickedAt.current,
           extra: pairNonce ? { pair_nonce: pairNonce } : null,
         });
       });
@@ -298,9 +331,9 @@ export function usePunchClock() {
       if (kind === 'in' && !res.queued && res.error?.status !== 409) dropCapture();
       if (res.unreachable) {
         say(false, res.queued
-          ? 'Nexus could not reach the server. Your punch is saved on this device and will record when the connection returns.'
+          ? `Nexus could not be reached. ${parkedText(readPending()) || 'Your punch is saved on this phone and goes in when there is signal.'}`
           : 'Nexus could not reach the server and the punch did not record. Open Time Clock to retry.',
-        res.queued ? 'Offline - saved, records later.' : 'Offline - not recorded.');
+        res.queued ? 'Offline - saved, records later.' : 'Offline - not recorded.', !!res.queued);
       } else if (kind === 'in' && (res.error?.detail?.code === 'monitoring_consent_required' || /monitoring_consent_required/i.test(res.error?.message || ''))) {
         say(false, CONSENT_TEXT, CONSENT_SHORT);
       } else if (res.error?.detail?.code === 'bod_required' || res.error?.detail?.code === 'eod_required') {
@@ -358,5 +391,5 @@ export function usePunchClock() {
   // What a button for `kind` should read while the hook works on it.
   const busyLabel = (kind) => busy === kind ? 'Recording…' : busy === `share:${kind}` ? 'Choose a screen…' : null;
 
-  return { status, now, vm, busy, busyLabel, note, act, loadStatus, modals };
+  return { status, now, vm, busy, busyLabel, note, saved, act, loadStatus, modals };
 }

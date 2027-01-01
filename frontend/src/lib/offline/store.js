@@ -115,11 +115,50 @@ async function toBuffer(blob) {
   });
 }
 
+// A short record of every blob (size, holder, whose, uploaded to), kept in
+// `meta` beside it (01/01/2027): counting and sweeping read these, never the
+// bytes. Reading every waiting photo into memory just to add up their sizes -
+// twice at every launch - could make an iPhone close the app, each time it
+// was opened. The record is written in the blob's own transaction, and its
+// `ref` and `url` are the ones that count.
+const INFO = 'blob:';
+const infoOf = ({ id, size = 0, ref = '', identity = '', createdAt = '', url = '' }) => (
+  { key: `${INFO}${id}`, id, size, ref, identity, createdAt, url });
+
+/** Every blob's short record. One kept before there were records (an older
+ *  build) gets its own here, one blob at a time; a record whose blob an older
+ *  build removed goes. */
+export async function blobInfos() {
+  const ids = new Set(await idb.getAllKeys('blobs'));
+  const infos = [];
+  for (const m of await idb.getAll('meta')) {
+    if (!String(m.key).startsWith(INFO)) continue;
+    if (ids.has(m.id)) infos.push(m); else await idb.del('meta', m.key);
+  }
+  const known = new Set(infos.map((m) => m.id));
+  for (const id of ids) {
+    if (known.has(id)) continue;
+    const row = await idb.get('blobs', id);
+    if (!row) continue;
+    const info = infoOf(row);
+    await idb.put('meta', info);
+    infos.push(info);
+  }
+  return infos;
+}
+
+async function infoFor(id) {
+  const kept = await idb.get('meta', `${INFO}${id}`);
+  if (kept) return kept;
+  const row = await idb.get('blobs', id);
+  return row ? infoOf(row) : null;
+}
+
 /** Bytes the blobs on this phone take - one person's (the budget is per
  *  person, so one crew member's backlog never blocks the next), or all. */
 export async function blobBytes(identity) {
   try {
-    return (await idb.getAll('blobs'))
+    return (await blobInfos())
       .filter((b) => identity === undefined || b.identity === identity)
       .reduce((n, b) => n + (b.size || 0), 0);
   } catch { return 0; }
@@ -142,10 +181,11 @@ export async function putBlob(blob, { ref = '', name = '' } = {}) {
   }
   const id = newId();
   const buf = await toBuffer(blob);
-  await idb.put('blobs', {
+  const row = {
     id, data: buf, size, type: blob.type || 'application/octet-stream', name: name || blob.name || 'file',
     ref, identity: identityKey(), createdAt: new Date().toISOString(),
-  });
+  };
+  await idb.tx(['blobs', 'meta'], 'readwrite', (s) => { s.blobs.put(row); s.meta.put(infoOf(row)); });
   askPersistent();
   return id;
 }
@@ -160,27 +200,32 @@ export async function getBlob(id) {
   } catch { return null; }
 }
 
-export async function deleteBlob(id) { try { await idb.del('blobs', id); } catch { /* gone */ } }
+export async function deleteBlob(id) {
+  try { await idb.tx(['blobs', 'meta'], 'readwrite', (s) => { s.blobs.delete(id); s.meta.delete(`${INFO}${id}`); }); } catch { /* gone */ }
+}
 
-/** The blob was uploaded to `url`: kept on its own row, so it is never
+/** The blob was uploaded to `url`: kept on its own record, so it is never
  *  uploaded twice (another try, another tab, the same photo queued again). */
 export async function markBlobUploaded(id, url) {
   try {
-    const row = await idb.get('blobs', id);
-    if (row) await idb.put('blobs', { ...row, url });
+    const info = await infoFor(id);
+    if (info) await idb.put('meta', { ...info, url });
   } catch { /* the entry's own note still has it */ }
 }
 export async function blobUploadedUrl(id) {
-  try { return (await idb.get('blobs', id))?.url || ''; } catch { return ''; }
+  try { return (await infoFor(id))?.url || ''; } catch { return ''; }
 }
 
 /** Outbox photos whose change is gone (a crash between steps, another
- *  identity's leftovers): `entryIds` is every entry on the phone. */
-export async function sweepOrphanOutboxBlobs(entryIds) {
+ *  identity's leftovers): `entryIds` is every entry on the phone. One kept
+ *  moments ago stays: its change may still be on its way to the disk. */
+export async function sweepOrphanOutboxBlobs(entryIds, minAgeMs = 10 * 60 * 1000) {
   try {
-    for (const b of await idb.getAll('blobs')) {
+    const now = Date.now();
+    for (const b of await blobInfos()) {
       const ref = String(b.ref || '');
-      if (ref.startsWith('outbox:') && !entryIds.has(ref.slice(7))) await idb.del('blobs', b.id);
+      if (!ref.startsWith('outbox:') || entryIds.has(ref.slice(7))) continue;
+      if (now - Date.parse(b.createdAt || 0) >= minAgeMs) await deleteBlob(b.id);
     }
   } catch { /* best effort */ }
 }
@@ -189,8 +234,8 @@ export async function sweepOrphanOutboxBlobs(entryIds) {
 export async function adoptBlobs(ids, ref) {
   for (const id of ids || []) {
     try {
-      const row = await idb.get('blobs', id);
-      if (row) await idb.put('blobs', { ...row, ref });
+      const info = await infoFor(id);
+      if (info) await idb.put('meta', { ...info, ref });
     } catch { /* a blob already gone is the outbox's problem to report */ }
   }
 }
@@ -198,8 +243,7 @@ export async function adoptBlobs(ids, ref) {
 /** Delete every blob held by `ref` (a discarded draft). */
 export async function deleteBlobsFor(ref) {
   try {
-    const all = await idb.getAll('blobs');
-    for (const b of all) if (b.ref === ref) await idb.del('blobs', b.id);
+    for (const b of await blobInfos()) if (b.ref === ref) await deleteBlob(b.id);
   } catch { /* nothing to free */ }
 }
 
@@ -229,12 +273,11 @@ export async function swapBlobRefs(value, swap) {
 /** Drafts' blobs nobody came back for (14 days), so the phone never fills up. */
 export async function sweepBlobs(keepRefs = new Set(), maxAgeMs = 14 * 24 * 3600 * 1000) {
   try {
-    const all = await idb.getAll('blobs');
     const now = Date.now();
-    for (const b of all) {
+    for (const b of await blobInfos()) {
       if (keepRefs.has(b.ref)) continue;
       if (String(b.ref || '').startsWith('outbox:')) continue;    // the outbox decides about its own
-      if (now - Date.parse(b.createdAt || 0) > maxAgeMs) await idb.del('blobs', b.id);
+      if (now - Date.parse(b.createdAt || 0) > maxAgeMs) await deleteBlob(b.id);
     }
   } catch { /* best effort */ }
 }

@@ -31,6 +31,8 @@ import { X, Play, ChevronLeft, ChevronRight, Trash2, AudioLines } from 'lucide-r
 import { storeTaskFile } from '../tasks/lib';
 import { isOwnImageUrl } from '../lib/storageView';
 import { MEDIA_MAX, checkMedia, mediaKind, withType } from '../lib/voice';
+import { useIsMobile } from '../lib/useIsMobile';
+import { useBackToClose } from '../lib/useBackToClose';
 import { transcribeOn } from './meetings/access';
 
 // The recorder, dictation and the clip limits live in lib/voice.js so every
@@ -140,6 +142,10 @@ export function MediaViewer({ items, start = 0, canEdit = false, onRemove, onClo
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   });
+  // The phone's Back closes the photo, not the note under it.
+  const phone = useIsMobile();
+  const coarse = useIsMobile('(pointer: coarse)');
+  useBackToClose((phone || coarse) && !!item, onClose);
   if (!item) return null;
   const many = items.length > 1;
   return createPortal(

@@ -356,20 +356,21 @@ describe('a pay document on the Documents tab', () => {
   const needsCheck = () => Promise.reject(Object.assign(new Error('Fresh sign-in needed'), { status: 403, detail: { code: 'stepup_required' } }));
   async function openDoc() {
     data.getEmployeeDocs = [{ id: 'd1', fileName: 'paystub.pdf', kind: 'other', sizeBytes: 2048 }];
-    const open = vi.spyOn(window, 'open').mockImplementation(() => null);
+    const tabs = [];            // the tab each press opened: pointed at the file, or closed again
+    vi.spyOn(window, 'open').mockImplementation(() => { const t = { location: { href: '' }, close: vi.fn() }; tabs.push(t); return t; });
     await renderPeople();
     openRow('Mia Mid');
     fireEvent.click(tab('Documents'));
     fireEvent.click(await screen.findByRole('button', { name: 'paystub.pdf' }));
-    return open;
+    return tabs;
   }
 
   it('asks for the fresh sign-in, then opens the file', async () => {
     let asked = 0;
     fn.getDocUrl = () => (asked++ ? Promise.resolve({ url: 'https://files.example/paystub' }) : needsCheck());
     stepUp.mockResolvedValue({ ok: true });
-    const open = await openDoc();
-    await waitFor(() => expect(open).toHaveBeenCalledWith('https://files.example/paystub', '_blank', 'noopener'));
+    const tabs = await openDoc();
+    await waitFor(() => expect(tabs.at(-1).location.href).toBe('https://files.example/paystub'));
     expect(stepUp).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('alert')).toBeNull();
   }, 20000);
@@ -377,18 +378,19 @@ describe('a pay document on the Documents tab', () => {
   it('a canceled check does nothing', async () => {
     fn.getDocUrl = needsCheck;
     stepUp.mockResolvedValue({ ok: false, cancelled: true });
-    const open = await openDoc();
+    const tabs = await openDoc();
     await waitFor(() => expect(stepUp).toHaveBeenCalledTimes(1));
-    expect(open).not.toHaveBeenCalled();
+    expect(tabs.map((t) => t.location.href)).toEqual(['']);
+    expect(tabs[0].close).toHaveBeenCalled();
     expect(screen.queryByRole('alert')).toBeNull();
   }, 20000);
 
   it('a check that did not complete says so', async () => {
     fn.getDocUrl = needsCheck;
     stepUp.mockResolvedValue({ ok: false });
-    const open = await openDoc();
+    const tabs = await openDoc();
     expect((await screen.findByRole('alert')).textContent).toContain('Identity check did not complete.');
-    expect(open).not.toHaveBeenCalled();
+    expect(tabs.map((t) => t.location.href)).toEqual(['']);
   }, 20000);
 });
 

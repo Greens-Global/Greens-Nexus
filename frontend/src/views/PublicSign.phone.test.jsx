@@ -102,6 +102,46 @@ describe('the document on a phone', () => {
   });
 });
 
+// Phone review, 01/01/2027: a phone prints no framed PDF and opens no tab after
+// an await, and a download that failed in "..." said nothing at all.
+describe('the copy, on a phone', () => {
+  const more = async (name) => {
+    queue.push(docPayload);
+    render(<PublicSign token="tok" />);
+    await screen.findByTestId('pdf');
+    fireEvent.click(screen.getByRole('button', { name: 'More options' }));
+    return screen.findByRole('button', { name });
+  };
+  const finger = () => { const wide = globalThis.matchMedia; globalThis.matchMedia = (q) => ({ ...wide(q), matches: /max-width|pointer: coarse/.test(q) }); window.matchMedia = globalThis.matchMedia; };
+
+  it('says why a download failed', async () => {
+    const button = await more(/Download a Copy/);
+    global.fetch = vi.fn(async () => ({ ok: false, status: 403, json: async () => ({ detail: 'Your code ran out.' }) }));
+    fireEvent.click(button);
+    const said = await waitFor(() => { const el = document.querySelector('[data-copy-error]'); expect(el).toBeTruthy(); return el; });
+    expect(said.textContent).toContain('Your code ran out.');
+    expect(said.getAttribute('role')).toBe('alert');
+  });
+
+  it('Print opens the document in a tab opened by the tap itself, never a hidden frame', async () => {
+    const real = window.matchMedia; finger();
+    const tab = { location: { href: '' }, close: vi.fn() };
+    const open = vi.spyOn(window, 'open').mockReturnValue(tab);
+    URL.createObjectURL = vi.fn(() => 'blob:copy'); URL.revokeObjectURL = vi.fn();
+    try {
+      const button = await more(/Print/);
+      let land;
+      global.fetch = vi.fn(() => new Promise((r) => { land = r; }));
+      fireEvent.click(button);
+      expect(open).toHaveBeenCalledTimes(1);
+      expect(tab.location.href).toBe('');
+      await act(async () => { land({ ok: true, blob: async () => new Blob(['%PDF']) }); });
+      await waitFor(() => expect(tab.location.href).toBe('blob:copy'));
+      expect(document.querySelector('iframe')).toBeNull();
+    } finally { window.matchMedia = real; }
+  });
+});
+
 describe('a session that timed out', () => {
   it('asks for a new code, then comes back to the document with what was typed', async () => {
     const soon = { ...docPayload, verifiedUntil: new Date(Date.now() + 1000).toISOString() };

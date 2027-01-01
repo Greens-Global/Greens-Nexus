@@ -11,6 +11,7 @@ import { Modal } from '../tasks/components';
 import { Spinner } from './AsyncState';
 import HoldButton, { HOLD_RECORD_MS } from '../ui/HoldButton';
 import { imageFromPaste, uploadToSupabase } from '../inventory/ui/upload';
+import { useIsMobile } from '../lib/useIsMobile';
 
 const small = { fontSize: 12, padding: '4px 10px', display: 'inline-flex', alignItems: 'center', gap: 5 };
 
@@ -21,6 +22,8 @@ export function ReceivedSheet({ item, holder = '', onClose, onConfirm, toastErr 
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const input = useRef(null);
+  const camera = useRef(null);
+  const phone = useIsMobile();
   const shown = useRef('');
   const needsPhoto = item.pictureRequired !== false;
   const setFile = (f) => {
@@ -71,13 +74,17 @@ export function ReceivedSheet({ item, holder = '', onClose, onConfirm, toastErr 
       <div style={{ fontFamily: 'Inter,sans-serif', fontSize: 13, lineHeight: 1.5 }}>
         <div>{holder ? `${holder} has left. ` : ''}Mark it received once it is back in hand - it goes back into stock.</div>
         <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted)', margin: '14px 0 6px' }}>Return Photo{needsPhoto ? ' *' : ''}</div>
-        <button type="button" onClick={() => input.current?.click()} disabled={busy}
+        <button type="button" onClick={() => (phone ? camera : input).current?.click()} disabled={busy}
           style={{ width: '100%', minHeight: 140, border: '1px dashed var(--line)', borderRadius: 12, background: 'var(--mist)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 10, font: 'inherit', color: 'var(--muted)' }}>
           {preview
             ? <img src={preview} alt="Return photo" style={{ maxHeight: 220, maxWidth: '100%', borderRadius: 8 }} />
-            : <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}><Camera size={16} /> Click to take or choose a photo - or press Ctrl+V to paste one</span>}
+            : <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}><Camera size={16} /> {phone ? 'Take a Photo' : 'Click to choose a photo - or press Ctrl+V to paste one'}</span>}
         </button>
-        <input ref={input} type="file" accept="image/*" capture="environment" style={{ display: 'none' }}
+        {phone && <button type="button" className="secondary-btn" style={{ marginTop: 8, minHeight: 44 }} disabled={busy} onClick={() => input.current?.click()}>Pick From This Phone</button>}
+        <input ref={input} type="file" accept="image/*" style={{ display: 'none' }} data-photo-library=""
+          onChange={(ev) => { const f = ev.target.files?.[0]; ev.target.value = ''; if (f) setFile(f); }} />
+        {/* `capture` opens the camera and nothing else, so it is a button of its own. */}
+        <input ref={camera} type="file" accept="image/*" capture="environment" style={{ display: 'none' }}
           onChange={(ev) => { const f = ev.target.files?.[0]; ev.target.value = ''; if (f) setFile(f); }} />
         <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted)', margin: '14px 0 6px' }}>Note</div>
         <input className="form-input" style={{ width: '100%' }} value={note} onChange={(ev) => setNote(ev.target.value)} placeholder="e.g. Dropped off at the front desk" />

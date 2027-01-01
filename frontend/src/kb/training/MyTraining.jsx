@@ -24,6 +24,7 @@ import { PathRow, LevelChip } from './cards';
 import { shelfOf, courseAction, isStarted, itemFraction, pathOrder, blurb } from './catalogModel';
 import Refresher from './Refresher';
 import NewButton from '../../components/NewButton';
+import SideScroll from '../../ui/SideScroll';
 
 // The track's state for one course card: red while it is overdue (or an
 // expired completion), green once completed, else the live accent.
@@ -247,7 +248,7 @@ export default function MyTraining({ me, seg: initialSeg = 'me' }) {
                     <div className="kb-shelf-body">
                       {data.completed.length === 0 && <div className="kb-empty-state"><div className="kb-empty-title">Nothing Completed Yet</div><div className="kb-meta">Completed courses and their certificates live here.</div></div>}
                       {data.completed.length > 0 && (
-                        <table className="kb-table"><thead><tr><th>Course</th><th>Completed</th><th>Valid Through</th><th>Certificate</th></tr></thead><tbody>
+                        <SideScroll><table className="kb-table"><thead><tr><th>Course</th><th>Completed</th><th>Valid Through</th><th>Certificate</th></tr></thead><tbody>
                           {data.completed.map((c) => (
                             <tr key={c.id}>
                               <td><a href="#c" onClick={(e) => { e.preventDefault(); goKb('course', c.id); }}>{c.title}</a></td>
@@ -256,7 +257,7 @@ export default function MyTraining({ me, seg: initialSeg = 'me' }) {
                               <td>{c.certificate ? <button type="button" className="kb-btn sm" onClick={() => download(c.certificate)}><Download />{c.certificate.serial}</button> : <span className="kb-meta">None</span>}</td>
                             </tr>
                           ))}
-                        </tbody></table>
+                        </tbody></table></SideScroll>
                       )}
                     </div>
                   </section>
@@ -291,7 +292,7 @@ export default function MyTraining({ me, seg: initialSeg = 'me' }) {
       {seg === 'courses' && (
         <AsyncSection loading={!courses} isEmpty={courses && courses.length === 0} emptyContent={<div className="kb-card soft kb-empty"><GraduationCap size={24} /><div style={{ marginTop: 6 }}>No courses yet. Build one from Library pages, or let Nexus draft it.</div></div>}>
           <section className="kb-card">
-            <table className="kb-table"><thead><tr><th>Course</th><th>Status</th><th>Department</th><th>Level</th><th>Lessons</th><th>Questions</th><th>Learners</th><th>Done</th><th /></tr></thead><tbody>
+            <SideScroll><table className="kb-table"><thead><tr><th>Course</th><th>Status</th><th>Department</th><th>Level</th><th>Lessons</th><th>Questions</th><th>Learners</th><th>Done</th><th /></tr></thead><tbody>
               {(courses || []).map((c) => (
                 <tr key={c.id}>
                   <td><a href="#b" onClick={(e) => { e.preventDefault(); goKb('builder', c.id); }}><b>{c.title}</b></a><div className="kb-meta">{c.code}{c.recert_months ? ` · renews every ${c.recert_months} months` : ''}{c.has_draft && c.status === 'published' ? ' · unpublished edits' : ''}{c.delivery === 'in_person' ? ' · in person' : ''}{c.review_flag?.changes?.length ? <> · <b style={{ color: 'var(--dk-amber-ink, #b45309)' }}>Nexus changed, review</b></> : ''}</div></td>
@@ -302,7 +303,7 @@ export default function MyTraining({ me, seg: initialSeg = 'me' }) {
                   <td style={{ whiteSpace: 'nowrap' }}><button type="button" className="kb-btn sm" onClick={() => goKb('builder', c.id)}>Edit</button> <button type="button" className="kb-btn sm ghost" onClick={() => goKb('course', c.id)}>Preview</button></td>
                 </tr>
               ))}
-            </tbody></table>
+            </tbody></table></SideScroll>
           </section>
         </AsyncSection>
       )}

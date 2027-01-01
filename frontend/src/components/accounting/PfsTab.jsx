@@ -29,6 +29,8 @@ import {
 import { EdgeTable } from './columnEdges';
 import { countedAccounts, countedWithWords, propertyLoans } from './pfsCountedOnce';
 import PhoneField from '../PhoneField';
+import SideScroll from '../../ui/SideScroll';
+import { useIsMobile } from '../../lib/useIsMobile';
 
 // Accounting -> PFS: personal financial statements (Neil, Sep 25).
 //
@@ -692,14 +694,14 @@ function ShareMismatch({ data, onUpdate, onKeep }) {
         <button type="button" className="secondary-btn" disabled={busy} onClick={() => act(onKeep)} style={{ fontSize: 12, padding: '3px 12px' }}>Keep</button>
       </div>
       {open && (
-        <EdgeTable edges="pfs-tab-1" className="acct-lines" style={{ width: '100%', tableLayout: 'auto' }}>
+        <SideScroll><EdgeTable edges="pfs-tab-1" className="acct-lines" style={{ width: '100%', tableLayout: 'auto' }}>
           <thead><tr><th scope="col">Line</th><th scope="col">Entity</th><th scope="col" className="acct-num">On the Line</th><th scope="col" className="acct-num">Affiliated Entities</th></tr></thead>
           <tbody>
             {data.lines.map((l) => (
               <tr key={l.id}><td>{l.label}</td><td>{l.affiliateName || l.entity}</td><td className="acct-num">{pct(l.ownershipPct)}</td><td className="acct-num" title={l.text || undefined}>{pct(l.affiliatedPct)}</td></tr>
             ))}
           </tbody>
-        </EdgeTable>
+        </EdgeTable></SideScroll>
       )}
     </div>
   );
@@ -749,14 +751,14 @@ function Summary({ statement, past, nameOf, onReprint, onExplain, onExplainKept 
           </div>
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: 14, alignItems: 'start' }}>
-          <EdgeTable edges="pfs-tab-2" className="acct-lines" style={{ width: '100%', tableLayout: 'auto' }}>
+          <SideScroll><EdgeTable edges="pfs-tab-2" className="acct-lines" style={{ width: '100%', tableLayout: 'auto' }}>
             {head('Assets')}
             <tbody>
               {rows(cond.assets)}
               <tr className="acct-grand"><td>Total Assets</td><td /><td className="acct-num">{fig(cond.totals.assets, 'Total Assets', live ? () => conditionTotalExplain(cond, 'assets', idx, asOf) : null)}</td></tr>
             </tbody>
-          </EdgeTable>
-          <EdgeTable edges="pfs-tab-3" className="acct-lines" style={{ width: '100%', tableLayout: 'auto' }}>
+          </EdgeTable></SideScroll>
+          <SideScroll><EdgeTable edges="pfs-tab-3" className="acct-lines" style={{ width: '100%', tableLayout: 'auto' }}>
             {head('Liabilities')}
             <tbody>
               {rows(cond.liabilities)}
@@ -764,18 +766,18 @@ function Summary({ statement, past, nameOf, onReprint, onExplain, onExplainKept 
               <tr className="acct-grand"><td>Net Worth</td><td /><td className="acct-num">{fig(statement.totals.netWorth, 'Net Worth', worth)}</td></tr>
               <tr><td style={{ color: 'var(--text-secondary)' }}>Total Liabilities and Net Worth</td><td /><td className="acct-num">{fig(cond.totals.liabilities + statement.totals.netWorth, 'Total Liabilities and Net Worth', live ? () => liabilitiesAndWorthExplain(statement, cond, idx) : null)}</td></tr>
             </tbody>
-          </EdgeTable>
+          </EdgeTable></SideScroll>
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: 14, alignItems: 'start' }}>
           <div>
             <div style={label}>Contingent Liabilities</div>
             {cond.contingent.length > 0 ? (
-              <EdgeTable edges="pfs-tab-4" className="acct-lines" style={{ width: '100%', tableLayout: 'auto' }}>
+              <SideScroll><EdgeTable edges="pfs-tab-4" className="acct-lines" style={{ width: '100%', tableLayout: 'auto' }}>
                 <thead><tr><th scope="col">Guarantee</th><th scope="col">Lender</th><th scope="col" className="acct-num">Ownership</th><th scope="col" className="acct-num">Amount</th></tr></thead>
                 <tbody>
                   {cond.contingent.map((x, i) => <tr key={i}><td title={x.notes || undefined}>{x.label}</td><td>{x.institution}</td><td className="acct-num"><Figure text={pct(x.ownershipPct)} /></td><td className="acct-num">{fig(x.amount, x.label, x.id && idx.get(x.id) ? () => lineExplain(idx.get(x.id).row, idx.get(x.id), asOf) : null)}</td></tr>)}
                 </tbody>
-              </EdgeTable>
+              </EdgeTable></SideScroll>
             ) : (
               <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
                 {a?.answer === 'Yes' ? `Guarantor, co-maker or endorser on other debt: Yes${a.note ? ` - ${a.note}` : ''}.` : a?.answer === 'No' ? 'None. Not a guarantor, co-maker or endorser on any other debt.' : 'None listed. The answer on History and Profile ("guarantor, co-maker or endorser") is printed here.'}
@@ -785,12 +787,12 @@ function Summary({ statement, past, nameOf, onReprint, onExplain, onExplainKept 
           {cond.income && (
             <div>
               <div style={label}>Annual Income {cond.income.year}</div>
-              <EdgeTable edges="pfs-tab-5" className="acct-lines" style={{ width: '100%', tableLayout: 'auto' }}>
+              <SideScroll><EdgeTable edges="pfs-tab-5" className="acct-lines" style={{ width: '100%', tableLayout: 'auto' }}>
                 <tbody>
                   {cond.income.lines.map((x) => <tr key={x.key}><td>{x.label}</td><td className="acct-num">{fig(x.amount, x.label, statement.schedules ? () => incomeLineExplain(x, statement.schedules) : null)}</td></tr>)}
                   <tr className="acct-grand"><td>Total Annual Income</td><td className="acct-num">{fig(cond.income.total, 'Total Annual Income', statement.schedules ? () => incomeTotalExplain(cond.income, statement.schedules) : null)}</td></tr>
                 </tbody>
-              </EdgeTable>
+              </EdgeTable></SideScroll>
               <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>At the share owned, from each entity's ledger for the calendar year.</div>
             </div>
           )}
@@ -802,7 +804,7 @@ function Summary({ statement, past, nameOf, onReprint, onExplain, onExplainKept 
             <strong style={{ fontSize: 15 }}>{inv.label || 'Investments'}</strong>
             <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>Total Investments <strong style={{ color: 'var(--text-primary)' }}>{fig(inv.total, 'Total Investments', () => investTotalExplain(inv, idx, asOf))}</strong></span>
           </div>
-          <EdgeTable edges="pfs-tab-6" className="acct-lines" style={{ width: '100%', tableLayout: 'auto' }}>
+          <SideScroll><EdgeTable edges="pfs-tab-6" className="acct-lines" style={{ width: '100%', tableLayout: 'auto' }}>
             <tbody>
               {inv.groups.map((g) => (
                 <Fragment key={g.key}>
@@ -817,7 +819,7 @@ function Summary({ statement, past, nameOf, onReprint, onExplain, onExplainKept 
               ))}
               <tr className="acct-grand"><td>Total Investments</td><td className="acct-num">{fig(inv.total, 'Total Investments', () => investTotalExplain(inv, idx, asOf))}</td></tr>
             </tbody>
-          </EdgeTable>
+          </EdgeTable></SideScroll>
           {inv.note && <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{inv.note}</div>}
         </section>
       )}
@@ -825,7 +827,7 @@ function Summary({ statement, past, nameOf, onReprint, onExplain, onExplainKept 
         <div style={label}>Statements Produced</div>
         {!past.length && <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>None yet. Every export keeps the statement exactly as it was sent.</div>}
         {past.length > 0 && (
-          <EdgeTable edges="pfs-tab-7" className="acct-lines" style={{ width: '100%', tableLayout: 'auto' }}>
+          <SideScroll><EdgeTable edges="pfs-tab-7" className="acct-lines" style={{ width: '100%', tableLayout: 'auto' }}>
             <thead><tr><th scope="col">As Of</th><th scope="col">Produced</th><th scope="col">By</th><th scope="col" className="acct-num">Net Worth</th><th scope="col" aria-label="Open" /></tr></thead>
             <tbody>
               {past.map((s) => (
@@ -839,7 +841,7 @@ function Summary({ statement, past, nameOf, onReprint, onExplain, onExplainKept 
                 </tr>
               ))}
             </tbody>
-          </EdgeTable>
+          </EdgeTable></SideScroll>
         )}
       </div>
     </div>
@@ -1064,6 +1066,7 @@ function Borrower({ profile, canEdit, onSave, onDirty }) {
 // The financial history questions. The executive profiles are their own
 // section below (PfsExecutiveProfiles, one per borrower - Oct 7, item 15).
 function History({ profile, canEdit, onSave, onDirty }) {
+  const phone = useIsMobile();
   const [history, setHistory] = useState(profile.history || []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -1090,7 +1093,7 @@ function History({ profile, canEdit, onSave, onDirty }) {
         <div style={label}>Financial History - answered once, printed every time</div>
         <div style={{ display: 'grid', gap: 6 }}>
           {history.map((h, i) => (
-            <div key={h.question} style={{ display: 'grid', gridTemplateColumns: 'minmax(240px, 2fr) 110px minmax(180px, 2fr)', gap: 8, alignItems: 'center' }}>
+            <div key={h.question} style={{ display: 'grid', gridTemplateColumns: phone ? 'minmax(0, 1fr)' : 'minmax(240px, 2fr) 110px minmax(180px, 2fr)', gap: 8, alignItems: 'center' }}>
               <span style={{ fontSize: 13 }}>{h.question}</span>
               <select value={h.answer || ''} disabled={!canEdit} aria-label={`Answer: ${h.question}`} onChange={(e) => set(i, { answer: e.target.value })} style={control}>
                 <option value="">Not Answered</option><option value="No">No</option><option value="Yes">Yes</option>
@@ -1283,7 +1286,7 @@ function Lines({ section, profile, categories, allCategories = [], figures, asOf
           <button type="button" className="acct-drill" onClick={onOpenRealEstate} style={{ fontSize: 12 }}>Open Real Estate</button>
         </div>
         {reEquity?.rows?.length ? (
-          <EdgeTable edges="pfs-tab-9" className="acct-lines" style={{ width: '100%', tableLayout: 'auto' }}>
+          <SideScroll><EdgeTable edges="pfs-tab-9" className="acct-lines" style={{ width: '100%', tableLayout: 'auto' }}>
             <thead><tr><th scope="col">Property</th><th scope="col" className="acct-num">Owned</th><th scope="col" className="acct-num">Market Value</th><th scope="col" className="acct-num">Loan Balance</th><th scope="col" className="acct-num">Equity</th></tr></thead>
             <tbody>
               {reEquity.rows.map((r) => (
@@ -1297,7 +1300,7 @@ function Lines({ section, profile, categories, allCategories = [], figures, asOf
               ))}
               <tr className="acct-grand"><td colSpan={4}>Total Real Estate - Equity</td><td className="acct-num">{fig(reEquity.total, 'Total Real Estate - Equity', idx ? () => investGroupExplain(reEquity, idx, asOf) : null)}</td></tr>
             </tbody>
-          </EdgeTable>
+          </EdgeTable></SideScroll>
         ) : <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>No property on the Real Estate tab.</div>}
       </div>
       <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{investments?.note || 'Real estate is shown here at equity; its market value and loans are counted once, in the totals.'}</div>
@@ -1317,7 +1320,7 @@ function Lines({ section, profile, categories, allCategories = [], figures, asOf
         </div>
         <button type="button" className="acct-drill" onClick={onOpenRealEstate} style={{ fontSize: 12, flexShrink: 0 }}>Open Real Estate</button>
       </div>
-      <EdgeTable edges="pfs-tab-11" className="acct-lines" style={{ width: '100%', tableLayout: 'auto' }}>
+      <SideScroll><EdgeTable edges="pfs-tab-11" className="acct-lines" style={{ width: '100%', tableLayout: 'auto' }}>
         <thead><tr><th scope="col">Property</th><th scope="col">Figure From</th><th scope="col" className="acct-num">Owned</th><th scope="col" className="acct-num">Loan Balance</th><th scope="col" className="acct-num">Adjusted</th></tr></thead>
         <tbody>
           {reLoans.map((r) => {
@@ -1336,7 +1339,7 @@ function Lines({ section, profile, categories, allCategories = [], figures, asOf
           })}
           <tr className="acct-grand"><td colSpan={4}>Total Real Estate Loans</td><td className="acct-num"><Amount value={reLoanTotal} /></td></tr>
         </tbody>
-      </EdgeTable>
+      </EdgeTable></SideScroll>
     </section>
   );
   let investDone = false;
@@ -1522,6 +1525,7 @@ const writeFull = (v) => { try { localStorage.setItem(FULL_KEY, v ? '1' : '0'); 
 // All box in the header, the module's entity picker, and Share Owned filled
 // from Affiliated Entities (items 16, 45, 7, 28).
 function LedgerBulkAdd({ section, profileId, categories, asOf, onClose, onSave, lines = [] }) {
+  const phone = useIsMobile();
   const real = section === 'real_estate';
   const [entities, setEntities] = useState(null);
   const [entity, setEntity] = useState('');
@@ -1629,7 +1633,7 @@ function LedgerBulkAdd({ section, profileId, categories, asOf, onClose, onSave, 
           </div>
         </div>
         <div style={{ padding: '14px 24px 6px', display: 'grid', gap: 12, alignContent: 'start', flex: 1, minHeight: 0, overflowY: 'auto' }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(260px, 2fr) minmax(200px, 1fr)', gap: 10, alignItems: 'start' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: phone ? 'minmax(0, 1fr)' : 'minmax(260px, 2fr) minmax(200px, 1fr)', gap: 10, alignItems: 'start' }}>
             <div style={{ minWidth: 0 }}>
               <span style={label}>Entity</span>
               {entities === null ? <SkeletonBlocks count={1} height={30} /> : (

@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../../api';
 import { SectionHead } from '../components/Chips';
 import { goKb } from '../lib';
+import SideScroll from '../../ui/SideScroll';
 
 const pct = (v) => (v == null ? '-' : `${v}%`);
 
@@ -23,26 +24,26 @@ export default function TrainingReport() {
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 18 }}>
         <div>
           <div className="kb-label">Completions by Month</div>
-          <table className="kb-table"><thead><tr><th>Month</th><th>Completed</th></tr></thead><tbody>
+          <SideScroll><table className="kb-table"><thead><tr><th>Month</th><th>Completed</th></tr></thead><tbody>
             {rep.months.map((m) => <tr key={m.month}><td>{m.month}</td><td>{m.completed}</td></tr>)}
-          </tbody></table>
+          </tbody></table></SideScroll>
         </div>
         <div>
           <div className="kb-label">By Team</div>
-          <table className="kb-table"><thead><tr><th>Team</th><th>Done</th><th>Rate</th></tr></thead><tbody>
+          <SideScroll><table className="kb-table"><thead><tr><th>Team</th><th>Done</th><th>Rate</th></tr></thead><tbody>
             {rep.teams.map((t) => <tr key={t.department}><td>{t.department}</td><td>{t.completed} of {t.assigned}</td><td>{pct(t.rate)}</td></tr>)}
-          </tbody></table>
+          </tbody></table></SideScroll>
         </div>
       </div>
       <div className="kb-label" style={{ marginTop: 12 }}>By Course</div>
-      <table className="kb-table"><thead><tr><th>Course</th><th>Done</th><th>Rate</th><th>Avg Score</th><th>Rating</th></tr></thead><tbody>
+      <SideScroll><table className="kb-table"><thead><tr><th>Course</th><th>Done</th><th>Rate</th><th>Avg Score</th><th>Rating</th></tr></thead><tbody>
         {rep.courses.map((c) => (
           <tr key={c.id}>
             <td><a href="#c" onClick={(e) => { e.preventDefault(); goKb('builder', c.id); }}>{c.title}</a>{c.delivery === 'in_person' && <span className="kb-meta"> · in person</span>}</td>
             <td>{c.completed} of {c.assigned}</td><td>{pct(c.rate)}</td><td>{pct(c.avg_score)}</td><td>{c.avg_rating ?? '-'}</td>
           </tr>
         ))}
-      </tbody></table>
+      </tbody></table></SideScroll>
     </section>
   );
 }

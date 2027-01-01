@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { isDocx } from '../lib/docxFile';
 import { api } from '../api';
+import MoveButtons from '../ui/MoveButtons';
 import { Spinner } from './AsyncState';
 import { dialog } from '../ui/dialog';
 
@@ -1118,6 +1119,11 @@ export function PdfEditor({ file, url, fileName, onSave, onClose, toastErr }) {
                       </button>
                     ))}
                   </div>
+                  {pages.length > 1 && (
+                    <div style={{ display: 'flex', justifyContent: 'center' }}>
+                      <MoveButtons name={`page ${i + 1}`} first={i === 0} last={i === pages.length - 1} onMove={by => reorderPages(i, i + by)} />
+                    </div>
+                  )}
                 </div>
               );
             })}

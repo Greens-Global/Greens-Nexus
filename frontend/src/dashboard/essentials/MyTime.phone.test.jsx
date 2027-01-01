@@ -6,7 +6,7 @@ import { render, screen, cleanup } from '@testing-library/react';
 
 const apiMock = vi.hoisted(() => ({ timeStatus: vi.fn() }));
 vi.mock('../../api', () => ({ api: apiMock }));
-vi.mock('../../lib/punchQueue', () => ({ punchDurable: vi.fn(), replayPending: vi.fn(), readPending: vi.fn(() => null) }));
+vi.mock('../../lib/punchQueue', () => ({ punchDurable: vi.fn(), replayPending: vi.fn(), readPending: vi.fn(() => null), parkedPunch: vi.fn(() => null), subscribeParked: vi.fn(() => () => {}), parkedText: (p) => (p ? `saved ${p.kind}` : ''), retryLabel: (k) => ({ break_end: 'Retry End Break', out: 'Retry Punch Out', break_start: 'Retry Start Break', in: 'Retry Punch In' }[k]) }));
 vi.mock('../../lib/geoPosition', () => ({ punchPosition: vi.fn(async () => null) }));
 vi.mock('../../lib/agentPair', () => ({ pairLocalAgent: vi.fn(async () => '') }));
 vi.mock('../../components/BodModal', () => ({ default: () => null }));

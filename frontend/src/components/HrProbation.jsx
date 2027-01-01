@@ -25,6 +25,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Hourglass, LogOut, Eye, Send, Pencil, Play, MinusCircle, History } from 'lucide-react';
 import { api } from '../api';
 import { Spinner, SkeletonBlocks, ErrorBanner, LoadingState } from './AsyncState';
+import PdfFrame from './PdfFrame';
 import SaveRow from './SaveRow';
 import { useDraft } from '../lib/useDraft';
 import { useGroupDirty } from '../lib/groupDirty';
@@ -103,9 +104,7 @@ export function ProbationDecisionModal({ employee: e, data, mode = 'decide', onC
   const [declining, setDeclining] = useState(false);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState('');
-  const [pdf, setPdf] = useState('');
-  const made = useRef('');
-  useEffect(() => () => { if (made.current) URL.revokeObjectURL(made.current); }, []);
+  const [pdf, setPdf] = useState('');            // the letter's PDF, or ''
   const name = [e.firstName, e.lastName].filter(Boolean).join(' ');
   const needsReason = decision === 'extend' || decision === 'end';
   const ready = decision && (!needsReason || reason.trim()) && (decision !== 'extend' || newEnd);
@@ -116,9 +115,7 @@ export function ProbationDecisionModal({ employee: e, data, mode = 'decide', onC
     setBusy('preview');
     try {
       const { blob } = await api.probationLetterPreview(e.id, { decision, new_end_date: newEnd, reason });
-      if (made.current) URL.revokeObjectURL(made.current);
-      made.current = URL.createObjectURL(blob);
-      setPdf(made.current);
+      setPdf(blob);
     } catch (err) { toastErr?.(err?.message || 'Could not prepare the letter.'); }
     setBusy('');
   }
@@ -214,7 +211,7 @@ export function ProbationDecisionModal({ employee: e, data, mode = 'decide', onC
           )}
           {pdf && (
             <div className="nx-fill" style={{ marginTop: 12, minHeight: 320 }}>
-              <iframe title="Letter preview" src={pdf} style={{ flex: 1, border: '1px solid var(--line)', borderRadius: 10, minHeight: 320 }} />
+              <PdfFrame title="Letter preview" blob={pdf} style={{ flex: 1, border: '1px solid var(--line)', borderRadius: 10, minHeight: 320 }} />
             </div>
           )}
         </>

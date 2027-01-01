@@ -5,7 +5,7 @@ import { useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { SlidersHorizontal, Plus, ChevronsUpDown, X, Check, ChevronLeft } from 'lucide-react';
 import { NX, FONT, btn } from './theme';
-import { useEscapeLayer } from './components';
+import { useEscapeLayer, useTouchUi } from './components';
 import { useVisualViewport } from '../lib/useVisualViewport';
 import { useIsMobile } from '../lib/useIsMobile';
 import { useScrollLock } from '../lib/useScrollLock';
@@ -46,7 +46,8 @@ export function BottomSheet({ title, onClose, onBack, children, footer = null, d
   // The phone's Back button does what Escape does: steps out of a drill-in
   // level when there is one, otherwise closes the sheet - asking first if
   // something typed in it would be lost (lib/dialogGuard.js marks that).
-  useBackToClose(isMobile, () => {
+  // Any touch screen, as in Modal: a phone on its side is wider than 640px.
+  useBackToClose(useTouchUi(), () => {
     if (layered) { layered(); return; }
     if (onBack) { onBack(); return; }
     requestClose();

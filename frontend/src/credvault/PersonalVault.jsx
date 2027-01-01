@@ -15,6 +15,8 @@ import { Lock, Eye, EyeOff, Copy, Check, Pencil, ShieldCheck, ExternalLink, Fing
 import { api } from "../api";
 import HoldButton from "../ui/HoldButton";
 import { formatTime } from "../lib/datetime";
+import { copyText } from "../lib/copyText";
+import { isTouchScreen } from "../lib/touch";
 import { Modal } from "../tasks/components";
 import { PersonalLockGate, Field, PasswordField, TYPES, typeLabel } from "./vaultShared";
 import { readRow, revealPersonal, sealEntry, openEntry, heldVaultKey, forgetVaultKey, passkeySupported } from "./personalCrypto";
@@ -51,7 +53,7 @@ function PersonalForm({ row, onClose, onSave }) {
   );
 }
 
-export default function PersonalVault({ myEmail, flash, clip, query = "", addSignal = 0, openSignal = 0 }) {
+export default function PersonalVault({ myEmail, flash, clip, onOpenNext, query = "", addSignal = 0, openSignal = 0 }) {
   const [rows, setRows] = useState([]);
   const [loaded, setLoaded] = useState(false);
   const [hasPassword, setHasPassword] = useState(null);         // null = not known yet
@@ -100,7 +102,7 @@ export default function PersonalVault({ myEmail, flash, clip, query = "", addSig
     if (!(unlockedUntil > Date.now())) setGate(true);
   }, [openSignal, unlockedUntil]);
 
-  function lock() { forgetVaultKey(); setOpen({}); setRows([]); setLoaded(false); setUnlockedUntil(0); flash("Personal Vault locked.", "info"); }
+  function lock() { onOpenNext?.(null); forgetVaultKey(); setOpen({}); setRows([]); setLoaded(false); setUnlockedUntil(0); flash("Personal Vault locked.", "info"); }
   function onUnlocked(res) {
     setGate(false);
     setHasPassword(true);
@@ -119,29 +121,29 @@ export default function PersonalVault({ myEmail, flash, clip, query = "", addSig
     catch (e) { if (!relock(e)) flash(e?.message || "Could not reveal.", "info"); }
   }
   // Through the screen's clip(): wiped from the clipboard after 30 seconds like a company password.
-  function copy(text, id) {
-    if (clip) clip(text, `personal:${id}`); else { try { navigator.clipboard?.writeText(text); } catch { /* blocked */ } }
-    setCopied(id); setTimeout(() => setCopied((c) => (c === id ? "" : c)), 1400);
+  // `source`: the text, or a function that fetches it - called in the tap, so a phone takes the copy.
+  async function copy(source, id, then, what = "This") {
+    const said = () => { setCopied(id); setTimeout(() => setCopied((c) => (c === id ? "" : c)), 1400); then?.(); };
+    if (clip) { await clip(source, `personal:${id}`, said, { what }); return; }
+    if (await copyText(source)) said();
   }
   // Copy from the row: fetched for the copy when it is not on screen, never shown.
   async function copyPassword(r) {
-    let secret = open[r.id];
-    if (!secret) {
-      try { secret = await revealPersonal(r.id); }
-      catch (e) { if (!relock(e)) flash(e?.message || "Could not copy.", "info"); return; }
-    }
-    copy(secret, r.id);
+    try { await copy(open[r.id] || (() => revealPersonal(r.id)), r.id, null, `The password for ${r.name}`); }
+    catch (e) { if (!relock(e)) flash(e?.message || "Could not copy.", "info"); }
   }
   // Open (Oct 29 2026): copy the password, then open the site - same as the
   // company rows. The clipboard cannot be written once the new tab has focus.
   async function openSite(r) {
-    let secret = open[r.id];
-    if (!secret) {
-      try { secret = await revealPersonal(r.id); }
-      catch (e) { if (!relock(e)) flash(e?.message || "Could not open.", "info"); return; }
-    }
-    copy(secret, r.id);
-    window.open(r.url, "_blank", "noopener,noreferrer");
+    const then = () => {
+      // A phone opens no tab once the password has been waited for: the screen offers a link of its own.
+      if (isTouchScreen() && onOpenNext) onOpenNext(r); else window.open(r.url, "_blank", "noopener,noreferrer");
+      say(r);
+    };
+    try { await copy(open[r.id] || (() => revealPersonal(r.id)), r.id, then, `The password for ${r.name}`); }
+    catch (e) { if (!relock(e)) flash(e?.message || "Could not open.", "info"); }
+  }
+  function say(r) {
     flash(`Password copied - paste it on the site.${r.username && r.username !== "-" ? ` Username: ${r.username}` : ""}`);
   }
   async function save(f) {

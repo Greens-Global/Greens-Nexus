@@ -21,6 +21,8 @@ const LOADERS = {
   'construction:punch-done': construction,
   'construction:punch-verify': construction,
   'construction:field-ticket': construction,
+  // A technician's ticket marked Done in a basement (01/01/2027).
+  'maintenance:finish': () => import('../../maintenance/maintenanceOffline'),
 };
 
 /** Load the module that registers `kind`. Resolves false when none is known. */

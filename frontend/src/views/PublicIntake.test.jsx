@@ -1,5 +1,5 @@
 import React from 'react';
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 
 // Render-smoke for the candidate's details page (/intake/{token}, Oct 14):
@@ -18,6 +18,8 @@ vi.mock('../api', () => ({
   publicIntake: hire,
 }));
 const { default: PublicIntake, moveQuestion, stepQuestion } = await import('./PublicIntake');
+
+beforeEach(() => sessionStorage.clear());
 
 describe('PublicIntake', () => {
   it('asks for the details and thanks them once sent', async () => {
@@ -192,5 +194,75 @@ describe('PublicIntake', () => {
     expect(keys(stepQuestion(s, 'z', 1))).toEqual(['xy', 'zq']);
     expect(keys(stepQuestion(s, 'q', -1))).toEqual(['xyzq']);
     expect(stepQuestion(s, 'x', -1)).toBe(s);
+  });
+});
+
+// A phone drops the page it is not showing (phone review, 01/01/2027).
+describe('the page loads again before it is sent', () => {
+  const own = [
+    { key: 'shirt_size', label: 'Shirt Size', type: 'text' },
+    { key: 'ssn', label: 'Social Security Number', type: 'text', sensitive: true },
+    { key: 'pan_number', label: 'PAN Number', type: 'text' },
+    { key: 'other_ref', label: 'Reference', type: 'text' },
+  ];
+  const fresh = () => ({ state: 'open', company: 'Greens Test, LLC', firstName: 'Jen', lastName: 'Doe', phone: '', form: own,
+    fields: page.fields.map((f) => ({ ...f, required: f.key !== 'dob' && f.required })) });
+  const fill = (label, value) => fireEvent.change(screen.getByLabelText(new RegExp(`^${label}`)), { target: { value } });
+
+  it('keeps what was typed but never a private answer, and says which to enter again', async () => {
+    page = fresh();
+    submit.mockClear();
+    const first = render(<PublicIntake token="tok-secret-link" />);
+    await screen.findByText('Complete Your Details');
+    expect(document.querySelector('[data-ask-again]')).toBeNull();
+    fill('Street Address 1', '12 Pine St'); fill('Shirt Size', 'Medium');
+    fill('Social Security Number', '123-45-6789'); fill('PAN Number', 'ABCDE1234F'); fill('Reference', '000123456789');
+    const kept = JSON.stringify({ ...sessionStorage });
+    for (const never of ['123-45-6789', '123456789', 'ABCDE1234F', 'tok-secret-link']) expect(kept).not.toContain(never);
+    first.unmount();
+
+    render(<PublicIntake token="tok-secret-link" />);
+    await screen.findByText('Complete Your Details');
+    expect(screen.getByLabelText('Street Address 1').value).toBe('12 Pine St');
+    expect(screen.getByLabelText(/^Shirt Size/).value).toBe('Medium');
+    expect(screen.getByLabelText(/^Social Security Number/).value).toBe('');
+    const line = () => document.querySelector('[data-ask-again]');
+    expect(line().textContent).toContain('Social Security Number, PAN Number, Reference');
+    fill('Social Security Number', '123-45-6789'); fill('PAN Number', 'ABCDE1234F'); fill('Reference', 'none');
+    expect(line()).toBeNull();
+
+    fireEvent.change(screen.getByLabelText('Phone'), { target: { value: '512-555-0100' } });
+    fireEvent.click(screen.getByText('Send To HR'));
+    await screen.findByText(/^Thank You/);
+    expect({ ...sessionStorage }).toEqual({});                       // sent: nothing stays on the phone
+  });
+
+  it('keeps one link apart from another', async () => {
+    page = fresh();
+    const first = render(<PublicIntake token="tok-a" />);
+    await screen.findByText('Complete Your Details');
+    fill('Shirt Size', 'Medium');
+    first.unmount();
+    render(<PublicIntake token="tok-b" />);
+    await screen.findByText('Complete Your Details');
+    expect(screen.getByLabelText(/^Shirt Size/).value).toBe('');
+  });
+});
+
+describe('isPrivateAnswer', () => {
+  it('a date of birth is asked for again, never kept', async () => {
+    const { keepIntake, keptIntake } = await import('../lib/intakeDraft');
+    keepIntake('tok', { first_name: 'Jen', dob: '02/03/1990', address: 'made by the server', answers: {} }, true, []);
+    expect(JSON.stringify({ ...sessionStorage })).not.toContain('1990');
+    expect(keptIntake('tok')).toEqual({ plain: { first_name: 'Jen' }, answers: {}, again: ['dob'], sameAddress: true });
+  });
+
+  it('never keeps an ID, bank or birth answer, however the packet named it', async () => {
+    const { isPrivateAnswer } = await import('../lib/intakeDraft');
+    for (const label of ['SSN', 'Bank Name', 'Account Type', 'IFSC Code', 'Passport No.', "Driver's License", 'Date of Birth', 'Aadhaar', 'UAN', 'Tax Filing Status', 'National ID', 'Blood Group'])
+      expect(isPrivateAnswer({ key: 'q', label, type: 'text' }), label).toBe(true);
+    expect(isPrivateAnswer({ key: 'q', label: 'Anything', type: 'text', last4: true })).toBe(true);
+    for (const label of ['Shirt Size', 'Emergency Contact Name', 'Company Name']) expect(isPrivateAnswer({ key: 'q', label, type: 'text' }), label).toBe(false);
+    expect(isPrivateAnswer({ key: 'emergency_phone', label: 'Emergency Phone', type: 'phone' }, '+1 (512) 555-0100')).toBe(false);
   });
 });

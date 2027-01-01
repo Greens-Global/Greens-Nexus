@@ -819,7 +819,7 @@ export default function LoansTab({ canEdit = false }) {
   const totals = { monthly: sumOf(owed, 'monthlyPayment'), original: sumOf(owed, 'originalPrincipal'), balance: owedTotal(rows), principal: sumOf(owed, 'principalPaid'), interest: sumOf(owed, 'interestPaid'), ds: sumOf(owed, 'debtService') };
 
   return (
-    <div style={{ display: 'grid', gap: 10 }}>
+    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 10 }}>
       <style>{`
         .acct-loans tbody.loan:nth-of-type(even) > tr.loan-row > td { background: var(--acct-band); }
         .acct-loans tbody.loan > tr.loan-row:hover > td { background: var(--wk-brand-tint, #e8ecfd); }

@@ -13,6 +13,9 @@ import { api } from '../api';
 import { TicketLine } from './workUi';
 import { openTicket, OVERDUE_COLOR } from './workLib';
 import { openPlace } from './placeLink';
+import { loadMyWork, waitingDone } from './maintenanceOffline';
+import SyncState from '../components/offline/SyncState';
+import { formatDateTime } from '../lib/datetime';
 import SheetGuard from './SheetGuard';
 
 const FinishWork = lazy(() => import('./FinishWork'));
@@ -27,8 +30,12 @@ export default function MyWorkSheet({ onClose, initial = null }) {
   const [finishing, setFinishing] = useState(null);
   const [scanning, setScanning] = useState(false);
   const [notice, setNotice] = useState('');
+  const [savedAt, setSavedAt] = useState('');       // opened from the phone's copy (no signal)
+  const [waiting, setWaiting] = useState({});       // marked Done on this phone, not sent yet
   const load = useCallback(() => {
-    api.getMyMaintenanceWork().then((d) => { setData(d); setError(''); })
+    let from = '';
+    waitingDone().then(setWaiting);
+    loadMyWork({ onCache: (at) => { from = at; } }).then((d) => { setData(d); setSavedAt(from); setError(''); })
       .catch((e) => setError(e?.message || 'Nexus could not be reached.'));
   }, []);
   useEffect(() => { load(); }, [load]);
@@ -49,6 +56,7 @@ export default function MyWorkSheet({ onClose, initial = null }) {
           <div style={{ fontSize: 13, color: 'var(--muted)', marginBottom: 6 }}>
             {rows.length === 0 ? 'Nothing open for you right now.' : `${rows.length} open${data.overdue ? ` · ${data.overdue} overdue` : ''}${data.preventive ? ` · ${data.preventive} preventive` : ''}`}
           </div>
+          {savedAt && <div role="status" style={{ fontSize: 13, color: 'var(--muted)', marginBottom: 6 }}>Opened from this phone (saved {formatDateTime(savedAt)}).</div>}
           {notice && <div role="alert" style={{ color: OVERDUE_COLOR, fontSize: 13 }}>{notice}</div>}
           {rows.map((r) => {
             const steps = r.checklist || [];
@@ -57,13 +65,14 @@ export default function MyWorkSheet({ onClose, initial = null }) {
               <TicketLine key={r.id} row={r} onOpen={() => { onClose(); openTicket(r.id); }}>
                 {steps.length > 0 && <span style={{ fontSize: 13, color: 'var(--muted)', alignSelf: 'center' }}>{done} of {steps.length} Steps</span>}
                 {!r.mine && <span style={{ fontSize: 13, color: 'var(--muted)', alignSelf: 'center' }}>Unassigned</span>}
-                {r.status !== 'in_progress' && data.canStart && (
+                {waiting[r.id] && <SyncState id={waiting[r.id]} />}
+                {r.status !== 'in_progress' && data.canStart && !waiting[r.id] && (
                   <button type="button" className="secondary-btn" disabled={busy === r.id} onClick={() => start(r)}
                     style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 42 }}>
                     <Wrench size={14} /> {busy === r.id ? 'Starting...' : 'Start'}
                   </button>
                 )}
-                {r.mine && (
+                {r.mine && !waiting[r.id] && (
                   <button data-nx-keeps="" type="button" className="primary-btn" onClick={() => setFinishing(r)}
                     style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 42 }}>
                     <CheckCircle2 size={14} /> Done

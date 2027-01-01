@@ -8,7 +8,7 @@
 // the URL like other Nexus modules. See docs/Task-Module-Migration-Plan.md.
 // Tickets used to live here behind a Task | Ticket toggle - it's now its own
 // top-level module (views/Tickets.jsx), so this file is Task-only.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { takePendingOpen } from '../lib/pendingOpen';
 import { PERSON_TASKS_KIND, TASKS_PERSON_PAGE } from '../lib/personTasksNav';
 import { Home, CheckCircle2, FolderKanban, Briefcase, Users, Settings } from 'lucide-react';
@@ -124,6 +124,11 @@ export default function Tasks({ activeSub, onSubChange, onNavigate }) {
   // below), so the link lands inside that project.
   // A project asked for from another module (a property's page, Operations - tasks/openTask.js openTaskProject).
   const [projectId, setProjectId] = useState(() => projectIdFromUrl() || takePendingOpen('task-project') || null);
+  // Came in for something - a page by its address (/tasks/mine), a task, a
+  // project, a person, search results: the first-run tour waits for a plain
+  // visit, since its first step goes to Overview (phone review, 01/01/2027).
+  // The first render's answer, before any view takes ?task= off the address.
+  const cameFor = useRef(requested !== DEFAULT_SUB || !!taskIdFromUrl() || !!projectId);
   const [searchTaskId, setSearchTaskId] = useState(null);   // task opened from header search
   const [person, setPerson] = useState(null);               // { email, name } from header search
   const [personTasks, setPersonTasks] = useState(false);    // their page -> the full workspace
@@ -141,7 +146,8 @@ export default function Tasks({ activeSub, onSubChange, onNavigate }) {
     return onSubChange ? onSubChange(key) : undefined;
   };
 
-  // First visit runs the tour on its own; after that it is the button only.
+  // First plain visit runs the tour on its own; after that it is the button
+  // only. Not seen = still offered on the next plain visit.
   // Held until myEmail resolves, otherwise the check would race the identity
   // load. "Seen" is read from the server (per person, not per browser) - see
   // routers/user_tours.py.
@@ -149,7 +155,7 @@ export default function Tasks({ activeSub, onSubChange, onNavigate }) {
     if (!myEmail) return;
     let cancelled = false;
     api.getToursSeen()
-      .then(({ seen }) => { if (!cancelled && !seen?.[TASK_TOUR_ID]) setTour(true); })
+      .then(({ seen }) => { if (!cancelled && !seen?.[TASK_TOUR_ID] && !cameFor.current) setTour(true); })
       .catch(() => { /* can't confirm "seen" - skip the auto-tour rather than risk nagging on every flaky load */ });
     return () => { cancelled = true; };
   }, [myEmail]);
@@ -173,6 +179,7 @@ export default function Tasks({ activeSub, onSubChange, onNavigate }) {
     const openTask = (e) => {
       const id = e.detail?.taskId;
       if (!id) return;
+      cameFor.current = true;
       setSearchTaskId(id); e.detail.handled = true;
       // Served live - drop the note the sender left for a later mount, or
       // coming back to Tasks within its 30 seconds reopened a closed task.
@@ -180,12 +187,13 @@ export default function Tasks({ activeSub, onSubChange, onNavigate }) {
     };
     const openPerson = (e) => {
       const email = e.detail?.email;
+      if (email) cameFor.current = true;
       if (email) { setPerson({ email, name: e.detail?.name || email, fromOutside: !!e.detail?.fromOutside }); setPersonTasks(false); }
       takePendingOpen(PERSON_TASKS_KIND);   // served live - drop the note for a later mount
     };
     // Header search "and N more": the dropdown caps at 20, so the full result
     // set lives here - the workspace with the same words in its search box.
-    const openSearch = (e) => { const q = (e.detail?.q || '').trim(); if (q) setSearchAll(q); takePendingOpen('tasks-search'); };   // served live - drop the note
+    const openSearch = (e) => { const q = (e.detail?.q || '').trim(); if (q) { cameFor.current = true; setSearchAll(q); } takePendingOpen('tasks-search'); };   // served live - drop the note
     // Fired by the profile dropdown's "Tour" row (TopHeader), shown only while
     // the Task module is the active view.
     const openTour = () => setTour(true);
@@ -201,6 +209,7 @@ export default function Tasks({ activeSub, onSubChange, onNavigate }) {
     // Header search "See all N tasks" picked before this lazy module mounted.
     const allFor = takePendingOpen('tasks-search');
     if (allFor) setSearchAll(allFor);
+    if (pending || who?.email || allFor) cameFor.current = true;
     window.addEventListener('nexus:tasks-person', openPerson);
     window.addEventListener('nexus:tasks-search', openSearch);
     window.addEventListener('nexus:tasks-tour', openTour);

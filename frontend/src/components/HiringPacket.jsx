@@ -39,6 +39,7 @@ import { readinessSummary } from '../lib/packetFlow';
 import PacketReview, { savePrintCopy } from './PacketReview';
 import FolderPickModal from '../egnyte/EgnyteFolderPick';
 import { DateInput } from '../ui/DateInput';
+import SideScroll from '../ui/SideScroll';
 
 const ENABLED_EVENTS = ['offer', 'hire', 'promotion', 'separation'];
 const OTHER_ROLE = '__other__';
@@ -357,7 +358,7 @@ export function PacketsModal({ onClose, toastOk = () => {}, toastErr = () => {},
               </div>
             )}
             {ev && rows.length > 0 && (
-              <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+              <SideScroll><table style={{ width: '100%', borderCollapse: 'collapse' }}>
                 <thead>
                   <tr>
                     {all && <th style={TH}>Company</th>}<th style={TH}>Packet</th><th style={TH}>For</th><th style={TH}>Documents</th><th style={TH}>Signs</th><th style={TH}>Filed In</th><th style={TH} />
@@ -371,7 +372,7 @@ export function PacketsModal({ onClose, toastOk = () => {}, toastErr = () => {},
                       onRemoved={() => { load(); toastOk('Packet removed.'); }} />
                   ))}
                 </tbody>
-              </table>
+              </table></SideScroll>
             )}
             {ev && rows.length > 0 && (
               <div style={hint}>

@@ -230,4 +230,47 @@ describe('FillForm offline', () => {
     expect(await screen.findByText(/While you are acting as someone else, changes are not saved on this phone/)).toBeTruthy();
     expect(await ob.listEntries()).toEqual([]);
   });
+
+  // 01/01/2027: on one bar the browser says "online" and the photo went up
+  // straight from memory - an app closed halfway lost it.
+  const DRAFT = 'nexus.formDraft.crew@greensglobal.com.t1';
+  it('a photo is on the phone, and in the draft, before its upload has finished', async () => {
+    storeTaskFile.mockImplementation(() => new Promise(() => {}));
+    render(<FillForm templateId="t1" onClose={() => {}} />);
+    await screen.findByText('Vehicle Check');
+    pickPhoto();
+    await waitFor(() => expect(JSON.parse(localStorage.getItem(DRAFT) || '{}').answers?.photos?.[0]).toMatch(/^nexus-offline:/));
+    const ref = JSON.parse(localStorage.getItem(DRAFT)).answers.photos[0];
+    const { getBlob } = await import('../lib/offline/store');
+    expect((await getBlob(ref.slice('nexus-offline:'.length))).size).toBe(64);
+    expect(screen.getByRole('button', { name: /Waiting for 1 photo/ })).toBeDisabled();
+    // Taking it back stops the wait.
+    fireEvent.click(screen.getByRole('button', { name: 'Remove photo 1' }));
+    expect(storeTaskFile.mock.calls[0][4].signal.aborted).toBe(true);
+  });
+
+  it('an upload with no answer stays on the phone and goes with the entry', async () => {
+    storeTaskFile.mockRejectedValueOnce(Object.assign(new Error('upload failed'), { status: 503 }));
+    render(<FillForm templateId="t1" onClose={() => {}} />);
+    await screen.findByText('Vehicle Check');
+    fireEvent.change(screen.getByLabelText('Plate'), { target: { value: 'TX-1' } });
+    pickPhoto();
+    await waitFor(() => expect(storeTaskFile).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send' })).not.toBeDisabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(formSubmit).toHaveBeenCalledTimes(1));
+    expect(formSubmit.mock.calls[0][1].answers.photos).toEqual([UPLOADED]);
+  });
+
+  it('a photo storage refuses says why and can be tried again', async () => {
+    storeTaskFile.mockRejectedValueOnce(Object.assign(new Error('mime type not allowed'), { status: 415 }));
+    render(<FillForm templateId="t1" onClose={() => {}} />);
+    await screen.findByText('Vehicle Check');
+    pickPhoto();
+    expect(await screen.findByText('mime type not allowed')).toBeTruthy();
+    expect(screen.queryByRole('img', { name: 'Photo 1' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.getByRole('img', { name: 'Photo 1' })).toBeTruthy());
+    await waitFor(() => expect(screen.queryByText('mime type not allowed')).toBeNull());
+  });
 });

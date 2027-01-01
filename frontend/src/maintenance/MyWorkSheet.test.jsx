@@ -14,7 +14,10 @@ vi.mock('../api', () => {
   return { api: new Proxy({}, { get: (_, k) => named[k] || (() => Promise.resolve([])) }) };
 });
 const URL1 = 'https://x.supabase.co/storage/v1/object/public/ticket-evidence/after.jpg';
-vi.mock('../tickets/evidenceUpload', () => ({ uploadTicketEvidence: vi.fn(() => Promise.resolve(URL1)) }));
+const putObject = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock('../lib/storageUpload', () => ({ putObject }));
+vi.mock('../lib/supabase', () => ({ supabase: { storage: { from: () => ({ getPublicUrl: () => ({ data: { publicUrl: URL1 } }) }) } } }));
+vi.mock('../lib/storageView', async (orig) => ({ ...(await orig()), toViewUrl: (u) => u }));
 
 const { default: MyWorkSheet } = await import('./MyWorkSheet');
 

@@ -7,24 +7,34 @@ import { useRole } from '../contexts/RoleContext';
 import { useUnsavedGuard } from '../lib/useUnsavedGuard';
 import UnsavedChangesPrompt from '../components/UnsavedChangesPrompt';
 import { useIsMobile } from '../lib/useIsMobile';
+import { useBackToClose } from '../lib/useBackToClose';
+import { useScrollLock } from '../lib/useScrollLock';
 import { WeatherConfigFields } from './weatherWidget.jsx';
 import { weatherConfigValid, WEATHER_DEFAULT } from './weatherLib';
 
 // `onClose` here is expected to already be the guarded `requestClose` when
 // the caller has editable state to protect (see ConfigModal / the picking
 // step below) - Overlay itself just needs one place to hang the backdrop click.
-const Overlay = ({ children, onClose }) => (
+// The phone's Back does the same (any touch screen), and the page under it
+// stays still.
+const Overlay = ({ children, onClose }) => {
+  const phone = useIsMobile();
+  const coarse = useIsMobile('(pointer: coarse)');
+  useBackToClose(phone || coarse, onClose);
+  useScrollLock(phone);
+  return (
   <div onClick={e => { if (e.target === e.currentTarget) onClose(); }}
     style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 1400, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
     {children}
   </div>
-);
+  );
+};
 
 const Shell = ({ title, sub, onClose, children }) => (
   // min(85vh, 100%): on a phone 85vh counts the height hidden behind the
   // browser's toolbars, so the sheet's bottom rows could sit off-screen;
   // 100% of the fixed overlay is the space actually visible.
-  <div className="nx-popup" style={{ background: 'var(--card)', borderRadius: 16, display: 'flex', flexDirection: 'column', boxShadow: 'var(--shadow-lg)', fontFamily: 'Inter,sans-serif' }}>
+  <div role="dialog" aria-modal="true" aria-label={title} className="nx-popup" style={{ background: 'var(--card)', borderRadius: 16, display: 'flex', flexDirection: 'column', boxShadow: 'var(--shadow-lg)', fontFamily: 'Inter,sans-serif' }}>
     <div style={{ padding: '15px 20px', borderBottom: '1px solid var(--line)', display: 'flex', alignItems: 'center', gap: 10 }}>
       <div style={{ flex: 1 }}>
         <h3 style={{ margin: 0, fontSize: 15, fontWeight: 800 }}>{title}</h3>

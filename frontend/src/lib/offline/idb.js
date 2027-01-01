@@ -41,6 +41,9 @@ export function openDb() {
       // Another tab upgraded the database (a newer build): let it, and open
       // again next time instead of blocking it.
       db.onversionchange = () => { try { db.close(); } catch { /* closed */ } opening = null; };
+      // The browser dropped it (an iPhone does, after the app has been in the
+      // background): the next read or write opens a new one (01/01/2027).
+      db.onclose = () => { opening = null; };
       resolve(db);
     };
     r.onerror = () => reject(r.error || new Error('IndexedDB did not open'));
@@ -49,10 +52,28 @@ export function openDb() {
   return opening;
 }
 
+// A connection the browser dropped under us, in its own words: the database
+// is fine, only this handle is dead. (QuotaExceededError and the rest are real
+// answers and are never tried again.)
+const connectionLost = (e) => e?.name === 'InvalidStateError'
+  || (e?.name === 'UnknownError' && /connection|database server|lost/i.test(e?.message || ''));
+
 /** Run `fn(store)` in one transaction; resolves with fn's value once the
- *  transaction has committed (so a write is on disk before we go on). */
+ *  transaction has committed (so a write is on disk before we go on). A list
+ *  of store names hands `fn` the transaction's stores as an object. On a dead
+ *  connection it opens a new one and runs once more - nothing committed, so
+ *  nothing is done twice. */
 export async function tx(storeName, mode, fn) {
   const db = await openDb();
+  try { return await run(db, storeName, mode, fn); } catch (e) {
+    if (!connectionLost(e)) throw e;
+    opening = null;
+    try { db.close(); } catch { /* already gone */ }
+    return run(await openDb(), storeName, mode, fn);
+  }
+}
+
+function run(db, storeName, mode, fn) {
   return new Promise((resolve, reject) => {
     let out;
     let t;
@@ -61,7 +82,8 @@ export async function tx(storeName, mode, fn) {
     t.onerror = () => reject(t.error || new Error('IndexedDB transaction failed'));
     t.onabort = () => reject(t.error || new Error('IndexedDB transaction aborted'));
     try {
-      const store = t.objectStore(storeName);
+      const store = Array.isArray(storeName)
+        ? Object.fromEntries(storeName.map((n) => [n, t.objectStore(n)])) : t.objectStore(storeName);
       Promise.resolve(fn(store)).then((v) => { out = v; }, (e) => { try { t.abort(); } catch { /* done */ } reject(e); });
     } catch (e) { try { t.abort(); } catch { /* done */ } reject(e); }
   });
@@ -69,6 +91,7 @@ export async function tx(storeName, mode, fn) {
 
 export const get = (s, key) => tx(s, 'readonly', (st) => req(st.get(key)));
 export const getAll = (s) => tx(s, 'readonly', (st) => req(st.getAll()));
+export const getAllKeys = (s) => tx(s, 'readonly', (st) => req(st.getAllKeys()));
 export const put = (s, value) => tx(s, 'readwrite', (st) => req(st.put(value)));
 export const del = (s, key) => tx(s, 'readwrite', (st) => req(st.delete(key)));
 export const clear = (s) => tx(s, 'readwrite', (st) => req(st.clear()));

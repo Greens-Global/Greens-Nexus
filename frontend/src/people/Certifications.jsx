@@ -10,6 +10,7 @@ import HoldButton, { HOLD_RECORD_MS } from '../ui/HoldButton';
 import LoadingButton from '../ui/LoadingButton';
 import { TabHead } from './shared';
 import { BOX, DATE_BOX } from './lib';
+import { openFile } from '../lib/openFile';
 
 // Certifications (Neil, 12/10/2026: "building certifications is good. I don't
 // think we need a licenses section. Keep it simple."). A certification is a
@@ -119,7 +120,7 @@ export default function Certifications({ employeeId, canEdit = false, toastOk, t
     await load();
   }
   async function view(d) {
-    try { const { url } = await api.getDocUrl(d.id); window.open(url, '_blank', 'noopener'); }
+    try { await openFile(() => api.getDocUrl(d.id)); }
     catch (e) { toastErr?.(e?.message || 'Could not open the card.'); }
   }
   async function remove(d) {

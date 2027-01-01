@@ -310,6 +310,7 @@ describe('FillForm', () => {
     expect(wait2).toBeDisabled();
     fireEvent.click(wait2);
     expect(formSubmit).not.toHaveBeenCalled();
+    await waitFor(() => expect(storeTaskFile).toHaveBeenCalledTimes(2));   // each is on the phone first
     await act(async () => { done[0]('https://x.supabase.co/storage/v1/object/public/task-files/forms/k/a.png'); });
     expect(await screen.findByRole('button', { name: /Waiting for 1 photo\.\.\./ })).toBeDisabled();
     await act(async () => { done[1]('https://x.supabase.co/storage/v1/object/public/task-files/forms/k/b.png'); });

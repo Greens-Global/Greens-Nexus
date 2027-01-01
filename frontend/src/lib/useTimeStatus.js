@@ -21,6 +21,14 @@
 // `nexus:timeclock-changed` event asks again here, so the people who dispatch
 // that event do not also have to call reload.
 //
+// No signal (01/01/2027): the last answer is kept on the phone, per person,
+// through the offline store, and an app opened at a dead spot starts from it -
+// it used to show a skeleton where Punch In belongs, so a crew member could not
+// clock in at all. `status.savedAt` says it is that copy (savedLine has the
+// words); asSaved brings it up to now. Never under Act As, never another
+// person's. A punch pressed on it is saved by lib/punchQueue.js and judged by
+// the server as always.
+//
 // Polling: each caller names the pace it needs; one visibility-aware timer
 // (lib/pollWhileVisible) runs at the fastest pace asked for by whatever is
 // mounted. TanStack's own refetchInterval is deliberately not used - it runs
@@ -30,6 +38,9 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '../api';
 import { queryClient } from './queryClient';
 import { pollWhileVisible } from './pollWhileVisible';
+import { currentIdentity } from './offline/identity';
+import { offlineRead } from './offline/read';
+import { formatDateTime } from './datetime';
 
 export const TIME_STATUS_KEY = ['time-status'];
 
@@ -71,7 +82,71 @@ export function withPunch(status, punch) {
     bodRequired: punch.kind === 'in' ? false : status.bodRequired,
   };
 }
-export function applyPunch(punch) { patchTimeStatus((s) => withPunch(s, punch)); }
+export function applyPunch(punch) {
+  patchTimeStatus((s) => withPunch(s, punch));
+  // The phone's copy too: an app closed before the re-read would open on the
+  // answer from before the punch, and offer it again.
+  const s = queryClient.getQueryData(TIME_STATUS_KEY);
+  if (s) keepStatus({ ...s, savedAt: undefined }, savingAs());
+}
+
+// ── The copy on the phone ────────────────────────────────────────────────────
+const SAVED = 'timeclock:status';
+const MAX_SHIFT_MS = 16 * 3600 * 1000;   // the server's 16-hour pairing guard (staleOpenShift)
+const ms = (at) => Date.parse(/Z|[+-]\d\d:\d\d$/.test(at || '') ? at : `${at || ''}Z`);
+const dayOf = (t) => { const d = new Date(t); return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`; };
+
+// Whose copy it would be: '' under Act As and with nobody signed in.
+const savingAs = () => { const who = currentIdentity(); return who && !who.actAs ? who.key : ''; };
+
+function keepStatus(status, who) {
+  if (!status || status.savedAt || !who) return;
+  import('./offline/store').then((m) => { if (savingAs() === who) return m.putCached(SAVED, status); return null; }).catch(() => {});
+}
+
+/** The saved answer as it stands now: what the clock accepts next worked out
+ *  again (a shift past the 16-hour guard, a held punch out whose time came),
+ *  and a new day's message and shift - the server has the last word. */
+export function asSaved(s, savedAt, now = Date.now()) {
+  if (!s) return s;
+  let last = s.lastPunch || null;
+  const heldOut = s.scheduledOut?.at;
+  const heldDone = !!heldOut && ms(heldOut) <= now;
+  if (heldDone && last && last.kind !== 'out') last = { ...last, id: '', kind: 'out', at: new Date(ms(heldOut)).toISOString().slice(0, 19) };
+  const staleOpenShift = !!last && last.kind !== 'out' && now - ms(last.at) > MAX_SHIFT_MS;
+  const open = !!last && last.kind !== 'out' && !staleOpenShift;
+  const newDay = dayOf(ms(savedAt)) !== dayOf(now);
+  return {
+    ...s, savedAt, lastPunch: last, staleOpenShift, staleOpenSince: staleOpenShift ? last.at : null,
+    allowed: open ? NEXT_ALLOWED[last.kind] : ['in'],
+    bodRequired: !open && !s.bodExempt && (newDay || !!s.bodRequired),
+    eodRequired: open && !!s.eodRequired,
+    scheduledOut: heldDone ? null : s.scheduledOut ?? null,
+    ...(newDay ? { earlyWarning: null, todayShift: null, todayShifts: [] } : {}),
+  };
+}
+
+/** "Opened from this phone (saved 01/01/2027, 7:02 AM)." while the clock is the saved copy, else ''. */
+export const savedLine = (status) => (status?.savedAt ? `Opened from this phone (saved ${formatDateTime(status.savedAt)}).` : '');
+
+async function readStatus() {
+  const who = savingAs();
+  const cur = queryClient.getQueryData(TIME_STATUS_KEY);
+  // Something is on screen already: it is at least as new as the phone's copy.
+  if (cur || !who) {
+    try {
+      const s = await api.timeStatus() ?? null;
+      keepStatus(s, who);
+      return s;
+    } catch (e) {
+      if (!e?.status && cur?.savedAt) return asSaved(cur, cur.savedAt);
+      throw e;
+    }
+  }
+  let savedAt = '';
+  const s = await offlineRead(SAVED, () => api.timeStatus(), { onCache: (at) => { savedAt = at; } });
+  return (savedAt ? asSaved(s, savedAt) : s) ?? null;
+}
 
 if (typeof window !== 'undefined') {
   window.addEventListener('nexus:timeclock-changed', reloadTimeStatus);
@@ -96,7 +171,7 @@ export function useTimeStatus({ pollMs = 0 } = {}) {
   // a component using this renders in a test without a QueryClientProvider.
   const q = useQuery({
     queryKey: TIME_STATUS_KEY,
-    queryFn: () => api.timeStatus().then(s => s ?? null),
+    queryFn: readStatus,
     // Every screen that mounts asks for a fresh answer, as each did before;
     // screens mounting together share the one request.
     staleTime: 0,

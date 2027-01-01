@@ -2,13 +2,11 @@
 // signing screen, the envelope panel and the Document Builder's Preview all
 // draw pages with it, so a page looks the same wherever it is shown and in
 // every browser (it lived inside ESign.jsx until 12/01/2026).
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { Spinner } from '../AsyncState';
 import { useReducedMotion } from '../../lib/motion';
-
-const BASE_SCALE = 1.6;
-const MAX_PX = 3200;   // the widest a page is ever drawn, in pixels
+import { drawPage, inTurn, scaleFor, scrollerOf } from './pageDrawer';
 
 // The web and email links on a page, as fractions of it. pdf.js gives `url` only
 // for a safe address; anything else stays plain ink.
@@ -20,19 +18,6 @@ async function pageLinks(page) {
     return { url: a.url, x: Math.min(x1, x2) / vp.width, y: Math.min(y1, y2) / vp.height,
       w: Math.abs(x2 - x1) / vp.width, h: Math.abs(y2 - y1) / vp.height };
   });
-}
-
-async function drawPage(pdf, n, scale) {
-  const page = await pdf.getPage(n);
-  const vp = page.getViewport({ scale });
-  const canvas = document.createElement('canvas');
-  canvas.width = vp.width; canvas.height = vp.height;
-  await page.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
-  // A larger drawing goes as a JPEG: a PNG of a page this size is several
-  // megabytes, and a phone holds every page at once.
-  const url = scale > BASE_SCALE ? canvas.toDataURL('image/jpeg', 0.92) : canvas.toDataURL();
-  canvas.width = 0; canvas.height = 0;
-  return url;
 }
 
 // ── PDF renderer (pdfjs) - takes a File OR a URL; overlay via render-prop ─────
@@ -50,21 +35,55 @@ export function PdfDoc({ url, file, zoom = 1, renderOverlay, onPageSeen, onPageC
   const pageEls = useRef([]);
   const inViewCb = useRef(onPageInView);
   useEffect(() => { inViewCb.current = onPageInView; });
-  const [pages, setPages] = useState(null);
+  const [pages, setPages] = useState(null);     // [{ w, h, links }] - every page's place and shape, drawn or not
+  const [shown, setShown] = useState({});       // page index -> its picture's address, or 'failed'
   const [error, setError] = useState('');
-  // Which pages were actually SCROLLED INTO VIEW. The certificate may only say
-  // "all pages viewed before signing" if that really happened, so this watches
-  // the rendered elements rather than assuming a signature implies reading.
+  // Which pages were actually SCROLLED INTO VIEW, drawn. The certificate may
+  // only say "all pages viewed before signing" if that really happened, so this
+  // watches the rendered elements rather than assuming a signature implies reading.
   const seenRef = useRef(new Set());
-  // The loaded document and the scale its pages were last drawn at: a page
-  // zoomed past 100% is drawn again with more pixels, so the words stay sharp
-  // for someone who pinched in to read them (Neil, 12/10/2026).
+  const inSight = useRef(new Set());
+  const seenCb = useRef(onPageSeen);
+  useEffect(() => { seenCb.current = onPageSeen; });
+  // The loaded document and what is drawn of it (pageDrawer.js): only the pages
+  // near the screen, each again with more pixels once it is shown larger, so
+  // the words stay sharp for someone who pinched in to read them (Neil, 12/10/2026).
   const pdfRef = useRef(null);
-  const drawnAt = useRef(BASE_SCALE);
+  const drawn = useRef(new Map());              // page index -> { scale, free }
+  const near = useRef(new Set());
+  const zoomRef = useRef(zoom);
+  const noteSeen = useCallback((i, total) => {
+    if (!seenCb.current || seenRef.current.has(i) || !inSight.current.has(i) || !drawn.current.has(i)) return;
+    seenRef.current.add(i);
+    seenCb.current(i, total);
+  }, []);
+  const pagesRef = useRef(null);
+  const draw = useCallback((i) => {
+    const pdf = pdfRef.current;
+    const page = pagesRef.current?.[i];
+    if (!pdf || !page) return;
+    const wanted = () => scaleFor(page, pageEls.current[i]?.offsetWidth || 0, window.devicePixelRatio || 1, zoomRef.current);
+    const enough = () => (drawn.current.get(i)?.scale || 0) * 1.1 >= wanted();
+    if (enough()) return;
+    inTurn(async () => {
+      // Its turn came late: scrolled past, drawn meanwhile, or another document is on.
+      if (pdfRef.current !== pdf || !near.current.has(i) || enough()) return;
+      const scale = wanted();
+      const made = await drawPage(pdf, i + 1, scale);
+      if (pdfRef.current !== pdf || !near.current.has(i)) { made.free(); return; }
+      const old = drawn.current.get(i);
+      drawn.current.set(i, { scale, free: made.free });
+      setShown(s => ({ ...s, [i]: made.url }));
+      if (old) setTimeout(old.free, 1000);       // once the sharper picture is up
+      noteSeen(i, pagesRef.current.length);
+    }).catch(() => { if (pdfRef.current === pdf && !drawn.current.has(i)) setShown(s => ({ ...s, [i]: 'failed' })); });
+  }, [noteSeen]);
+
   useEffect(() => {
     let live = true;
+    let task = null;
+    const mine = drawn.current, close = near.current, sight = inSight.current, seen = seenRef.current;
     pdfRef.current = null;
-    drawnAt.current = BASE_SCALE;
     (async () => {
       try {
         // Legacy build (11/12/2026): the modern one needs browser functions an
@@ -73,41 +92,65 @@ export function PdfDoc({ url, file, zoom = 1, renderOverlay, onPageSeen, onPageC
         const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
         pdfjs.GlobalWorkerOptions.workerSrc = (await import('pdfjs-dist/legacy/build/pdf.worker.min.mjs?url')).default;
         const buf = file ? await file.arrayBuffer() : await (await fetch(url)).arrayBuffer();
-        const pdf = await pdfjs.getDocument({ data: buf }).promise;
+        task = pdfjs.getDocument({ data: buf });
+        const pdf = await task.promise;
         const out = [];
         for (let i = 1; i <= pdf.numPages; i++) {
-          out.push({ dataUrl: await drawPage(pdf, i, BASE_SCALE), links: links ? await pageLinks(await pdf.getPage(i)) : [] });
+          const page = await pdf.getPage(i);
+          const vp = page.getViewport({ scale: 1 });
+          out.push({ w: vp.width, h: vp.height, links: links ? await pageLinks(page) : [] });
         }
-        if (live) { pdfRef.current = pdf; setPages(out); onPageCount?.(out.length); }
+        if (live) { pdfRef.current = pdf; pagesRef.current = out; setPages(out); onPageCount?.(out.length); }
       } catch (e) { if (live) setError(e?.message || 'Could not render the PDF.'); }
     })();
-    return () => { live = false; };
-  }, [url, file, links]);
+    return () => {
+      live = false;
+      pdfRef.current = null; pagesRef.current = null;
+      for (const d of mine.values()) d.free();
+      mine.clear(); close.clear(); sight.clear(); seen.clear();
+      setPages(null); setShown({}); setError('');
+      // After a page still being drawn, so it never draws from a document already gone.
+      inTurn(() => task?.destroy?.()).catch(() => {});
+    };
+  }, [url, file, links]);   // eslint-disable-line react-hooks/exhaustive-deps -- onPageCount is a new function each render
 
   const pageCount = pages ? pages.length : 0;
+  // Near the screen: about a screen above and below what is on it.
   useEffect(() => {
-    if (!pageCount || zoom <= 1) return undefined;
-    let live = true;
-    const t = setTimeout(async () => {
-      const pdf = pdfRef.current;
-      const el = pageEls.current[0];
-      if (!pdf || !el?.offsetWidth) return;
-      const first = await pdf.getPage(1);
-      const wide = first.getViewport({ scale: 1 }).width;
-      const want = (el.offsetWidth * (window.devicePixelRatio || 1)) / wide;
-      // In half steps, and no wider than MAX_PX: a phone has only so much
-      // memory, and past that the eye cannot tell.
-      const scale = Math.min(Math.ceil(want * 2) / 2, MAX_PX / wide);
-      if (scale <= drawnAt.current * 1.1) return;
-      drawnAt.current = scale;
-      for (let i = 1; i <= pdf.numPages && live; i++) {
-        const dataUrl = await drawPage(pdf, i, scale);
-        if (!live || pdfRef.current !== pdf) return;
-        setPages(ps => (ps ? ps.map((p, k) => (k === i - 1 ? { ...p, dataUrl } : p)) : ps));
+    if (!pageCount) return undefined;
+    const els = pageEls.current.slice(0, pageCount);
+    if (typeof IntersectionObserver === 'undefined') {
+      els.forEach((el, i) => { near.current.add(i); inSight.current.add(i); draw(i); });
+      return undefined;
+    }
+    const at = new Map(els.map((el, i) => [el, i]));
+    const io = new IntersectionObserver((entries) => {
+      const gone = [];
+      for (const e of entries) {
+        const i = at.get(e.target);
+        if (e.isIntersecting) { near.current.add(i); draw(i); continue; }
+        near.current.delete(i);
+        if (drawn.current.has(i)) { drawn.current.get(i).free(); drawn.current.delete(i); gone.push(i); }
       }
-    }, 250);
-    return () => { live = false; clearTimeout(t); };
-  }, [zoom, pageCount]);
+      if (gone.length) setShown(s => Object.fromEntries(Object.entries(s).filter(([k]) => !gone.includes(Number(k)))));
+    }, { root: scrollerOf(els[0]), rootMargin: '100% 0px' });
+    // What counts as read: a third of the page in sight, and its words drawn.
+    const eyes = new IntersectionObserver((entries) => {
+      for (const e of entries) {
+        const i = at.get(e.target);
+        if (e.isIntersecting) { inSight.current.add(i); noteSeen(i, pageCount); } else inSight.current.delete(i);
+      }
+    }, { threshold: 0.35 });
+    els.forEach((el) => { if (el) { io.observe(el); eyes.observe(el); } });
+    return () => { io.disconnect(); eyes.disconnect(); };
+  }, [pageCount, draw, noteSeen]);
+  // Shown larger: the pages near the screen again, once the pinch has settled.
+  useEffect(() => {
+    zoomRef.current = zoom;
+    if (!pageCount || zoom <= 1) return undefined;
+    const t = setTimeout(() => { [...near.current].sort((a, b) => a - b).forEach(draw); }, 250);
+    return () => clearTimeout(t);
+  }, [zoom, pageCount, draw]);
   useEffect(() => {
     if (!pageCount || !inViewCb.current || typeof IntersectionObserver === 'undefined') return undefined;
     const share = new Map();
@@ -140,20 +183,17 @@ export function PdfDoc({ url, file, zoom = 1, renderOverlay, onPageSeen, onPageC
     <div style={{ display: 'grid', gap: 26, justifyItems: 'center' }}>
       {pages.map((p, i) => (
         <div key={i}
-          ref={el => {
-            pageEls.current[i] = el;
-            if (!el || !onPageSeen || seenRef.current.has(i)) return;
-            const io = new IntersectionObserver(entries => {
-              if (entries.some(e => e.isIntersecting) && !seenRef.current.has(i)) {
-                seenRef.current.add(i);
-                onPageSeen(i, pages.length);
-                io.disconnect();
-              }
-            }, { threshold: 0.35 });
-            io.observe(el);
-          }}
+          ref={el => { pageEls.current[i] = el; }}
           style={{ position: 'relative', width: `${Math.round(zoom * 100)}%`, maxWidth, boxShadow: '0 2px 12px rgba(0,0,0,0.14)', borderRadius: 4, background: '#fff' }}>
-          <img src={p.dataUrl} alt={`Page ${i + 1}`} style={{ width: '100%', display: 'block', borderRadius: 4 }} draggable={false} />
+          {/* The page keeps its exact shape before it is drawn and after it is let go, so nothing on it ever moves. */}
+          <div style={{ width: '100%', aspectRatio: `${p.w} / ${p.h}`, position: 'relative' }} aria-busy={!shown[i] || undefined}>
+            {shown[i] === 'failed' ? (
+              <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 10, fontSize: 13, color: '#374151' }}>
+                This page could not be drawn.
+                <button type="button" className="secondary-btn" onClick={() => { setShown(s => { const n = { ...s }; delete n[i]; return n; }); draw(i); }}>Try Again</button>
+              </div>
+            ) : shown[i] ? <img src={shown[i]} alt={`Page ${i + 1}`} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', display: 'block', borderRadius: 4 }} draggable={false} /> : null}
+          </div>
           {(p.links || []).map((l, k) => (
             <a key={k} href={l.url} target="_blank" rel="noopener noreferrer" title={l.url} aria-label={`Open ${l.url}`}
               style={{ position: 'absolute', left: `${l.x * 100}%`, top: `${l.y * 100}%`, width: `${l.w * 100}%`, height: `${l.h * 100}%` }} />

@@ -21,6 +21,7 @@
 // "not available here" instead of throwing.
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api';
+import { listenForOpens } from './pushOpen';
 
 export const SW_URL = '/sw.js';
 
@@ -60,6 +61,7 @@ let registering = null;
 export function registerServiceWorker() {
   if (!hasWindow() || !('serviceWorker' in navigator)) return Promise.resolve(null);
   if (devWithoutOptIn()) return Promise.resolve(null);
+  listenForOpens();   // a tapped notification opens here, without loading the page again
   if (registration) return Promise.resolve(registration);
   if (!registering) {
     // updateViaCache 'none': the browser always asks the server for /sw.js,

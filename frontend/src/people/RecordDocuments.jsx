@@ -9,6 +9,7 @@ import HoldButton, { HOLD_RECORD_MS } from '../ui/HoldButton';
 import { SkeletonBlocks, ErrorBanner, Spinner } from '../components/AsyncState';
 import { DateField } from '../tasks/components';
 import { ensureStepUp, isStepUpRequired } from '../stepup/StepUp';
+import { openFile } from '../lib/openFile';
 
 // ── Documents (Phase 3) - private bucket, viewed via short-lived signed URLs ──
 // A certificate is filed under Certifications (people/Certifications.jsx, 12/10/2026), not here.
@@ -111,7 +112,7 @@ export function DocumentsSection({ employeeId, employee, onSent, onFiled, toastO
   // done the file opens; a check that was canceled says nothing (People
   // review, 12/29/2026).
   async function view(doc, checked = false) {
-    try { const { url } = await api.getDocUrl(doc.id); window.open(url, '_blank', 'noopener'); }
+    try { await openFile(() => api.getDocUrl(doc.id)); }
     catch (err) {
       if (!isStepUpRequired(err)) { toastErr(err?.message || 'Could not open document.'); return; }
       const up = checked ? { ok: false } : await ensureStepUp();

@@ -8,7 +8,7 @@ import { taskAssignees, taskStats } from '../lib';
 import { Card, LightBar, Donut, TrendArea, CustomChartsPanel } from './charts';
 import AnchoredMenu from '../../components/AnchoredMenu';
 import { useRowColorMap } from '../rowColorState';
-import { DateField, Modal, useIsMobile } from '../components';
+import { DateField, Modal, useIsMobile, useTouchUi } from '../components';
 import { useCanEditTask } from '../canEditTask';
 import { awaitingFirstDate, clearingStopsSeries, moveTaskToDay, readPaneOpen, unscheduledTasks, writePaneOpen } from '../calendarMove';
 import UnscheduledPane from './UnscheduledPane';
@@ -124,6 +124,7 @@ export function CalendarView({ tasks, onOpen, onCreate, store = null, lockedProj
   // The Unscheduled pane: open or collapsed per person (desktop), a sheet on
   // phones. Only the count is needed here; the pane sorts and searches.
   const isMobile = useIsMobile();
+  const touch = useTouchUi();   // no hover there: every day shows its +
   const withPane = !!store;
   const unscheduledCount = useMemo(() => (withPane ? unscheduledTasks(tasks).all.length : 0), [withPane, tasks]);
   // The person's stored choice, read again once their email is known (the
@@ -285,11 +286,12 @@ export function CalendarView({ tasks, onOpen, onCreate, store = null, lockedProj
               onDragOver={dragId ? (e) => { e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'; if (overIso !== iso) setOverIso(iso); } : undefined}
               onDragLeave={dragId ? (e) => { if (!e.currentTarget.contains(e.relatedTarget)) setOverIso((o) => (o === iso ? null : o)); } : undefined}
               onDrop={dragId ? (e) => { e.preventDefault(); const id = dragId; endDrag(); moveTask(id, iso); } : undefined}
-              style={{ borderBottom: `1px solid ${NX.border2}`, borderRight: `1px solid ${NX.border2}`, padding: 6, minHeight: weekly ? 320 : 104, background: over ? `${NX.primary}14` : inMonth ? NX.surface : NX.surface2, opacity: inMonth || over ? 1 : 0.6, boxShadow: over ? `inset 0 0 0 2px ${NX.primary}` : 'none', transition: 'background .1s' }}>
+              style={{ borderBottom: `1px solid ${NX.border2}`, borderRight: `1px solid ${NX.border2}`, padding: isMobile ? 4 : 6, minHeight: weekly ? 320 : 104, background: over ? `${NX.primary}14` : inMonth ? NX.surface : NX.surface2, opacity: inMonth || over ? 1 : 0.6, boxShadow: over ? `inset 0 0 0 2px ${NX.primary}` : 'none', transition: 'background .1s' }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                 <span style={{ display: 'inline-flex', width: 24, height: 24, alignItems: 'center', justifyContent: 'center', borderRadius: '50%', fontSize: 11, background: 'transparent', color: iso === todayIso ? NX.ink : NX.dim, boxShadow: iso === todayIso ? 'inset 0 0 0 2px var(--wk-live)' : 'none', fontWeight: iso === todayIso ? 700 : 600 }} aria-current={iso === todayIso ? 'date' : undefined}>{d.getDate()}</span>
-                {onCreate && inMonth && hoverDay === iso && (
-                  <button onClick={() => onCreate(iso)} title="Add Task" style={{ ...btn('ghost'), padding: 2, color: NX.faint }}><Plus size={14} /></button>
+                {onCreate && inMonth && (touch || hoverDay === iso) && (
+                  <button onClick={() => onCreate(iso)} title="Add Task" aria-label={`Add Task on ${formatDate(iso)}`}
+                    style={{ ...btn('ghost'), padding: 2, color: NX.faint, ...(touch ? { flex: 1, minWidth: 0, minHeight: 24, justifyContent: 'flex-end', border: 'none', padding: 0 } : null) }}><Plus size={14} /></button>
                 )}
               </div>
               <div style={{ marginTop: 4, display: 'flex', flexDirection: 'column', gap: 3 }}>

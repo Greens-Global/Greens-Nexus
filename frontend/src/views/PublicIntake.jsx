@@ -11,6 +11,7 @@ import { UsDateInput } from '../ui/DateInput';
 import { localTodayISO } from '../tasks/components';
 import { GENDERS } from '../lib/genders';
 import HireUploads from './HireUploads';
+import { dropIntake, keepIntake, keptIntake } from '../lib/intakeDraft';
 
 // ── A new hire's details form - /intake/{token} (Oct 14) ────────────────────
 // Neil: "make a Nexus workflow that collects this data ... a massive intake
@@ -89,6 +90,7 @@ export default function PublicIntake({ token, preview, edit, inPacket = false, o
   const [back, setBack] = useState(false);           // Back To My Details, from the upload step
   const [changed, setChangedState] = useState(false);
   const setChanged = (on) => { setChangedState(on); onChanged?.(on); };
+  const [askAgain, setAskAgain] = useState([]);      // answered before the page loaded again, and never kept (lib/intakeDraft.js)
   const [dragging, setDragging] = useState('');
   const [over, setOver] = useState('');              // the question (or section) a dragged one would land on
 
@@ -98,9 +100,13 @@ export default function PublicIntake({ token, preview, edit, inPacket = false, o
       .then(p => {
         setPage(p);
         const known = p.prefill || {};
-        setV({ first_name: p.firstName || '', last_name: p.lastName || '', phone: p.phone || '', ...known,
-          dob: known.dob ? formatDate(known.dob, '', undefined, 'MM/DD/YYYY') : '', answers: p.answers || {} });
-        setSameAddress(!known.permanent_address || known.permanent_address === known.address);
+        // Their own typing from before the phone dropped the page; an edit starts from what was sent.
+        if (!edit && (p.state !== 'open' || p.detailsSaved)) dropIntake(token);
+        const mine = edit ? null : keptIntake(token);
+        setV({ first_name: p.firstName || '', last_name: p.lastName || '', phone: p.phone || '', ...known, ...(mine?.plain || {}),
+          dob: known.dob ? formatDate(known.dob, '', undefined, 'MM/DD/YYYY') : '', answers: { ...(p.answers || {}), ...(mine?.answers || {}) } });
+        setSameAddress(mine ? mine.sameAddress : !known.permanent_address || known.permanent_address === known.address);
+        setAskAgain((mine?.again || []).filter(k => !(k === 'dob' ? known.dob : (p.savedPrivate || []).includes(k))));
         setChanged(false);
       })
       .catch(e => setError(e.message || 'This link is not valid - please contact HR.'));
@@ -116,6 +122,10 @@ export default function PublicIntake({ token, preview, edit, inPacket = false, o
   const toAnswer = [...[...keys].filter(k => required.has(k) && !(k === 'permanent_address' && sameAddress)), ...docForm.filter(f => f.type !== 'heading' && f.required && !f.saved).map(f => `a:${f.key}`)];
   const answered = toAnswer.filter(k => (k.startsWith('a:') ? String(v.answers?.[k.slice(2)] || '').trim() : String(v[k] || '').trim())).length;
 
+  useEffect(() => {
+    if (changed && !edit && !preview) keepIntake(token, v, sameAddress, docForm);
+  }, [changed, edit, preview, token, v, sameAddress, docForm]);
+
   async function submit(e) {
     e.preventDefault();
     if (preview) return;
@@ -125,6 +135,7 @@ export default function PublicIntake({ token, preview, edit, inPacket = false, o
     const values = { ...typed, same_address: sameAddress };
     try {
       const out = edit ? await publicIntake.editSave(token, values) : await submitPublicIntake(token, values);
+      if (!edit) { dropIntake(token); setChanged(false); }
       // Submit And Continue (Pranshu, 11/04/2026): the hiring packet opens in the same flow - no second email.
       if (out?.signUrl) { window.location.assign(out.signUrl); return; }
       if (!edit && page.documents?.length) { setPage(await fetchPublicIntake(token)); setBack(false); window.scrollTo?.(0, 0); }
@@ -230,6 +241,7 @@ export default function PublicIntake({ token, preview, edit, inPacket = false, o
       )}
     </>);
   };
+  const stillToType = askAgain.filter(k => (std.has(k) || own.has(k)) && !String((k === 'dob' ? v.dob : v.answers?.[k]) || '').trim());
   const layout = sectionsOf(page);
   const drop = (to) => (e) => {
     e.preventDefault(); e.stopPropagation();
@@ -275,6 +287,11 @@ export default function PublicIntake({ token, preview, edit, inPacket = false, o
           : <>HR uses these to prepare {DOCS_FOR[page.kind] || 'your hiring documents'}{page.role ? <> for <b>{page.role}</b></> : null}. You will sign {page.kind === 'promotion' ? 'it' : 'them'} in a separate email.</>}
         {page.expiresOn && !edit ? ` This link works through ${formatDate(page.expiresOn)}.` : ''}
       </div>
+      {stillToType.length > 0 && !inPacket && !onArrange && (
+        <div role="status" data-ask-again style={{ fontSize: 13, color: ink, marginTop: 10, lineHeight: 1.55 }}>
+          Your answers are still here. For your privacy this page does not keep everything - please enter again: {stillToType.map(label).join(', ')}.
+        </div>
+      )}
       {toAnswer.length > 0 && !inPacket && !onArrange && (
         <div style={{ marginTop: 12 }}>
           <div style={{ height: 6, borderRadius: 3, background: 'var(--mist, #eef0f2)', overflow: 'hidden' }}>

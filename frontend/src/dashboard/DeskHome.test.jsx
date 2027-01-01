@@ -12,7 +12,7 @@ vi.mock('@azure/msal-react', () => ({ useMsal: () => ({ accounts: [{ name: 'Neil
 const role = vi.hoisted(() => ({ can: () => false, actingAs: null, myHomeZone: '' }));
 vi.mock('../contexts/RoleContext', () => ({ useRole: () => role }));
 vi.mock('../contexts/NotificationContext.jsx', () => ({ useNotifications: () => ({ openPanel }) }));
-vi.mock('../lib/useTimeStatus', () => ({ useTimeStatus: () => ({ status: null, reload: vi.fn() }) }));
+vi.mock('../lib/useTimeStatus', () => ({ useTimeStatus: () => ({ status: null, reload: vi.fn() }), savedLine: () => '' }));
 vi.mock('./QuickActionModals.jsx', () => ({ default: () => null }));
 vi.mock('./essentials/ClockedInSheet.jsx', () => ({ default: ({ onClose }) => <div data-testid="who-is-in"><button onClick={onClose}>Close</button></div> }));
 

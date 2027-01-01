@@ -23,6 +23,7 @@ import {
   previewKindFor,
 } from './lib';
 import { BODY, ELLIPSIS, HEADING, Loading, OpenInEgnyte, ProblemNote } from './ui';
+import PdfFrame from '../components/PdfFrame';
 
 // The sheet fills most of the viewport because these are plans and scans - a
 // polite little dialog would defeat the point of viewing them here at all.
@@ -188,7 +189,7 @@ export default function EgnytePreview({
         }
         const url = URL.createObjectURL(blob);
         urlRef.current = url;
-        setState({ loading: false, url, text: '', error: '' });
+        setState({ loading: false, url, blob, text: '', error: '' });
       })
       .catch(err => {
         if (!alive) return;
@@ -301,9 +302,10 @@ export default function EgnytePreview({
             // What actually keeps this safe is upstream: the server decides the
             // blob's content type and will only ever answer application/pdf for
             // a .pdf, so this frame cannot be handed markup to execute.
-            <iframe
+            // On a phone the pages are drawn instead (components/PdfFrame.jsx).
+            <PdfFrame
               title={file.name}
-              src={state.url}
+              blob={state.blob}
               style={{ width: '100%', height: '100%', border: 'none', display: 'block' }}
             />
           ) : kind === 'image' ? (

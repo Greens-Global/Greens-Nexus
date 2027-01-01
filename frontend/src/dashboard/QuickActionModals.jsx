@@ -12,13 +12,15 @@ import { api } from '../api';
 import { sendMail, createEvent } from '../m365';
 import { TasksProvider } from '../tasks/TasksContext';
 import TaskCreate from '../tasks/TaskCreate';
-import { PersonSelect, Modal } from '../tasks/components';
+import { PersonSelect, Modal, useTouchUi } from '../tasks/components';
 import { useUnsavedGuard } from '../lib/useUnsavedGuard';
 import UnsavedChangesPrompt from '../components/UnsavedChangesPrompt';
 // "Add Personal Link" is the Links tab's own form (src/links/), not a copy.
 import { PersonalLinkComposer } from '../links/personalLinkModal.jsx';
 import { useVisualViewport } from '../lib/useVisualViewport';
 import { useIsMobile } from '../lib/useIsMobile';
+import { useBackToClose } from '../lib/useBackToClose';
+import { useScrollLock } from '../lib/useScrollLock';
 import { DateTimeInput } from '../ui/DateInput';
 
 // Portaled to <body>: the composers are opened from inside a dashboard tile,
@@ -26,8 +28,12 @@ import { DateTimeInput } from '../ui/DateInput';
 // over by later tiles) whenever an ancestor sets a transform / contain.
 // Pinned to the visual viewport (lib/useVisualViewport.js) so with the phone
 // keyboard up the card, and its Send button, stay on screen.
+// The phone's Back is the X: it asks about typed work first (`onClose` is the
+// form's guarded close), and a Discard closes the form, not the screen under it.
 const Overlay = ({ children, onClose }) => {
   const vv = useVisualViewport();
+  useBackToClose(useTouchUi(), onClose);
+  useScrollLock(useIsMobile());
   return createPortal(
     <div data-testid="quick-action-overlay" onClick={e => { if (e.target === e.currentTarget) onClose(); }}
       style={{ position: 'fixed', ...(vv ? { left: 0, right: 0, top: vv.top, height: vv.height } : { inset: 0 }), background: 'rgba(0,0,0,0.5)', zIndex: 1400, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, paddingBottom: 16 + (vv?.clear || 0), boxSizing: 'border-box' }}>

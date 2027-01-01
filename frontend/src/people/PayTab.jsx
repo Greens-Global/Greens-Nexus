@@ -15,6 +15,7 @@ import { useTabDraft } from './useTabDraft';
 import { Row, TabHead, Field, EditWords, TabSaveRow, ReadFacts, SecretValue } from './shared';
 import { BOX, DATE_BOX, GRID, HINT, maskId } from './lib';
 import { formatHoursWords } from '../lib/hoursText';
+import { openFile } from '../lib/openFile';
 
 // ── Pay & Benefits (HR Section B - gated by hr_comp grant / owner) ───────────
 // Read and edited in place (11/03/2026; it was the Pay, Benefits & Bank
@@ -243,7 +244,7 @@ export default function PayTab({ employee, readOnly = false, onGoCompliance, toa
     finally { setStubBusy(false); if (stubFileRef.current) stubFileRef.current.value = ''; }
   };
   const openStub = async (id) => {
-    try { const { url } = await api.getDocUrl(id); window.open(url, '_blank', 'noopener'); }
+    try { await openFile(() => api.getDocUrl(id)); }
     catch (e) { toastErr?.(e?.message || 'Could not open the paystub.'); }
   };
   // One record, gone for good: held on its row (HOLD_RECORD_MS); a refusal shows under the button.

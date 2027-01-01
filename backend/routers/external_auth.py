@@ -506,6 +506,19 @@ class LoginVerifyIn(BaseModel):
 
 # ── activation (invite link) ─────────────────────────────────────────────────
 
+def _code_waiting(db, email: str) -> dict:
+    """Which code the activation page should ask for when it is opened again
+    while one is still good (01/01/2027: the emailed code is read in the mail
+    app, and the page came back offering only a new one, which ends it). Only
+    the step and the way it was sent - what the page already showed when it
+    sent it, never the code."""
+    for purpose, step in (("activate2", "phone"), ("activate", "code")):
+        row = _live_code_row(db, email, purpose)
+        if row:
+            return {"codeStep": step, "codeChannel": row.channel or "email"}
+    return {"codeStep": "", "codeChannel": ""}
+
+
 @router.post("/activate/lookup")
 def activate_lookup(body: TokenIn, request: Request):
     """Validate an invite token and return what the activation page shows.
@@ -538,6 +551,7 @@ def activate_lookup(body: TokenIn, request: Request):
             "phoneVerified": bool((getattr(emp, "phone_verified_at", "") or "").strip()),
             "signedInAs": signed_in_as,
             "sessionConflict": conflict,
+            **_code_waiting(db, target),
         }
     finally:
         db.close()

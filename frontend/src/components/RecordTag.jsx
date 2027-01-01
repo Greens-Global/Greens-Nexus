@@ -6,18 +6,14 @@
 import { ClipboardList, Paperclip } from 'lucide-react';
 import { api } from '../api';
 import { formatDateTime } from '../lib/datetime';
+import { openFile } from '../lib/openFile';
 
 export default function RecordTag({ recs, batches = [], toastErr }) {
   if (!recs?.length) return null;
   const byId = Object.fromEntries((batches || []).map((b) => [b.id, b]));
   const open = async (id) => {
-    // The tab opens before the fetch so the browser does not treat it as a pop-up.
-    const tab = window.open('', '_blank');
-    if (tab) tab.opener = null;   // the document never reaches back into Nexus
-    try {
-      const r = await api.timeRecordSourceDocUrl(id);
-      if (tab && r?.url) tab.location.href = r.url; else if (r?.url) window.open(r.url, '_blank', 'noopener');
-    } catch (e) { tab?.close(); toastErr?.(e?.message || 'Could not open the source document.'); }
+    try { await openFile(() => api.timeRecordSourceDocUrl(id)); }
+    catch (e) { toastErr?.(e?.message || 'Could not open the source document.'); }
   };
   return (
     <span data-record-tag style={{ display: 'grid', gap: 2 }}>

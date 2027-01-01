@@ -14,6 +14,7 @@ import { NEXUS_FIELDS, applyBlanks, companySignerOf, findBlanks, findSection, fi
 import { countersignFor, existingBlank, existingTokens, findSamples, personLineFor } from '../lib/wordSamples';
 import { Spinner } from './AsyncState';
 import UploadReview from './hiring/UploadReview';
+import { openFile } from '../lib/openFile';
 
 const lbl = { fontSize: 11, fontWeight: 700, color: 'var(--muted)', display: 'block', margin: '14px 0 5px', textTransform: 'uppercase', letterSpacing: '.04em' };
 const th = { fontSize: 11, fontWeight: 700, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '.05em', textAlign: 'left', padding: '7px 8px', borderBottom: '1px solid var(--line)', position: 'sticky', top: 0, background: 'var(--card)' };
@@ -206,8 +207,7 @@ export default function WordTemplateWizard({ categories, onClose, onOpen, toastE
   }
   async function preview() {
     try {
-      const { blob } = await api.renderPacketPreview({ template_id: created.id, entity_id: '', flow: [] });
-      window.open(URL.createObjectURL(blob), '_blank', 'noopener');
+      await openFile(() => api.renderPacketPreview({ template_id: created.id, entity_id: '', flow: [] }));
     } catch (e) { toastErr?.(e?.message || 'Could not render the preview.'); }
   }
 

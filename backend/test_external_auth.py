@@ -206,6 +206,24 @@ class TestActivation(_Base):
         self.assertEqual(self.client.post("/external-auth/activate/lookup",
                                           json={"token": "x" * 64}).status_code, 404)
 
+    def test_lookup_says_which_code_is_still_good_and_never_the_code(self):
+        # 01/01/2027: the page opened again after the email was read asks for
+        # THAT code - sending another one would have ended it.
+        self._enroll(phone="+14155551234")
+        token = self._token()
+        look = lambda: self.client.post("/external-auth/activate/lookup", json={"token": token})  # noqa: E731
+        self.assertEqual((look().json()["codeStep"], look().json()["codeChannel"]), ("", ""))
+        self.client.post("/external-auth/activate/send-code", json={"token": token, "channel": "email"})
+        row = self._code_rows("activate")[-1]
+        r = look()
+        self.assertEqual((r.json()["codeStep"], r.json()["codeChannel"]), ("code", "email"))
+        self.assertNotIn(row.code_hash, r.text)
+        self.assertNotIn(row.code_hash.split("$")[-1], r.text)
+        # Too many wrong tries end the code: nothing is offered for it again.
+        for _ in range(5):
+            self.client.post("/external-auth/activate/verify", json={"token": token, "code": "000000"})
+        self.assertEqual(look().json()["codeStep"], "")
+
     def test_sms_activation_verifies_phone_and_mints_session(self):
         self._enroll(phone="+14155551234")
         token = self._token()

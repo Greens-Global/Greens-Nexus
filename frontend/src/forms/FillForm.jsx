@@ -32,7 +32,7 @@ import { Camera, Upload, X, MapPin, PenTool, QrCode, Star, Plus, Trash2, Check, 
 import { api } from '../api';
 import { Modal, DateField, TimeField } from '../tasks/components';
 import TypedFieldInput from '../components/TypedFieldInput';
-import { storeTaskFile, filesFromPaste, dataUrlToFile } from '../tasks/lib';
+import { filesFromPaste, dataUrlToFile } from '../tasks/lib';
 import { getPosition } from '../lib/geoPosition';
 import { useIsMobile } from '../lib/useIsMobile';
 import { useVisualViewport } from '../lib/useVisualViewport';
@@ -46,7 +46,7 @@ import { useFieldCheck, FieldNote } from '../ui/FieldCheck';
 import { groupLabel } from './formsModel';
 import { loadDraft, saveDraft, clearDraft, newEntryKey, hasContent, draftNotice } from './formDraft';
 import { useRole } from '../contexts/RoleContext';
-import { loadForm, keepPhoto, dropHeldPhotos, queueEntry, unanswered } from './formsOffline';
+import { loadForm, takeFile, dropHeldPhotos, queueEntry, unanswered } from './formsOffline';
 import { isOffline, blobIdsIn, blobIdOf, deleteBlob } from '../lib/offline/store';
 import HeldImage from '../components/offline/HeldImage';
 import SyncState from '../components/offline/SyncState';
@@ -55,7 +55,6 @@ import SyncState from '../components/offline/SyncState';
 // signature field is tapped, so a form with none never fetches that chunk.
 const SignaturePad = lazy(() => import('../components/ESign').then((m) => ({ default: m.SignaturePad })));
 
-const FOLDER = (entryKey) => `forms/${entryKey}`;
 const GPS_MS = 9000;
 const label = { display: 'block', fontSize: 13, fontWeight: 600, color: NX.ink, marginBottom: 5 };
 const hint = { fontSize: 12, color: NX.dim, marginTop: 4, lineHeight: 1.45 };
@@ -78,21 +77,33 @@ function PhotoField({ value, onChange, entryKey, phone, disabled, label: name = 
   const urls = Array.isArray(value) ? value : [];
   const camRef = useRef(null);
   const fileRef = useRef(null);
-  const [uploads, setUploads] = useState([]);   // [{id, name, progress, error}]
+  const [uploads, setUploads] = useState([]);   // [{id, file, progress, error, ref, stop}] - `ref`: the held copy the answer already shows
+  const here = useRef(true);
+  useEffect(() => { here.current = true; return () => { here.current = false; }; }, []);
   const add = useCallback((files) => {
     for (const file of Array.from(files || [])) {
       if (!file.type?.startsWith('image/')) continue;
       const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-      setUploads((u) => [...u, { id, name: file.name, progress: 0 }]);
+      const stop = new AbortController();
+      const note = (patch) => setUploads((u) => u.map((x) => (x.id === id ? { ...x, ...patch } : x)));
+      const list = (fn) => onChange((prev) => fn(Array.isArray(prev) ? prev : []));
+      setUploads((u) => [...u, { id, file, progress: 0, stop }]);
       onUploading?.(1);   // Send waits for it (FillForm)
-      const append = (url) => { if (url) onChange((prev) => [...(Array.isArray(prev) ? prev : []), url]); };
-      // No signal: the photo is held on the phone and uploads with the entry.
-      const hold = () => keepPhoto(file, entryKey).then(append);
-      (isOffline() ? hold()
-        : storeTaskFile(file, (p) => setUploads((u) => u.map((x) => (x.id === id ? { ...x, progress: p } : x))), FOLDER(entryKey))
-          .then(append, (e) => (e?.isNetworkError ? hold() : Promise.reject(e))))
-        .then(() => setUploads((u) => u.filter((x) => x.id !== id)))
-        .catch((e) => setUploads((u) => u.map((x) => (x.id === id ? { ...x, error: e?.message || 'upload failed' } : x))))
+      let held = '';
+      // On the phone first, then up; with no signal it stays there and
+      // uploads with the entry (formsOffline.takeFile).
+      takeFile(file, entryKey, { signal: stop.signal, onProgress: (p) => note({ progress: p }),
+        onHeld: (ref) => { held = ref; note({ ref }); list((prev) => [...prev, ref]); } })
+        .then((value) => {
+          if (!held) list((prev) => [...prev, value]);
+          else if (value !== held && here.current) { list((prev) => prev.map((u) => (u === held ? value : u))); deleteBlob(blobIdOf(held)); }
+          setUploads((u) => u.filter((x) => x.id !== id));
+        })
+        .catch((e) => {
+          if (held) list((prev) => prev.filter((u) => u !== held));
+          if (e?.cancelled) setUploads((u) => u.filter((x) => x.id !== id));
+          else note({ ref: '', error: e?.message || 'upload failed' });
+        })
         .finally(() => onUploading?.(-1));
     }
   }, [entryKey, onChange, onUploading]);
@@ -102,25 +113,44 @@ function PhotoField({ value, onChange, entryKey, phone, disabled, label: name = 
     <div onPaste={onPaste} tabIndex={0} className="nx-paste-zone" role="group" aria-label={phone ? name : `${name} - press Ctrl+V to paste a screenshot`}>
       {(urls.length > 0 || uploads.length > 0) && (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(88px, 1fr))', gap: 8, marginBottom: 10 }}>
-          {urls.map((u, i) => (
+          {urls.map((u, i) => {
+            const up = uploads.find((x) => x.ref === u);   // on the phone, still going up
+            return (
             <div key={u} style={{ position: 'relative', aspectRatio: '1', borderRadius: 10, overflow: 'hidden', border: `1px solid ${NX.border}` }}>
               <HeldImage src={u} alt={`Photo ${i + 1}`} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
               {!disabled && (
-                <button type="button" aria-label={`Remove photo ${i + 1}`} onClick={() => { onChange(urls.filter((x) => x !== u)); if (blobIdOf(u)) deleteBlob(blobIdOf(u)); }}
+                <button type="button" aria-label={`Remove photo ${i + 1}`} onClick={() => { up?.stop.abort(); onChange(urls.filter((x) => x !== u)); if (blobIdOf(u)) deleteBlob(blobIdOf(u)); }}
                   style={{ position: 'absolute', top: 4, right: 4, width: phone ? 28 : 22, height: phone ? 28 : 22, padding: phone ? 6 : 0, borderRadius: '50%', border: 'none', background: 'rgba(17,24,39,0.7)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}>
                   <X size={phone ? 14 : 12} />
                 </button>
               )}
+              {up && (
+                <span role="status" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, padding: '3px 6px', fontSize: 11, fontWeight: 600, textAlign: 'center', background: 'rgba(17,24,39,0.7)', color: '#fff' }}>
+                  {Math.round((up.progress || 0) * 100)}%
+                </span>
+              )}
             </div>
-          ))}
-          {uploads.map((u) => (
+            );
+          })}
+          {uploads.filter((u) => !u.ref).map((u) => (
             <div key={u.id} role="status" style={{ aspectRatio: '1', borderRadius: 10, border: `1px dashed ${u.error ? NX.red : NX.border}`, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 4, fontSize: 11, color: u.error ? NX.redInk : NX.dim, padding: 6, textAlign: 'center' }}>
-              {u.error ? <>Failed<button type="button" onClick={() => setUploads((l) => l.filter((x) => x.id !== u.id))} style={{ ...btn('ghost'), padding: '2px 6px', fontSize: 11 }}>Dismiss</button></>
-                : <><Spinner size="inline" /> {Math.round((u.progress || 0) * 100)}%</>}
+              {u.error ? (
+                <>
+                  <span title={u.error}>Failed</span>
+                  <button type="button" onClick={() => { setUploads((l) => l.filter((x) => x.id !== u.id)); add([u.file]); }} style={{ ...btn('ghost'), padding: '2px 6px', fontSize: 12, ...(phone ? { minHeight: 32 } : null) }}>Retry</button>
+                  <button type="button" onClick={() => setUploads((l) => l.filter((x) => x.id !== u.id))} style={{ ...btn('ghost'), padding: '2px 6px', fontSize: 11 }}>Dismiss</button>
+                </>
+              ) : (
+                <>
+                  <span><Spinner size="inline" /> {Math.round((u.progress || 0) * 100)}%</span>
+                  <button type="button" onClick={() => u.stop.abort()} style={{ ...btn('ghost'), padding: '2px 6px', fontSize: 12, ...(phone ? { minHeight: 32 } : null) }}>Cancel</button>
+                </>
+              )}
             </div>
           ))}
         </div>
       )}
+      {[...new Set(uploads.map((u) => u.error).filter(Boolean))].map((why) => <div key={why} role="alert" style={{ ...errStyle, margin: '0 0 8px' }}>{why}</div>)}
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         <button type="button" style={chip(phone)} disabled={disabled} onClick={() => camRef.current?.click()}><Camera size={14} /> Take a Photo</button>
         <button type="button" style={chip(phone)} disabled={disabled} onClick={() => fileRef.current?.click()}><Upload size={14} /> Upload</button>
@@ -252,10 +282,10 @@ function SignatureField({ value, onChange, entryKey, disabled, signerName, phone
     if (!file) { setErr('The signature could not be saved - try again.'); return; }
     setBusy(true); setErr('');
     onUploading?.(1);
-    const hold = () => keepPhoto(file, entryKey);   // no signal: held on the phone
-    (isOffline() ? hold() : storeTaskFile(file, null, FOLDER(entryKey)).catch((e) => (e?.isNetworkError ? hold() : Promise.reject(e))))
-      .then((url) => { if (url) onChange(url); else setErr('The signature could not be uploaded - try again.'); })
-      .catch((e) => setErr(e?.message || 'The signature could not be uploaded - try again.'))
+    // On the phone first, then up (formsOffline.takeFile), like a photo.
+    takeFile(file, entryKey, { onHeld: onChange })
+      .then((value) => { onChange(value); })
+      .catch((e) => { onChange(''); setErr(e?.message || 'The signature could not be uploaded - try again.'); })
       .finally(() => { setBusy(false); onUploading?.(-1); });
   };
   return (

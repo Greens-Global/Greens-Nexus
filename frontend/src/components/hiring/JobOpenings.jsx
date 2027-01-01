@@ -26,6 +26,9 @@ import { Modal, DateField, PersonSelect } from '../../tasks/components';
 import { StatusLabel } from '../StatusLabel';
 import { SkeletonBlocks, ErrorBanner, Spinner } from '../AsyncState';
 import { formatDate } from '../../lib/datetime';
+import { copyText } from '../../lib/copyText';
+import { openTabNow } from '../../lib/openFile';
+import { isTouchScreen } from '../../lib/touch';
 import { currencyOptions } from '../../asset/lib/currency';
 import { usePeopleDirectory } from '../../lib/queries';
 import JobDescription from './JobDescription';
@@ -44,10 +47,6 @@ const MOVES = {
 };
 const FL = { fontSize: 11, fontWeight: 700, color: 'var(--muted)', display: 'block', marginBottom: 5, letterSpacing: '.04em', textTransform: 'uppercase' };
 const hint = { fontSize: 12, color: 'var(--muted)', marginTop: 4 };
-
-async function copyText(text) {
-  try { await navigator.clipboard.writeText(text); return true; } catch { return false; }
-}
 
 // `focusId`: a headcount request's Open In Hiring - only that opening is
 // listed (Show All brings the rest back) and its editor opens.
@@ -186,17 +185,21 @@ export function OpeningEditor({ o, canSeePay, onClose, onSaved, toastOk, toastEr
   const togglePay = () => save({ show_pay: !o.showPay }, o.showPay ? 'Pay hidden from the careers page.' : 'Pay shown on the careers page.');
 
   async function postOn(board) {
+    // A phone opens a tab, and takes a copy, only from the tap itself; a computer copies first (a tab in front stops its copy).
+    let posting = null;
+    const load = () => (posting ||= api.openingPosting(o.id).then(p => ({ p, b: (p.boards || []).find(x => x.id === board) })));
+    const copied = copyText(() => load().then(({ p, b }) => (b?.mode === 'copy' ? p.text : ''))).catch(() => false);
+    const tab = isTouchScreen() ? openTabNow() : null;
     try {
-      const p = await api.openingPosting(o.id);
-      const b = (p.boards || []).find(x => x.id === board);
-      if (!b) return;
+      const { p, b } = await load();
+      if (!b) { tab?.close(); return; }
       if (b.mode === 'copy') {
-        const ok = await copyText(p.text);
+        const ok = await copied;
         if (ok) toastOk?.(`Posting copied - paste it into ${b.name}'s job form.${p.listed ? '' : ' Open the opening first so the apply link works.'}`);
         else toastErr?.('Could not copy the posting.');
       }
-      window.open(b.url, '_blank', 'noopener,noreferrer');
-    } catch (e) { toastErr?.(e?.message || 'Could not prepare the posting.'); }
+      if (tab) tab.go(b.url); else window.open(b.url, '_blank', 'noopener,noreferrer');
+    } catch (e) { tab?.close(); toastErr?.(e?.message || 'Could not prepare the posting.'); }
   }
 
   const viewOnly = o.canEdit === false;          // a People viewer reads it; the server refuses a change

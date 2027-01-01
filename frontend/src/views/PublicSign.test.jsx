@@ -134,6 +134,25 @@ describe('Nexus Sign external signing page', () => {
     expect(await screen.findByPlaceholderText('000000')).toBeTruthy();
   });
 
+  it('takes the code already sent when the page is opened again, without sending another', async () => {
+    sessionStorage.clear();
+    queue.push(otpPayload);
+    const first = render(<PublicSign token="tok-secret" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'I Already Have a Code' }));
+    expect(screen.getByPlaceholderText('000000')).toBeTruthy();
+    expect(calls.some(c => c.url.endsWith('/otp/request'))).toBe(false);
+    queue.push({ channel: 'email', masked: 'd••••@partner.example', expiresIn: 600 });
+    fireEvent.click(screen.getByRole('button', { name: 'Send a new code' }));
+    await screen.findByText('d••••@partner.example');
+    first.unmount();
+    expect(JSON.stringify({ ...sessionStorage })).not.toContain('tok-secret');
+    queue.push(otpPayload);
+    render(<PublicSign token="tok-secret" />);                       // back from the mail app: the box, not Send Code
+    expect(await screen.findByPlaceholderText('000000')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Send Code$/ })).toBeNull();
+    sessionStorage.clear();
+  });
+
   it('keeps the copy-to-read link available while gated (UETA section 8)', async () => {
     // Fetched, not linked: the server's copyUrl can be relative, and a
     // relative link resolves against the SPA origin - which is how this

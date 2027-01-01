@@ -201,3 +201,52 @@ describe('a field ticket and its signature with no signal', () => {
     expect(uploads).toBe(3);
   });
 });
+
+// 01/01/2027: with one bar the browser says "online", and a photo used to go
+// up straight from memory - an app closed halfway took it with it.
+describe('a photo is on the phone before it is sent', () => {
+  it('an app closed mid-upload still has it, and the next launch sends it once', async () => {
+    const { uploadConstructionMedia } = await import('./lib/upload');
+    uploadConstructionMedia.mockImplementationOnce(() => new Promise(() => {}));   // the upload never finishes
+    co.addJobPhoto(project, photo('slab'));
+    await waitFor(() => expect(uploadConstructionMedia).toHaveBeenCalledTimes(1));
+    expect(status.getStatus().waiting).toBe(0);          // nothing to worry anybody with while it goes up
+    ob._resetOutbox();                                   // the app is gone; a new one starts
+    co.registerConstructionKinds();
+    api.addJobMedia.mockResolvedValue({ id: 'm1' });
+    await ob.startOutbox();
+    await waitFor(() => expect(api.addJobMedia).toHaveBeenCalledTimes(1));
+    expect(api.addJobMedia.mock.calls[0][1].url).toMatch(/slab\.jpg$/);
+  });
+
+  it('one that lands leaves nothing on the list, and its file goes', async () => {
+    api.addJobMedia.mockResolvedValue({ id: 'm1' });
+    expect(await co.addJobPhoto(project, photo('a'))).toEqual({ result: { id: 'm1' } });
+    expect(await ob.listEntries()).toEqual([]);
+    expect(await idb.getAll('blobs')).toEqual([]);
+    expect(api.addJobMedia.mock.calls[0][2].headers['Idempotency-Key']).toBe(api.addJobMedia.mock.calls[0][1].id);
+  });
+
+  it('what is made behind it goes after it, in order', async () => {
+    const { uploadConstructionMedia } = await import('./lib/upload');
+    let finish;
+    uploadConstructionMedia.mockImplementationOnce(() => new Promise((r) => { finish = r; }));
+    api.addJobMedia.mockImplementation(async (_id, body) => ({ id: body.url }));
+    const first = co.addJobPhoto(project, photo('one'));
+    await waitFor(() => expect(finish).toBeTruthy());
+    const second = await co.addJobPhoto(project, photo('two'));
+    expect(second.queued).toBeTruthy();
+    expect(api.addJobMedia).not.toHaveBeenCalled();
+    finish({ error: null, payload: { url: 'https://s/one.jpg' } });
+    await first;
+    await waitFor(() => expect(api.addJobMedia).toHaveBeenCalledTimes(2));
+    expect(api.addJobMedia.mock.calls.map((c) => c[1].url)).toEqual(['https://s/one.jpg', expect.stringMatching(/two\.jpg$/)]);
+  });
+
+  it('under Act As nothing is kept: it goes straight up', async () => {
+    _setIdentity({ email: 'crew@greensglobal.com', actAs: 's1' });
+    api.addJobMedia.mockResolvedValue({ id: 'm1' });
+    expect(await co.addJobPhoto(project, photo('a'))).toEqual({ result: { id: 'm1' } });
+    expect(await idb.getAll('blobs')).toEqual([]);
+  });
+});

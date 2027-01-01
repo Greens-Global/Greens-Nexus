@@ -22,6 +22,7 @@ import { costPerHourExplain } from './compensationExplain';
 import { ExplainFigure } from './ExplainPanel';
 import { DrillAmount, linkBtn, LoadingDots, pctOf } from './CompensationPanels';
 import { WarnMark } from './warnMark';
+import SideScroll from '../../ui/SideScroll';
 
 // One person on a page of their own (Neil, 12/17/2026: "see an individual
 // employee in a very clear manner. Maybe a table is not the best way once we
@@ -140,7 +141,7 @@ export default function CompensationPerson({
   const print = async () => {
     setPrinting(true);
     setPrintError('');
-    try { printPdf(await linesFile(table(), 'pdf')); } catch (e) { setPrintError(e?.message || 'Could not build the page to print.'); } finally { setPrinting(false); }
+    try { await printPdf(() => linesFile(table(), 'pdf')); } catch (e) { setPrintError(e?.message || 'Could not build the page to print.'); } finally { setPrinting(false); }
   };
 
   // ── What an amount opens.
@@ -340,7 +341,7 @@ export default function CompensationPerson({
                 ) : !anyBonus ? (
                   <p className="acct-cp-after">No bonus has been paid to {first}.</p>
                 ) : (
-                  <table className="acct-cp-table">
+                  <SideScroll><table className="acct-cp-table">
                     <thead><tr><th style={{ width: 150 }}>Year</th><th>Reason, Where Nexus Has One</th><th className="num">Amount</th>{usd && <th className="num" style={{ width: 150 }}>Of Base Pay Then</th>}</tr></thead>
                     <tbody>
                       {bonusYears.flatMap((y) => {
@@ -364,7 +365,7 @@ export default function CompensationPerson({
                         ];
                       })}
                     </tbody>
-                  </table>
+                  </table></SideScroll>
                 )}
                 {anyBonus && <p className="acct-cp-after">An amount is the ledger&apos;s and opens its lines. A reason is there when the bonus was added on a Time Sheet in Nexus.</p>}
                 {peersLine && (
@@ -416,7 +417,7 @@ export default function CompensationPerson({
               <p className="acct-cp-after">{who.code ? `The ledger carries nothing for ${first} in any year.` : `${first} has no employee ID yet, so the ledger cannot be read for them.`}</p>
             ) : (
               <>
-                <table className="acct-cp-table" aria-busy={read.loading}>
+                <SideScroll><table className="acct-cp-table" aria-busy={read.loading}>
                   <thead><tr><th style={{ width: 190 }}>Year</th><th className="num">Rate at Year End</th><th className="num">Paid to {first}</th><th className="num">Of Which Bonuses</th><th className="num">Company Paid on Top</th><th className="num">Spent in Support</th><th className="num">All In</th></tr></thead>
                   <tbody>
                     {years.map((y) => {
@@ -432,7 +433,7 @@ export default function CompensationPerson({
                     <tr className="total"><td>{pay?.startDate ? (contractor ? 'Since Start' : 'Since Hire') : 'Every Year'}</td><td />
                       <td className="num">{formatAmount(life.paid)}</td><td className="num">{life.bonus ? formatAmount(life.bonus) : ''}</td><td className="num">{life.onTop ? formatAmount(life.onTop) : ''}</td><td className="num">{formatAmount(life.support)}</td><td className="num">{formatAmount(life.allIn)}</td></tr>
                   </tbody>
-                </table>
+                </table></SideScroll>
                 <p className="acct-cp-after">A year shows that year on this page; an amount opens its ledger lines. Each figure is the ledger&apos;s for the lines that carry {first}.{!usd ? ` The rate is in ${pay.currency} and the ledger in dollars; neither is converted.` : ''}</p>
               </>
             )}

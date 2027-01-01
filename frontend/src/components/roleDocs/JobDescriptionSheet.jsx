@@ -10,6 +10,7 @@ import { api } from '../../api';
 import { formatDate } from '../../lib/datetime';
 import { dialog } from '../../ui/dialog';
 import { Spinner } from '../AsyncState';
+import PdfFrame from '../PdfFrame';
 import SaveRow from '../SaveRow';
 import { Modal } from '../../tasks/components';
 import { TemplateList, rowStyle, muted, smallBtn } from './TemplatePicker';
@@ -29,8 +30,7 @@ function JdFile({ role, onSaved, toastOk, toastErr }) {
   const f = role.jd_file || {};
   const input = useRef(null);
   const [busy, setBusy] = useState('');
-  const [preview, setPreview] = useState('');
-  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
+  const [preview, setPreview] = useState('');      // the file's PDF, or ''
 
   async function upload(file) {
     if (input.current) input.current.value = '';
@@ -55,7 +55,7 @@ function JdFile({ role, onSaved, toastOk, toastErr }) {
   async function view() {
     if (preview) { setPreview(''); return; }
     setBusy('view');
-    try { setPreview(URL.createObjectURL((await api.roleJdFilePdf(role.id)).blob)); } catch (e) { toastErr(e?.message || 'Could not open the file.'); }
+    try { setPreview((await api.roleJdFilePdf(role.id)).blob); } catch (e) { toastErr(e?.message || 'Could not open the file.'); }
     setBusy('');
   }
 
@@ -95,7 +95,7 @@ function JdFile({ role, onSaved, toastOk, toastErr }) {
           {busy === 'remove' ? <Spinner size={13} /> : <Trash2 size={13} />} Remove
         </button>
       </div>
-      {preview && <iframe title={`${role.name} job description`} src={preview} style={{ width: '100%', height: 520, border: '1px solid var(--line)', borderRadius: 8, marginTop: 12 }} />}
+      {preview && <PdfFrame title={`${role.name} job description`} blob={preview} style={{ width: '100%', height: 520, border: '1px solid var(--line)', borderRadius: 8, marginTop: 12 }} />}
     </div>
   );
 }

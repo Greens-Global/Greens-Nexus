@@ -44,6 +44,7 @@ import AnchoredMenu from './AnchoredMenu';
 import { Modal } from '../tasks/components';
 import { useHiringAi } from './hiring/useHiringAi';
 import { formatPhone } from '../lib/phone';
+import { openFile } from '../lib/openFile';
 
 export const STAGES = ['applied', 'screening', 'interview', 'decision', 'offer', 'hired'];
 export const STAGE_META = {
@@ -390,7 +391,7 @@ export default function CandidateDetailModal({
     if (resumeRef.current) resumeRef.current.value = '';
   }
   async function viewResume() {
-    try { const { url } = await api.candidateResumeUrl(c.id); window.open(url, '_blank', 'noopener'); }
+    try { await openFile(() => api.candidateResumeUrl(c.id)); }
     catch (e) { toastErr?.(e?.message || 'Could not open the resume.'); }
   }
   async function cancelRound(r) {

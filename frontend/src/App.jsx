@@ -19,7 +19,7 @@ import NotificationToasts from "./components/NotificationToasts";
 import PriorityBar from "./components/PriorityBar";
 import LocationNoticeBar from "./components/LocationNoticeBar";
 import { StatusLine } from "./status/StatusNotice";
-import OutsideStatus from "./status/OutsideStatus";
+import ReconnectBar from "./components/ReconnectBar";
 import KudosMoment from "./performance/KudosMoment";
 import { RoleChangeDeepLinkFallback } from "./components/RoleChangeRequests";
 import TimeclockWidget from "./components/TimeclockWidget";
@@ -1023,24 +1023,11 @@ function MainApp() {
             <AccountingHandoff next={new URLSearchParams(window.location.search).get('next') || undefined} />
           </Suspense>
         )}
-        {serverDown && (
-          <div style={{
-            position: 'fixed', top: 0, left: 0, right: 0, zIndex: 9999,
-            background: '#b91c1c', color: '#fff',
-            padding: '7px 16px', fontSize: '13px', fontWeight: 500,
-            display: 'flex', alignItems: 'center', gap: 8,
-            boxShadow: '0 2px 8px rgba(0,0,0,.25)',
-          }}>
-            <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#fca5a5', display: 'inline-block', animation: 'pulse 1.4s ease-in-out infinite' }} />
-            <span>Service is reconnecting - data may be delayed. Retrying automatically…</span>
-            {/* Nexus Status's copy outside Nexus (Neil, 12/10/2026): what IT already knows. */}
-            <OutsideStatus active={serverDown} />
-          </div>
-        )}
+        <ReconnectBar active={serverDown} />
         {/* Keyboard users skip the left menu and the header (navigation review, 11/12/2026). */}
         <a href="#nx-main" className="nx-skip-link"
           onClick={(e) => { e.preventDefault(); document.getElementById('nx-main')?.focus(); }}>Skip to Content</a>
-        <div className="app-container" style={serverDown ? { paddingTop: 34 } : undefined}>
+        <div className="app-container">
           <WidgetBoundary name="sidebar" resetKey={widgetKey}
             fallback={<NavFallback as="aside" className={`sidebar${sidebarCollapsed ? " collapsed" : ""}`} />}>
           <Sidebar

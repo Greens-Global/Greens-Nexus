@@ -29,6 +29,7 @@ import { uploadToSupabase } from '../investor/lib/upload';
 import { filesFromPaste } from '../tasks/lib';
 import { BODY, ERR, HAIR, HINT, LABEL, TONE, clock, day, first, problemsOf, stagesOf, when } from './lib';
 import { Facts, Ladder, Seg, Warn } from './parts';
+import { openFile } from '../lib/openFile';
 
 const LINK = { marginTop: 0, color: 'var(--wk-brand-ink)' };
 const FILE_TYPES = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'];
@@ -232,9 +233,9 @@ function NoticeSection({ c, act, busy, toastErr }) {
   const pdf = async (how) => {
     setPdfBusy(how);
     try {
-      const { blob, filename } = await api.incidentNoticePdf(c.id);
-      if (how === 'print') printPdf(blob);
+      if (how === 'print') await printPdf(async () => (await api.incidentNoticePdf(c.id)).blob);
       else {
+        const { blob, filename } = await api.incidentNoticePdf(c.id);
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url; a.download = filename || `Corrective Action Notice ${c.caseNo}.pdf`;
@@ -245,7 +246,7 @@ function NoticeSection({ c, act, busy, toastErr }) {
     finally { setPdfBusy(''); }
   };
   const signed = async () => {
-    try { const r = await api.downloadSign(n.signRequestId); if (r?.url) window.open(r.url, '_blank', 'noopener'); }
+    try { await openFile(() => api.downloadSign(n.signRequestId)); }
     catch (e) { toastErr?.(e?.message || 'Could not open the signed copy'); }
   };
   const attach = async (files) => {

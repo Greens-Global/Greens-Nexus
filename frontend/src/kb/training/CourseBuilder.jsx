@@ -21,6 +21,7 @@ import Sessions from './Sessions';
 import { FeedbackSummary } from './CourseFeedback';
 import { importFileAsIs, baseTitle } from '../editor/importFile';
 import { dialog } from '../../ui/dialog';
+import SideScroll from '../../ui/SideScroll';
 
 const newId = (p) => `${p}_${Math.random().toString(36).slice(2, 10)}`;
 const blankQuestion = () => ({ _id: newId('q'), type: 'single', q: '', options: ['', '', '', ''], answer: [], explanation: '', lessonId: '' });
@@ -356,7 +357,7 @@ export default function CourseBuilder({ id, me }) {
                   <div className="kb-stats"><Stat value={report.stats.assigned} label="assigned" /><Stat value={report.stats.completed} label="completed" color="#1e7b4e" /><Stat value={report.stats.overdue} label="overdue" color={report.stats.overdue ? '#dc2626' : undefined} /><Stat value={report.stats.locked} label="locked out" color={report.stats.locked ? '#b45309' : undefined} /><Stat value={`${report.stats.avg_score}%`} label="average score" /></div>
                   <div className="kb-cols">
                     <section className="kb-card kb-main">
-                      <table className="kb-table"><thead><tr><th>Person</th><th>Status</th><th>Score</th><th>Tries</th><th /></tr></thead><tbody>
+                      <SideScroll><table className="kb-table"><thead><tr><th>Person</th><th>Status</th><th>Score</th><th>Tries</th><th /></tr></thead><tbody>
                         {report.people.map((p) => (
                           <tr key={p.email}>
                             <td><span style={{ display: 'flex', alignItems: 'center', gap: 8 }}><Av name={p.name} email={p.email} size={24} />{p.name}</span></td>
@@ -366,7 +367,7 @@ export default function CourseBuilder({ id, me }) {
                             <td>{p.locked && <button type="button" className="kb-btn sm" onClick={() => api.kbUnlockQuiz(data.course.id, p.email).then(() => { toast(`Unlocked for ${p.name}`); api.kbCourseReport(data.course.id).then(setReport); }).catch((e) => toast(errText(e), 'err'))}><Unlock />Unlock</button>}</td>
                           </tr>
                         ))}
-                      </tbody></table>
+                      </tbody></table></SideScroll>
                     </section>
                     <aside className="kb-rail"><FeedbackSummary feedback={report.feedback} /><section className="kb-card"><h3 className="kb-h3" style={{ marginBottom: 8 }}>Hardest Questions</h3>{report.hardest.filter((h) => h.missed).map((h) => <div key={h.id} className="kb-row"><div className="kb-grow" style={{ fontSize: 13 }}>{h.q}</div><Chip color="#dc2626">{h.missed}</Chip></div>)}{!report.hardest.some((h) => h.missed) && <div className="kb-meta">No misses recorded yet.</div>}</section></aside>
                   </div>

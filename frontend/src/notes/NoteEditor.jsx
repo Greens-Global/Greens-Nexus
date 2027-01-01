@@ -43,7 +43,8 @@ import BoardIcon from '../components/icons/BoardIcon';
 import { matchPeople } from '../lib/peopleSearch';
 import { formatDate } from '../lib/datetime';
 import { useIsMobile } from '../lib/useIsMobile';
-import { useKeyboardInset, keyboardUp, readVisualViewport } from '../lib/useVisualViewport';
+import { useKeyboardInset, keyboardUp } from '../lib/useVisualViewport';
+import { caretMenuPos } from '../tasks/caretMenu';
 import { setInlineDirty } from '../lib/dialogGuard';
 import BoardPicker from './board/BoardPicker';
 import { useRecordSearch, recordContent, RECORD_META } from './recordLink';
@@ -551,22 +552,8 @@ export default function NoteEditor({
   let menuPos = null;
   // The record picker shows even with no rows yet: it says it is looking, or found nothing.
   if (menu && (items.length || menu.kind === 'record') && editor && !editor.isDestroyed) {
-    try {
-      const c = editor.view.coordsAtPos(Math.min(menu.from, editor.state.doc.content.size));
-      const w = menu.kind === 'record' ? 320 : 260, h = Math.min(Math.max(1, items.length) * 44 + 12, 340);
-      // Placed in what can be SEEN (the visual viewport), not the window: on
-      // a phone the keyboard covers the bottom of the window and the menu
-      // used to open under it. Below the caret when it fits there, else on
-      // the side with more room, never taller than that room.
-      const vp = readVisualViewport();
-      const vw = window.innerWidth;
-      const vTop = vp ? vp.top : 0;
-      const vBottom = vp ? vp.top + vp.height - (vp.clear || 0) : window.innerHeight;
-      const below = vBottom - c.bottom - 8, above = c.top - vTop - 8;
-      const down = h <= below || below >= above;
-      const mh = Math.min(h, Math.max(88, down ? below : above));
-      menuPos = { left: Math.max(8, Math.min(c.left, vw - w - 8)), top: down ? c.bottom + 6 : Math.max(vTop + 8, c.top - mh - 6), width: w, maxHeight: mh < h ? mh : undefined };
-    } catch { menuPos = null; }
+    const w = menu.kind === 'record' ? 320 : 260, h = Math.min(Math.max(1, items.length) * 44 + 12, 340);
+    menuPos = caretMenuPos(editor, menu.from, w, h);   // in what can be seen, above a phone's keyboard
   }
 
   const e = editor;

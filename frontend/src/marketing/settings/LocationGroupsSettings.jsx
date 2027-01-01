@@ -21,6 +21,7 @@ import SaveRow from '../../components/SaveRow';
 import { useDraft } from '../../lib/useDraft';
 import { useGroupDirty } from '../../lib/groupDirty';
 import { FS } from '../../lib/typeScale';
+import { useIsMobile } from '../../lib/useIsMobile';
 import '../../operations/ops.css';
 
 const note = { margin: 0, fontSize: FS.body, color: 'var(--muted)', lineHeight: 1.6 };
@@ -62,6 +63,7 @@ let seq = 0;
 const blank = () => ({ id: '', key: `new-${++seq}`, name: '', places: [], departments: [] });
 
 export default function LocationGroupsSettings({ toastOk, toastErr }) {
+  const phone = useIsMobile('(max-width: 900px)');     // one under the other: the row is 510px at its narrowest
   const [loaded, setLoaded] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -118,7 +120,7 @@ export default function LocationGroupsSettings({ toastOk, toastErr }) {
 
       <div style={{ marginTop: 12 }}>
         {groups.map((g) => (
-          <div key={g.key} style={{ display: 'grid', gridTemplateColumns: 'minmax(140px, 1fr) minmax(180px, 2fr) minmax(160px, 1.5fr) auto', gap: 10, alignItems: 'end', padding: '12px 0', borderBottom: '1px solid var(--line)' }}>
+          <div key={g.key} style={{ display: 'grid', gridTemplateColumns: phone ? 'minmax(0, 1fr)' : 'minmax(140px, 1fr) minmax(180px, 2fr) minmax(160px, 1.5fr) auto', gap: 10, alignItems: 'end', padding: '12px 0', borderBottom: '1px solid var(--line)' }}>
             <label style={{ display: 'grid', gap: 4, minWidth: 0 }}>
               <span style={label}>Name</span>
               <input className="form-input" value={g.name} maxLength={120} placeholder="Storage" onChange={(e) => change(g.key, { name: e.target.value })} />
@@ -131,7 +133,7 @@ export default function LocationGroupsSettings({ toastOk, toastErr }) {
               <span style={label}>Departments</span>
               <Pick name={g.name} what="Departments" options={loaded.departments} value={g.departments} none="Administrators Only" onChange={(departments) => change(g.key, { departments })} />
             </div>
-            <button type="button" className="secondary-btn" aria-label={`Remove ${g.name || 'this group'}`} title="Remove"
+            <button type="button" className="secondary-btn" aria-label={`Remove ${g.name || 'this group'}`} title="Remove" style={phone ? { justifySelf: 'start' } : undefined}
               onClick={() => setDraft((list) => list.filter((x) => x.key !== g.key))}>
               <Trash2 size={14} />
             </button>

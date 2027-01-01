@@ -15,6 +15,7 @@ import { DateField, TimeField } from '../tasks/components';
 import { useHiringAi } from './hiring/useHiringAi';
 import QuestionnaireEditor from './hiring/QuestionnaireEditor';
 import { toSections, toQuestions, starterSections, sectionsProblem, groupBySection, BUILT_IN } from './hiring/sectionModel';
+import { openFile } from '../lib/openFile';
 
 // AI-assisted interviews: Teams invite → live questionnaire → transcript
 // auto-fill → calibrated scores → role leaderboard → final-round invite.
@@ -50,7 +51,7 @@ const Chip = ({ s }) => { const [bg, fg] = STATUS_CHIP[s] || STATUS_CHIP.schedul
 
 // Open a recording / transcript through its short-lived link (private bucket).
 async function openInterviewFile(iv, kind, toastErr) {
-  try { const { url } = await api.ivFile(iv.id, kind); window.open(url, '_blank', 'noopener'); }
+  try { await openFile(() => api.ivFile(iv.id, kind)); }
   catch (e) { toastErr?.(e?.message || 'Could not open the file.'); }
 }
 const fmtMb = b => (b > 0 ? ` (${(b / 1048576).toFixed(b > 10485760 ? 0 : 1)} MB)` : '');

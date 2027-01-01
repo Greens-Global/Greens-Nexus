@@ -8,6 +8,8 @@ import { useState, useEffect, useRef } from "react";
 import { LoadingState } from '../components/AsyncState';
 import { useDialogFocus, trapTab } from '../lib/useDialogFocus';
 import { useEscapeLayer } from '../tasks/components';
+import { useIsMobile } from '../lib/useIsMobile';
+import { usePanelBack } from '../lib/usePanelBack';
 import {
   ShieldCheck, Eye, EyeOff, X, Lock, AlertTriangle,
   CheckCircle2, Shuffle, MessageCircle, Mail, KeyRound, FingerprintPattern,
@@ -78,6 +80,7 @@ export function Modal({ children, onClose, center = false, label = "" }) {
   const panel = useRef(null);
   useDialogFocus(panel);
   useEscapeLayer(() => onClose());
+  usePanelBack(useIsMobile("(max-width: 767px)"), panel, onClose);   // Back answers this question, not the screen behind it
   return (
     <div className="cv-modal-overlay" data-nx-backdrop="">
       <div className="cv-modal-backdrop" data-nx-scrim="" onClick={onClose} />

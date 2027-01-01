@@ -20,10 +20,11 @@ import ModuleTabs from '../components/ModuleTabs';
 import PayrollTimecard from '../components/PayrollTimecard';
 import TimeSheetAdvances, { useTimeSheetAdvances } from '../components/TimeSheetAdvances';
 import BodModal from '../components/BodModal';
-import { useTimeStatus, patchTimeStatus } from '../lib/useTimeStatus';
+import { useTimeStatus, patchTimeStatus, savedLine } from '../lib/useTimeStatus';
 import { punchDurable, replayPending, replayNotice, readPending, utcStamp, holdPunch, signedIn } from '../lib/punchQueue';
+import { useParkedPunch, settleParked, SETTLED_EVENT } from '../lib/useParkedPunch';
 import PunchCostCode from '../construction/PunchCostCode';
-import { replayPendingBods, bodDurable } from '../lib/bodQueue';
+import { bodDurable } from '../lib/bodQueue';
 import { formatTime, formatDate, formatDateTime, formatWeekday, formatHHMM, formatMonthDay } from '../lib/datetime';
 import { dialog } from '../ui/dialog';
 import LoadingButton from '../ui/LoadingButton';
@@ -647,10 +648,11 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
   // Two pieces of state, deliberately: `parked` is the punch still owed, and it
   // outlives the dialog - dismissing the dialog must not stop Nexus recovering
   // in the background, or "Retry Later" becomes "throw it away".
-  const [parked, setParked] = useState(() => {
-    const p = readPending();
-    return p ? { kind: p.kind, at: p.at, held: true } : null;
-  });
+  // `held`: a copy is saved on this phone (whichever screen saved it);
+  // `unsaved`: one this browser could not save, so only this page knows it.
+  const savedPunch = useParkedPunch();
+  const [unsaved, setUnsaved] = useState(null);
+  const parked = savedPunch ? { kind: savedPunch.kind, at: savedPunch.at, held: true } : unsaved;
   const [lostModal, setLostModal] = useState(false);
   const [myReqs, setMyReqs] = useState([]);    // my punch-fix requests + their status
   // Employee's fix requests (add/remove a punch) awaiting approver review. Adds and
@@ -710,71 +712,37 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
   useEffect(() => {
     if (!statusErrorAt || statusErrorAt === seenStatusError.current) return;
     seenStatusError.current = statusErrorAt;
+    if (navigator.onLine === false && status) return;   // the offline bar says it; the clock stays
     toast(false, statusError?.message || 'Could not load your time clock.');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [statusErrorAt]);
-  // Landing a parked punch happens from four places - the background retry, the
-  // Retry button, a DIFFERENT punch flushing the queue first, and a fresh page
-  // load. One routine for all of them, so they can never drift apart on what
-  // counts as recovered and what the person gets told.
+  // The saved punch is retried in one place, app-wide (TimeclockWidget, through
+  // lib/useParkedPunch.js) - Nexus keeps trying on its own, and a phone that
+  // dropped one packet heals in seconds. This page asks for a try too (Retry
+  // Now, or another punch waiting behind it), and whoever lands it, says what
+  // became of it here, in its own message.
   async function recoverPending() {
-    const held = readPending();
-    if (!held) { setParked(null); setLostModal(false); return { none: true }; }
+    if (!readPending()) { setUnsaved(null); setLostModal(false); return { none: true }; }
     const r = await replayPending();
-    const told = r?.told;   // the floating timer shares this answer and may have said it
-    if (r) r.told = true;
-    if (r?.restored) {
-      setParked(null); setLostModal(false);
-      if (!told) toast(true, `${KIND_DONE[r.entry.kind] || 'Punch recorded'} at ${localTime(r.punch.at)}`
-        + `${r.backfilled ? ' - marked as recorded offline, and your manager was told.' : '.'}`);
-      window.dispatchEvent(new CustomEvent('nexus:timeclock-changed'));
-      load();
-      return { done: true, ...r };
-    }
-    if (r) {
-      setParked(null); setLostModal(false);
+    if (!r) return readPending() ? { stillDown: true } : { none: true };
+    settleParked(r);
+    return { done: true, ...r };
+  }
+  useEffect(() => {
+    const onSettled = (e) => {
+      const r = e.detail;
+      r.told = true;
+      setUnsaved(null); setLostModal(false);
+      if (r.restored) {
+        toast(true, `${KIND_DONE[r.entry.kind] || 'Punch recorded'} at ${localTime(r.punch.at)}`
+          + `${r.backfilled ? ' - marked as recorded offline, and your manager was told.' : '.'}`);
       // Not a quiet success: the punch they were waiting on is already there,
       // went to their manager, or is missing - say which.
-      if (!told) toast(!!(r.stale || r.requested), replayNotice(r));
-      load();
-      return { done: true, ...r };
-    }
-    return { stillDown: true };
-  }
-
-  // Nexus keeps trying on its own. The ordinary case is a phone that dropped one
-  // packet, and that heals in seconds - so in almost every instance the employee
-  // never has to do anything about it, which is the difference between a dialog
-  // that hands them a problem and one that just tells them what happened.
-  useEffect(() => {
-    if (!parked?.held) return;
-    let stop = false, delay = 4000, timer = 0;
-    const attempt = async () => {
-      if (stop) return;
-      // Nothing pending any more = another surface (the sidebar chip, the
-      // phone capsule) landed it: recoverPending clears the parked state, so
-      // the "still hasn't recorded" line goes without a reload (11/17/2026).
-      const r = await recoverPending();
-      if (stop || !r.stillDown) return;
-      delay = Math.min(delay * 2, 60000);
-      timer = setTimeout(attempt, delay);
+      } else toast(!!(r.stale || r.requested), replayNotice(r));
     };
-    timer = setTimeout(attempt, 0);                  // first try immediately
-    const soon = () => { if (stop) return; clearTimeout(timer); delay = 4000; timer = setTimeout(attempt, 600); };
-    const onVis = () => { if (document.visibilityState === 'visible') soon(); };
-    window.addEventListener('online', soon);         // the moment the device is back
-    document.addEventListener('visibilitychange', onVis);
-    window.addEventListener('nexus:timeclock-changed', soon);   // a punch landed somewhere - maybe this one
-    return () => {
-      stop = true; clearTimeout(timer);
-      window.removeEventListener('online', soon);
-      document.removeEventListener('visibilitychange', onVis);
-      window.removeEventListener('nexus:timeclock-changed', soon);
-    };
-    // Keyed on the parked punch's time, not the object: the object is rebuilt on
-    // every render and would restart the backoff into a tight poll.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [parked?.held, parked?.at]);
+    window.addEventListener(SETTLED_EVENT, onSettled);
+    return () => window.removeEventListener(SETTLED_EVENT, onSettled);
+  }, []);
   useEffect(() => {
     const t = setInterval(() => setTick(x => x + 1), 1000); // live stopwatch
     return () => clearInterval(t);
@@ -785,20 +753,14 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
   // this device" case - instantly when the tab regains focus/visibility.
   // Same-device punches fire nexus:timeclock-changed locally.
   useEffect(() => {
-    // A day message parked by bodQueue.js (the server could not be reached when
-    // it was sent) goes out the moment anything can reach the server again.
-    const replayBods = () => { replayPendingBods().catch(() => {}); };
-    const onVis = () => { if (document.visibilityState === 'visible') { load(); loadMyRequests(); replayBods(); } };
+    const onVis = () => { if (document.visibilityState === 'visible') { load(); loadMyRequests(); } };
     const onChange = () => { load(); loadMyRequests(); };   // a self add/remove request just fired
-    replayBods();
     document.addEventListener('visibilitychange', onVis);
     window.addEventListener('focus', onVis);
-    window.addEventListener('online', replayBods);
     window.addEventListener('nexus:timeclock-changed', onChange);
     return () => {
       document.removeEventListener('visibilitychange', onVis);
       window.removeEventListener('focus', onVis);
-      window.removeEventListener('online', replayBods);
       window.removeEventListener('nexus:timeclock-changed', onChange);
     };
   }, [load]);
@@ -926,8 +888,9 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
   // the server backdates the punch to this stamp (bounded to 15 minutes).
   const gateClickRef = useRef('');
 
-  async function doPunch(kind) {
+  async function doPunch(kind, pressedAt = utcStamp()) {
     if (busy) return;
+    gateClickRef.current = pressedAt;   // the tap, whatever follows: it is what the punch records
     const held = readPending();
     // THE SAME punch is already parked. Its Teams message went out with the first
     // attempt, and it carries the moment the button was really pressed - so
@@ -935,6 +898,7 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
     // "I'm back from break" and re-stamp the punch minutes late, throwing away
     // exactly the minutes this whole thing exists to protect.
     if (held?.kind === kind) {
+      if (askForMessage(held)) return;
       setBusy(kind);
       await recoverPending();
       setBusy('');
@@ -988,7 +952,6 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
       const live = await signedIn();
       setBusy('');
       if (!live) return;
-      gateClickRef.current = new Date().toISOString().slice(0, 19);
       setBodMode(kind === 'in' ? 'bod-gate'
         : kind === 'break_start' ? 'break-gate'
         : kind === 'break_end' ? 'break-end-gate' : 'eod-gate');
@@ -1042,8 +1005,25 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
     if (ok) setTab('timesheet');
   }
 
+  // A saved punch the server holds back for its day message: that prompt, and
+  // the punch goes in at its own time once it is sent.
+  const askForMessage = (held) => {
+    if (!held?.needs) return false;
+    setLostModal(false);
+    setBodMode(held.needs === 'bod' ? 'bod-gate' : 'eod-gate');
+    return true;
+  };
+
   async function actualPunch(kind, consented = false) {
     if (busy) return;
+    // The very punch is saved on this phone (its message has just gone): send that one.
+    if (readPending()?.kind === kind) {
+      setBusy(kind);
+      const r = await recoverPending();
+      setBusy('');
+      if (r.stillDown) setLostModal(true);
+      return;
+    }
     // First in-punch of the day: gate on the monitoring notice if consent is owed.
     if (kind === 'in' && !consented && status?.monitoring?.consentRequired) {
       openMonGate();
@@ -1054,7 +1034,7 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
     const tzOffsetMin = new Date().getTimezoneOffset();
     // Held on the device from here (punchQueue.holdPunch): the location wait
     // below can take seconds, and a sign-in redirect meanwhile lost the punch.
-    const { res, pos, locationOff } = await holdPunch({ kind, clickedAt, tzOffsetMin }, async () => {
+    const { res, pos, locationOff } = await holdPunch({ kind, clickedAt, tzOffsetMin }, async (at) => {
       // Short geo budget on the way out so the punch fires fast and can't be lost to
       // a closing tab; full budget on the way in for the geofence check. On the way
       // IN, pair with the local agent concurrently (shared-PC device binding) so it
@@ -1071,7 +1051,7 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
       // punch for replay. The Teams message has already gone out by this point, so
       // a punch quietly dropped here is the one failure this screen must not have.
       const out = await punchDurable({
-        kind, tzOffsetMin, clickedAt, pos: fix.pos, locationOff: fix.locationOff,
+        kind, tzOffsetMin, clickedAt: at || clickedAt, pos: fix.pos, locationOff: fix.locationOff,
         extra: pairNonce ? { pair_nonce: pairNonce } : null,
       });
       return { res: out, ...fix };
@@ -1102,7 +1082,7 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
       // Unreachable is not the same as refused: the punch is missing rather than
       // wrong, so say so loudly instead of toasting it away.
       if (res.unreachable) {
-        setParked({ kind, at: clickedAt || utcStamp(), held: !!res.queued });
+        if (!res.queued) setUnsaved({ kind, at: clickedAt || utcStamp(), held: false });
         setLostModal(true);
       } else {
         // Refused, so no clock-in: the share started for it stops. Not on a
@@ -1122,14 +1102,15 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
   // is; the message gate is skipped, since that message already went out.
   async function retryLostPunch() {
     if (busy) return;
+    if (askForMessage(readPending())) return;
     const kind = parked?.kind;
     setBusy(kind || 'retry');
     const r = readPending() ? await recoverPending() : { none: true };
     setBusy('');
     // A copy that WAS saved on this device and is gone was landed by another
     // surface (the sidebar chip, the phone capsule) - never send it again.
-    if (r.none && parked?.held) { setParked(null); setLostModal(false); load(); return; }
-    if (r.none && kind) { setParked(null); setLostModal(false); actualPunch(kind); return; }
+    if (r.none && parked?.held) { setLostModal(false); load(); return; }
+    if (r.none && kind) { setUnsaved(null); setLostModal(false); actualPunch(kind); return; }
     if (r.stillDown) {
       toast(false, "Still can't reach Nexus. Your punch is saved on this device and goes in by itself as soon as you're back online.");
     }
@@ -1344,7 +1325,7 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
           <AlertTriangle size={14} style={{ flexShrink: 0 }} />
           <span style={{ flex: 1, minWidth: 200 }}>
             Your {(KIND_LABEL[parked.kind] || 'punch').toLowerCase()} at {localTime(parked.at)} still
-            hasn&apos;t recorded.{parked.held ? ' Nexus is still trying - it will go in at that time. Don’t punch out to fix it.' : ' Retry from this screen.'}
+            hasn&apos;t recorded.{savedPunch?.needs ? ` It needs your ${savedPunch.needs === 'bod' ? 'Beginning' : 'End'} of Day message first.` : parked.held ? ' Nexus is still trying - it will go in at that time. Don’t punch out to fix it.' : ' Retry from this screen.'}
           </span>
           <button onClick={retryLostPunch} disabled={!!busy}
             style={{ background: 'none', border: 'none', padding: 0, cursor: busy ? 'default' : 'pointer', font: 'inherit', fontWeight: 700, color: 'inherit', textDecoration: 'underline' }}>
@@ -1418,6 +1399,7 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
                       : 'Punch in when you start - your location is checked at that moment only.'}
                   </div>
                   {last && !staleShift && <div style={{ marginTop: 6 }}><GeoChip p={last} /></div>}
+                  {status.savedAt && <div role="status" style={{ marginTop: 6, fontSize: 13, color: 'var(--muted)' }}>{savedLine(status)}</div>}
                 </div>
                 {/* Today's shift, start to end, a ringed marker at now (Neil,
                     11/02/2026): orange while clocked in, green once done,
@@ -1453,6 +1435,7 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
                     const M = KIND_META[kind];
                     return (
                       <button key={kind} className="wd-punch" onClick={async () => {
+                          const pressedAt = utcStamp();
                           // Screen-share is required to clock in / come back from break
                           // (except for monitoring-exempt staff). The browser only grants
                           // sharing on a user gesture, so start it from within this click
@@ -1468,7 +1451,7 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
                               return;
                             }
                           }
-                          doPunch(kind);
+                          doPunch(kind, pressedAt);
                         }} disabled={!!busy}
                         style={{ background: M.bg, color: M.fg, border: M.line ? '1px solid var(--wk-line2)' : 'none', opacity: busy && busy !== kind ? 0.55 : 1, cursor: busy ? 'default' : 'pointer' }}>
                         {busy === kind ? <Spinner size="inline" /> : <M.Icon size={17} />}

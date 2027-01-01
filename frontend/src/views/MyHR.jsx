@@ -35,6 +35,8 @@ import FormsTile from '../forms/FormsTile';
 import { useRole } from '../contexts/RoleContext';
 import { offlineRead } from '../lib/offline/read';
 import MyWorkTile, { useMyMaintenanceWork } from '../maintenance/MyWorkTile';
+import { openFile } from '../lib/openFile';
+import { usePanelBack } from '../lib/usePanelBack';
 
 // My HR - employee self-service. Shows ONLY the signed-in person's own record:
 // profile (with self-service contact edits), hours graph, equipment, sealed
@@ -197,6 +199,8 @@ export function MyHROverview({ onOpenTimeOff, onOpenPurchase, clock = null, focu
   const { nudge: nudgeAsk, reset: resetAskNudge, popupClass: askPopupClass, closeClass: askCloseClass } = usePopupNudge();
   const phone = useIsMobile('(max-width: 640px)');
   useEffect(() => { if (!askPanel) resetAskNudge(); }, [askPanel, resetAskNudge]);
+  const askRef = useRef(null);
+  usePanelBack(askPanel && phone, askRef, () => { setAskPanel(false); setAskOpen(false); });
   const [askSeen, setAskSeen] = useState(readAskSeen);
   const [askFresh, setAskFresh] = useState(() => new Set());
   // HR letters live in Ask HR (Neil, Oct 28 2026): mine are in My Requests
@@ -295,7 +299,7 @@ export function MyHROverview({ onOpenTimeOff, onOpenPurchase, clock = null, focu
   };
   const openUrl = (key, fn) => async (id) => {
     setBusy(p => ({ ...p, [key + id]: true }));
-    try { const { url } = await fn(id); window.open(url, '_blank', 'noopener'); }
+    try { await openFile(() => fn(id)); }
     catch (e) { flash(e?.message || 'Could not download', false); }
     finally { setBusy(p => ({ ...p, [key + id]: false })); }
   };
@@ -831,7 +835,7 @@ export function MyHROverview({ onOpenTimeOff, onOpenPurchase, clock = null, focu
           the end of the top row. New Request, then every request sent with
           HR's answer; what HR changed since the last look is marked. */}
       {askPanel && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', zIndex: 2000, display: 'flex', alignItems: phone ? 'center' : 'stretch', justifyContent: phone ? 'center' : 'flex-end', padding: 0 }}
+        <div ref={askRef} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', zIndex: 2000, display: 'flex', alignItems: phone ? 'center' : 'stretch', justifyContent: phone ? 'center' : 'flex-end', padding: 0 }}
           onClick={nudgeAsk}>
           {/* 85%, like Reimbursements and Purchase Requests - the Workday panels' exception in CLAUDE.md (Sagar, Oct 27).
               A phone gets the whole screen, like theirs (phone pass, Oct 29 2026). */}

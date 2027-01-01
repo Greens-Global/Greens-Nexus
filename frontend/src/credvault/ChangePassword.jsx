@@ -24,7 +24,7 @@ export default function ChangePassword({ cred, clip, onSave, onClose }) {
   const site = siteOf(cred.url);
   const why = useMemo(() => healthFlags(cred).map((f) => flagWords(f, cred)).join(" - "), [cred]);
 
-  function copy() { clip(secret, `change:${cred.id}`); setCopied(true); }
+  function copy() { clip(secret, `change:${cred.id}`, () => setCopied(true), { what: "The new password" }); }
   function another() { setSecret(generate(START)); setCopied(false); setError(""); }
   function openSite() { window.open(cred.url, "_blank", "noopener,noreferrer"); setOpened(true); }
   async function close() {

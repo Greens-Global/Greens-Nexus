@@ -72,3 +72,18 @@ paths:
   filter buttons and the upload box are controls and stay. Looks only: no
   step, legal wording or record changed. `ESign.restyle.test.jsx` fails an
   uppercase eyebrow or a colored side bar coming back into Nexus Sign.
+
+- **Signing on a phone holds (phone review, 01/01/2027).** `esign/PdfDoc.jsx`
+  places every page at once but draws only those near the screen, one at a
+  time over every document on it (`esign/pageDrawer.js`), and a page counts as
+  viewed only once it is in sight AND drawn. The signature pad's units follow
+  its box, so a signature is stored in the shape it was drawn (never a fixed
+  width stretched over the pad). The three typed styles are bundled script
+  faces (`esign/signFonts.css`, SIL OFL) for the signature alone - Inter stays
+  the app's one font. A code already sent is never lost: I Already Have a
+  Code, and `lib/codeSent.js` for the tab - the signing page, the outside
+  share and the activation page alike; never a code or a link's token in
+  storage. A PDF shown in place anywhere goes through `components/PdfFrame.jsx`
+  (a phone draws one page of a framed PDF, or none), a file that is fetched
+  first opens through `lib/openFile.js`, and a text that is fetched first is
+  copied through `lib/copyText.js` - a phone refuses both after an await.

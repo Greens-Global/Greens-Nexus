@@ -24,16 +24,19 @@ import { BREACH_HINT, flagWords, healthFlags, rotationDaysLeft, rotationDueDate,
 import { Face, SiteIcon } from "./vaultCards";
 import HoldButton from "../ui/HoldButton";
 import { useAutoHide } from "./useAutoHide";
+import { copyText } from "../lib/copyText";
+import { usePanelBack } from "../lib/usePanelBack";
+import { useIsMobile } from "../lib/useIsMobile";
 import LargeType from "./LargeType";
 
 // `clip` (the screen's): a secret copied here is wiped from the clipboard
 // after 30 seconds like one copied from the list (12/01/2026).
 function CopyButton({ text, onCopied, clip, title = "Copy", disabled = false }) {
   const [done, setDone] = useState(false);
-  function copy() {
-    if (clip) clip(text, `sheet:${title}`);
-    else { try { navigator.clipboard?.writeText(text); } catch { /* clipboard blocked */ } }
-    setDone(true); setTimeout(() => setDone(false), 1400); onCopied?.();
+  async function copy() {
+    const said = () => { setDone(true); setTimeout(() => setDone(false), 1400); onCopied?.(); };
+    if (clip) { await clip(text, `sheet:${title}`, said, { what: `The ${title.replace(/^Copy\s*/, "").toLowerCase() || "text"}` }); return; }
+    if (await copyText(text)) said();
   }
   return (
     <button type="button" className="cv-iconbtn" title={title} aria-label={title} disabled={disabled || !text} onClick={copy}>
@@ -411,6 +414,7 @@ export default function CredentialSheet(props) {
   useDialogFocus(panelRef);
   const { onClose, cred } = props;
   useEscapeLayer(() => onClose());
+  usePanelBack(useIsMobile("(max-width: 767px)"), panelRef, onClose);   // full screen there (credvault.css)
   return (
     <>
       <div className="cv-drawer-overlay" onMouseDown={onClose} />

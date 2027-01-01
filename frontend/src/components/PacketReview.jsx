@@ -17,9 +17,11 @@ import { X, FileText, Eye, Send, Ban, CheckCircle, AlertTriangle, Pencil, Lock, 
 import { api } from '../api';
 import { formatDate, formatDateTime, formatHHMM } from '../lib/datetime';
 import { Spinner, LoadingState } from './AsyncState';
+import PdfFrame from './PdfFrame';
 import DetailsFormFields from './DetailsFormFields';
 import PhoneField from './PhoneField';
 import { formatPhone } from '../lib/phone';
+import { copyText } from '../lib/copyText';
 import { GENDERS } from '../lib/genders';
 import SignOnceModal from './SignOnceModal';
 import OwnWordingBuilder from './hiring/OwnWordingBuilder';
@@ -69,13 +71,13 @@ const Row = ({ k, v }) => (
 const Locked = () => <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, color: 'var(--muted)' }}><Lock size={12} /> Pay & Benefits access needed</span>;
 
 function DocPreview({ eventId, doc, onClose, toastErr }) {
-  const [url, setUrl] = useState('');
+  const [pdf, setPdf] = useState(null);
   useEffect(() => {
-    let made = '';
+    let live = true;
     (doc.load ? doc.load() : api.packetDocumentPdf(eventId, doc.documentId))
-      .then(({ blob }) => { made = URL.createObjectURL(blob); setUrl(made); })
+      .then(({ blob }) => { if (live) setPdf(blob); })
       .catch(e => { toastErr?.(e?.message || 'Could not open the document.'); onClose(); });
-    return () => { if (made) URL.revokeObjectURL(made); };
+    return () => { live = false; };
   }, [eventId, doc.documentId]);   // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="modal-overlay" onClick={e => e.target === e.currentTarget && onClose()} style={{ zIndex: 4200 }}>
@@ -84,7 +86,7 @@ function DocPreview({ eventId, doc, onClose, toastErr }) {
           <div style={{ flex: 1, minWidth: 0, fontWeight: 800, fontSize: 14 }}>{doc.title}</div>
           <button onClick={onClose} aria-label="Close" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', display: 'flex', padding: 4 }}><X size={18} /></button>
         </div>
-        {url ? <iframe title={doc.title} src={url} style={{ flex: 1, border: 'none', borderRadius: '0 0 16px 16px' }} />
+        {pdf ? <PdfFrame title={doc.title} blob={pdf} style={{ flex: 1, border: 'none', borderRadius: '0 0 16px 16px' }} />
           : <LoadingState />}
       </div>
     </div>
@@ -233,9 +235,10 @@ export default function PacketReview({ eventId, onClose, onChanged, toastOk, toa
   async function askAgain() {
     setBusy('ask');
     try {
-      const out = await api.reopenPacketIntake(eventId);
-      try { await navigator.clipboard.writeText(out.intakeUrl); } catch { /* clipboard is a convenience */ }
-      toastOk?.(`A fresh link was emailed to ${out.subjectEmail} (and copied) - the old one no longer works.`);
+      const asked = api.reopenPacketIntake(eventId);
+      const copied = copyText(() => asked.then(o => o.intakeUrl)).catch(() => false);   // in the tap, or a phone refuses it
+      const out = await asked;
+      toastOk?.(`A fresh link was emailed to ${out.subjectEmail}${await copied ? ' (and copied)' : ''} - the old one no longer works.`);
       load();
     } catch (e) { toastErr?.(e?.message || 'Could not send the link.'); }
     setBusy('');

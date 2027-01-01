@@ -6,8 +6,10 @@
 //     online from the server, saved for later; offline from what was saved.
 //     prefetchForms(forms) saves every form's fill screen the first time the
 //     list loads online, so a form never opened before still opens offline.
-//   * keepPhoto(file, entryKey) holds a photo or signature taken offline on
-//     the phone; the answer carries `nexus-offline:<id>` until it uploads.
+//   * keepPhoto(file, entryKey) holds a photo or signature on the phone; the
+//     answer carries `nexus-offline:<id>` until it uploads. takeFile holds it
+//     FIRST, then uploads (01/01/2027): on a weak signal it was going up
+//     straight from memory, and an app closed halfway lost the picture.
 //   * queueEntry(...) puts a finished entry in the outbox when it cannot go
 //     now. The outbox's 'forms:entry' kind uploads the held photos to
 //     task-files/forms/<entryKey>/ (each once - the URL is kept on the entry)
@@ -16,7 +18,7 @@
 //     answers a resend with the first entry, never a second row.
 import { api } from '../api';
 import { storeTaskFile } from '../tasks/lib';
-import { readThrough, getCached, putBlob, swapBlobRefs, blobIdsIn, deleteBlobsFor, isOffline, adoptBlobs, blobRef, signedInEmail, deleteBlob, OfflineError } from '../lib/offline/store';
+import { readThrough, getCached, putBlob, swapBlobRefs, blobIdsIn, blobIdOf, deleteBlobsFor, isOffline, adoptBlobs, blobRef, signedInEmail, deleteBlob, markBlobUploaded, OfflineError } from '../lib/offline/store';
 import { currentIdentity } from '../lib/offline/identity';
 import { saveDraft, newEntryKey } from './formDraft';
 import { enqueue, registerKind } from '../lib/offline/outbox';
@@ -66,6 +68,35 @@ export async function keepPhoto(file, entryKey) {
   return `nexus-offline:${id}`;
 }
 
+// No answer, or the storage having a bad moment: worth another try. Anything
+// else (too large, not allowed) is an answer.
+const tryLater = (e) => !!e?.isNetworkError || e?.status >= 500;
+
+/**
+ * A photo or signature the person just gave: on the phone first (`onHeld(ref)`
+ * - the answer can carry it from that moment), then up to storage. Resolves
+ * with what the answer keeps: the uploaded URL, or the held ref when there is
+ * no signal or the upload got no answer (the outbox uploads it with the
+ * entry). A refusal, or a cancel, lets the held copy go and throws. Where
+ * this browser cannot hold it (private browsing, Act As) it goes straight up.
+ */
+export async function takeFile(file, entryKey, { onHeld, onProgress, signal } = {}) {
+  let ref = '';
+  try { ref = await keepPhoto(file, entryKey); } catch (e) { if (isOffline()) throw e; }
+  if (ref) onHeld?.(ref);
+  if (ref && isOffline()) return ref;
+  try {
+    const url = await storeTaskFile(file, onProgress, FOLDER(entryKey), undefined, { signal });
+    if (!url) throw new Error('The file could not be uploaded - try again.');
+    if (ref) await markBlobUploaded(blobIdOf(ref), url);      // never twice, even if the form is gone by now
+    return url;
+  } catch (e) {
+    if (ref && tryLater(e)) return ref;
+    if (ref) await deleteBlob(blobIdOf(ref));
+    throw e;
+  }
+}
+
 /** A discarded draft lets its held photos go. */
 export const dropHeldPhotos = (entryKey) => deleteBlobsFor(`draft:${entryKey}`);
 
@@ -97,7 +128,7 @@ async function uploadHeld(file, entryKey) {
   } catch (e) {
     // The storage answered no (too big, not allowed): an answer, not a
     // dropped signal - the entry is refused with the reason.
-    if (e?.status && e.status < 500) throw Object.assign(new Error(`A photo could not be uploaded: ${e.message}`), { status: 422 });
+    if (!tryLater(e)) throw Object.assign(new Error(`A photo could not be uploaded: ${e.message}`), { status: 422 });
     throw e;
   }
 }

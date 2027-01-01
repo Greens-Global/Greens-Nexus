@@ -38,7 +38,7 @@ export default function MyTime({ phone }) {
   // The grid says when the board is a phone stack; outside it, the viewport.
   const isMobileViewport = useIsMobile();
   const isMobile = phone ?? isMobileViewport;
-  const { status, vm, busy, busyLabel, note, act, loadStatus, modals } = usePunchClock();
+  const { status, vm, busy, busyLabel, note, saved, act, loadStatus, modals } = usePunchClock();
   const go = () => navigate('timeclock', 'overview');
 
   // Side by side on ONE row, always: at the default 3x3 (a ~230px-wide body)
@@ -90,6 +90,10 @@ export default function MyTime({ phone }) {
                   <div style={{ fontSize: 12, color: 'var(--muted)' }}>Today</div>
                 </div>
               </div>
+
+              {/* A punch saved on the phone, or the copy the app opened from
+                  with no signal - not while a note already says it. */}
+              {saved && !(note && !note.ok) && <div role="status" style={{ ...lineStyle, color: 'var(--muted)' }}>{saved}</div>}
 
               {/* Today's shift, start to end, "now" on it (Neil, 11/02/2026).
                   A phone card grows, so it carries the times and the line; the

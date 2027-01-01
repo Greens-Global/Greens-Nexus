@@ -7,6 +7,7 @@
 // A project can also SHARE charts: those sit on the project row
 // (TaskProject.shared_charts) and every viewer of the project sees them.
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Plus, BarChart3, LineChart as LineIcon, PieChart, Hash, Trash2, Pencil, ChevronDown, Check, X, Users, User } from 'lucide-react';
 import { NX, FONT, btn, input as inputStyle, STATUS_META, STATUS_ORDER, PRIORITY_META, PRIORITY_ORDER } from '../theme';
 import { useUnsavedGuard } from '../../lib/useUnsavedGuard';
@@ -15,6 +16,9 @@ import { taskAssignees, projectRoleOf, roleAtLeast } from '../lib';
 import { useTableValue, whenTablePrefsLoaded } from '../tableCols';
 import { useRole } from '../../contexts/RoleContext';
 import { useIsMobile } from '../../lib/useIsMobile';
+import { useBackToClose } from '../../lib/useBackToClose';
+import { useScrollLock } from '../../lib/useScrollLock';
+import { useTouchUi } from '../components';
 
 const PALETTE = ['#2563eb', '#16a34a', '#f59e0b', '#7c3aed', '#dc2626', '#0891b2', '#db2777', '#65a30d'];
 
@@ -392,6 +396,10 @@ function AddChartModal({ tasks, store, initial, onClose, onSave }) {
   const initialCfgRef = useRef(cfg);
   const dirty = JSON.stringify(cfg) !== JSON.stringify(initialCfgRef.current);
   const guard = useUnsavedGuard(dirty, onClose, () => onSave({ ...cfg, title }));
+  // A phone: Back closes the form (asking about changes, like its X), the page
+  // under it stays still, and it sits over the floating List / + bar (2500).
+  useBackToClose(useTouchUi(), guard.requestClose);
+  useScrollLock(isMobile);
 
   // Assignee filter options derived from tasks.
   const assignees = useMemo(() => {
@@ -400,8 +408,8 @@ function AddChartModal({ tasks, store, initial, onClose, onSave }) {
     return [...seen.entries()].map(([value, label]) => ({ value, label }));
   }, [tasks, store]);
 
-  return (
-    <div onMouseDown={(e) => e.target === e.currentTarget && guard.requestClose()} style={{ position: 'fixed', inset: 0, zIndex: 200, display: 'flex', alignItems: isMobile ? 'stretch' : 'center', justifyContent: 'center', background: 'rgba(17,24,39,0.45)', padding: isMobile ? 0 : 16, fontFamily: FONT }}>
+  const sheet = (
+    <div className={isMobile ? 'nx-tasks-portal' : undefined} onMouseDown={(e) => e.target === e.currentTarget && guard.requestClose()} style={{ position: 'fixed', inset: 0, zIndex: isMobile ? 4000 : 200, display: 'flex', alignItems: isMobile ? 'stretch' : 'center', justifyContent: 'center', background: 'rgba(17,24,39,0.45)', padding: isMobile ? 0 : 16, fontFamily: FONT }}>
       {/* 72vw x 60-85vh from .nx-popup (no inline height to fight it); the
           body between header and footer is the part that grows (.nx-fill). */}
       <div className={`nx-popup${isMobile ? ' nx-sheet' : ''}`} role="dialog" aria-modal="true" aria-label={initial ? 'Edit Chart' : 'Add Chart'}
@@ -461,4 +469,5 @@ function AddChartModal({ tasks, store, initial, onClose, onSave }) {
       )}
     </div>
   );
+  return isMobile ? createPortal(sheet, document.body) : sheet;
 }

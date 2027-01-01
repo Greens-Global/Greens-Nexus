@@ -96,6 +96,29 @@ class OutsideShareTests(unittest.TestCase):
             self.assertIn(a, actions)
         self.assertEqual(self.client.get("/vault-share/not-a-real-token").status_code, 404)
 
+    def test_the_last_code_works_after_the_page_was_opened_again(self):
+        # 01/01/2027: the code is read in the mail app, which can reload the page and lose the challenge's id.
+        token = self._token(self._share())
+        other = self._token(self._share(externals=[{"email": "someone@else-example.com"}]))
+        none = self.client.post(f"/vault-share/{token}/verify", json={"code": "123456"})
+        self.assertEqual(none.status_code, 404)                                   # nothing was sent yet
+        sent = self.client.post(f"/vault-share/{token}/code", json={"channel": "email"}).json()
+        self.assertEqual(self.client.post(f"/vault-share/{other}/verify", json={"code": sent["devCode"]}).status_code, 404)
+        wrong = "000000" if sent["devCode"] != "000000" else "111111"
+        self.assertEqual(self.client.post(f"/vault-share/{token}/verify", json={"code": wrong}).status_code, 400)
+        ok = self.client.post(f"/vault-share/{token}/verify", json={"code": sent["devCode"]})
+        self.assertEqual(ok.status_code, 200, ok.text)
+        again = self.client.post(f"/vault-share/{token}/verify", json={"code": sent["devCode"]})
+        self.assertEqual(again.status_code, 400)                                  # single use, as ever
+
+    def test_guesses_without_the_id_are_counted_the_same(self):
+        token = self._token(self._share())
+        sent = self.client.post(f"/vault-share/{token}/code", json={"channel": "email"}).json()
+        wrong = "000000" if sent["devCode"] != "000000" else "111111"
+        codes = [self.client.post(f"/vault-share/{token}/verify", json={"code": wrong}).status_code for _ in range(5)]
+        self.assertEqual(codes, [400] * 5)
+        self.assertEqual(self.client.post(f"/vault-share/{token}/verify", json={"code": sent["devCode"]}).status_code, 429)
+
     def test_rules_nexus_people_seven_days_and_critical(self):
         r = self._share(externals=[{"email": BACKUP}])
         self.assertEqual(r.status_code, 400)

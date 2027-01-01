@@ -6,6 +6,7 @@ import { api } from '../api';
 import { formatDate } from '../lib/datetime';
 import { useRole } from '../contexts/RoleContext';
 import { setPendingOpen } from '../lib/pendingOpen';
+import { openFile } from '../lib/openFile';
 
 // A small fact card: the record's four facts and the Team view's access strip.
 // "Ask HR" (Neil, Oct 27 2026): requests are confidential HR tickets now, so
@@ -57,7 +58,7 @@ export function EmployeeRequestsPanel({ toastOk, toastErr }) {
     finally { setBusy(false); }
   };
   const viewAttachment = async (id) => {
-    try { const { url } = await api.hrSelfRequestAttachmentUrl(id); window.open(url, '_blank', 'noopener'); }
+    try { await openFile(() => api.hrSelfRequestAttachmentUrl(id)); }
     catch (e) { toastErr?.(e?.message || 'Could not open attachment'); }
   };
   const fileAttachment = async (id) => {

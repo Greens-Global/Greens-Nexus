@@ -4,6 +4,7 @@ import { api } from '../api';
 import { formatCurrency, formatDate, formatMultiple, formatPercent } from './lib/format';
 import { EmptyState, ErrorState, LoadingState, Modal, useIrLoad } from './lib/ui';
 import { showsZero } from '../lib/numberText';
+import { useIsMobile } from '../lib/useIsMobile';
 
 // The investor capital-account report - every deal x investor position, with
 // the full dated cash-flow ledger behind each row. This is the statement an
@@ -87,6 +88,8 @@ function printStatement(det) {
 }
 
 export default function CapitalAccountsTab() {
+  // Two a row on a phone: four dollar figures do not fit one, and the last was cut off.
+  const figureCols = useIsMobile() ? 'repeat(2, minmax(0, 1fr))' : 'repeat(4, 1fr)';
   const [fundFilter, setFundFilter] = useState('');
   const [investorFilter, setInvestorFilter] = useState('');
   const { data: accounts, loading, error, reload } =
@@ -235,7 +238,7 @@ export default function CapitalAccountsTab() {
                 </button>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '14px 20px', borderTop: '1px solid var(--line)', borderBottom: '1px solid var(--line)', padding: '14px 0', margin: '16px 0 20px' }}>
+              <div data-statement-figures style={{ display: 'grid', gridTemplateColumns: figureCols, gap: '14px 20px', borderTop: '1px solid var(--line)', borderBottom: '1px solid var(--line)', padding: '14px 0', margin: '16px 0 20px' }}>
                 {[
                   ['Committed', formatCurrency(det.committed)],
                   ['Called', formatCurrency(det.called)],

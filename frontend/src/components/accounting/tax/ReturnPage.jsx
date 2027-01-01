@@ -5,6 +5,7 @@ import ProgressTrack from '../../../ui/ProgressTrack';
 import LoadingButton from '../../../ui/LoadingButton';
 import { dialog } from '../../../ui/dialog';
 import { formatDate } from '../../../lib/datetime';
+import { printPdf } from '../../../lib/printPdf';
 import { useNameResolver } from '../../../lib/useNameResolver';
 import AnchoredMenu from '../../AnchoredMenu';
 import { ErrorBanner, SkeletonBlocks } from '../../AsyncState';
@@ -156,7 +157,7 @@ export default function ReturnPage({ code, name, year, years, today, data, compa
         {ret && <ExportMenu items={[
           { key: 'xlsx', label: 'Excel', hint: 'Every line with the accounts under it', onPick: async () => (await import('./exportReturn')).exportExcel(paper()) },
           { key: 'pdf', label: 'PDF', hint: 'The workpaper, with what to ask', onPick: async () => (await import('./exportReturn')).exportPdf(paper()) },
-          { key: 'print', label: 'Print', onPick: async () => (await import('./exportReturn')).printReturn(paper()) },
+          { key: 'print', label: 'Print', onPick: () => printPdf(async () => (await import('./exportReturn')).returnPdf(paper())) },
         ]} />}
         <BarSearchSlot />
       </div>

@@ -5,6 +5,7 @@ import { useTrailCrumbs } from '../components/PageTrail';
 import { formatCurrency, formatDate, formatMultiple, formatPercent } from './lib/format';
 import { EmptyState, ErrorState, LoadingState, StatusText, ThinBar, useIrLoad } from './lib/ui';
 import { showsZero } from '../lib/numberText';
+import { useIsMobile } from '../lib/useIsMobile';
 
 // The external investor portal - what a granted, non-staff investor sees when
 // they open Investor Relations (see the role branch in views/InvestorRelations.jsx).
@@ -112,6 +113,8 @@ function DealCard({ deal: d, live, onOpen }) {
 // Full deal statement: terms, capital account, dated cash-flow ledger,
 // documents, and updates - mirrors the GP-side statement modal's layout.
 function PortalDealDetail({ fundId, live, asOf, onBack }) {
+  // Two a row on a phone: four dollar figures do not fit one, and the last was cut off.
+  const figureCols = useIsMobile() ? 'repeat(2, minmax(0, 1fr))' : 'repeat(4, 1fr)';
   const { data: deal, loading, error, reload } = useIrLoad(() => api.getIrPortalDeal(fundId), [fundId]);
   // With several deals the page trail names the list above this one (My Deals).
   useTrailCrumbs(onBack ? [{ label: 'My Deals', onClick: onBack }] : [], onBack);
@@ -182,7 +185,7 @@ function PortalDealDetail({ fundId, live, asOf, onBack }) {
         </div>
       )}
 
-      {deal.committed > 0 && <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '14px 20px', borderTop: '1px solid var(--line)', borderBottom: '1px solid var(--line)', padding: '14px 0', margin: '16px 0 20px' }}>
+      {deal.committed > 0 && <div data-statement-figures style={{ display: 'grid', gridTemplateColumns: figureCols, gap: '14px 20px', borderTop: '1px solid var(--line)', borderBottom: '1px solid var(--line)', padding: '14px 0', margin: '16px 0 20px' }}>
         {[
           ['Committed', formatCurrency(deal.committed)],
           ['Called', formatCurrency(deal.called)],

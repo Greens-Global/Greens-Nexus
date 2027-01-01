@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { planFor, playPlan, starSpec, FLOURISH_MS } from '../lib/flourishMotion';
-import { Play, Pause, Square, MonitorUp, MonitorX, MonitorPause, Plus } from 'lucide-react';
+import { Play, Pause, Square, MonitorUp, MonitorX, MonitorPause, Plus, RotateCw } from 'lucide-react';
 import { Spinner } from './AsyncState';
 import NavTip from './NavTip';
 import ShiftTrack from './ShiftTrack';
@@ -19,9 +19,11 @@ import ShiftTrack from './ShiftTrack';
 // only what it is handed (the engine's view-model, lib/timeclockStore.js,
 // or the sidebar's off-the-clock one); every action is the engine's own.
 //
-// vm: { state: 'in' | 'break' | 'out', timer, todayMin, sinceLabel, lost, note, busy, breakBusy,
+// vm: { state: 'in' | 'break' | 'out', timer, todayMin, sinceLabel, note, busy, breakBusy,
+//       lost: null | { text, retry } (a punch saved on this phone; `retry` names it: "Retry End Break"),
+//       saved ("Opened from this phone (saved ...)", no signal),
 //       capture: null | { screens, paused, needed, intervalMin, randomize },
-//       actions: { punchIn?, toggleBreak?, punchOut?, openClock, startCapture?, stopCapture? } }
+//       actions: { punchIn?, toggleBreak?, punchOut?, openClock, startCapture?, stopCapture?, retry? } }
 
 const DAY_MIN = 8 * 60;
 
@@ -185,7 +187,7 @@ export default function ClockChip({ vm, variant = 'wide', onAfterAction, leaving
   // was not blocked - a declined screen share leaves the sheet open with the
   // engine's note in it.
   const after = (fn) => async () => { const ok = await fn(); if (ok !== false) onAfterAction?.(); };
-  const alert = vm.note || (vm.lost ? 'A punch has not recorded - saved on this device, retry below'
+  const alert = vm.note || (vm.lost ? vm.lost.text
     : capture?.needed ? 'Screen sharing stopped - share your screen again'
     : capture?.missing ? 'Second screen not shared - share it too' : '');
   const shareAlert = !!capture && (capture.needed || capture.missing) && !vm.note && !vm.lost;
@@ -201,11 +203,15 @@ export default function ClockChip({ vm, variant = 'wide', onAfterAction, leaving
   // closes behind it (`Slot`); one that becomes an option grows back in.
   // Each is named by what it does, one line (Neil, Oct 14 2026: the Punch In
   // tip "should just say Punch In"); only a Retry says why underneath.
+  // A punch saved on the phone has a Retry of its own, named after it, that
+  // sends that punch and nothing else: Stop used to read "Retry Punch Out"
+  // whatever was saved, and clocked the person out (01/01/2027).
   // "End Break" rather than "Resume": it says which thing ends.
   const play = onBreak
     ? { label: 'End Break', onClick: after(a.toggleBreak), next: true }
     : { label: 'Punch In', onClick: a.punchIn && after(a.punchIn) };
-  const stop = { label: vm.lost ? 'Retry Punch Out' : 'Punch Out', sub: vm.lost ? 'The last punch has not recorded' : undefined };
+  const stop = { label: 'Punch Out' };
+  const retry = vm.lost?.retry && a.retry ? { label: vm.lost.retry, onClick: after(a.retry) } : null;
   const side = vertical ? 'right' : 'top';
 
   const transport = (
@@ -227,7 +233,7 @@ export default function ClockChip({ vm, variant = 'wide', onAfterAction, leaving
         </Tip>
       </Slot>
       <Slot on={!off}>
-        <Tip label={stop.label} detail={stop.sub} tone="out" side={side}>
+        <Tip label={stop.label} tone="out" side={side}>
           <button ref={stopRef} type="button" className="sbtr-btn sbtr-btn--stop"
             onClick={after(a.punchOut)} disabled={busyAny} aria-label={stop.label}>
             {vm.busy === true || vm.busy === 'out' ? <Spinner size={12} /> : <Square />}
@@ -249,6 +255,11 @@ export default function ClockChip({ vm, variant = 'wide', onAfterAction, leaving
           </button>
         </Tip>
         {transport}
+        {retry && (
+          <Tip label={retry.label} detail={vm.lost.text} tone="out" side="right">
+            <button type="button" className="sbtr-btn sbtr-btn--share" onClick={retry.onClick} disabled={busyAny} aria-label={retry.label}><RotateCw /></button>
+          </Tip>
+        )}
         {/* A share the policy needs (dropped, or a second screen): a fifth
             circle, red, only while it is needed - the fix without unfolding. */}
         {shareAlert && (
@@ -289,6 +300,10 @@ export default function ClockChip({ vm, variant = 'wide', onAfterAction, leaving
           )
           : <span className="sbclock-alert" role="status">{alert}</span>
       )}
+      {retry && (
+        <button type="button" className="sbclock-alert sbclock-alert--btn" style={{ minHeight: 36, textAlign: 'center' }} onClick={retry.onClick} disabled={busyAny}>{retry.label}</button>
+      )}
+      {vm.saved && !vm.lost && <span className="sbclock-sub" role="status" style={{ display: 'block', whiteSpace: 'normal', flexBasis: '100%', order: 2 }}>{vm.saved}</span>}
       {transport}
       {capture && live && (
         <div className={`sbclock-monwrap${capture.needed || capture.missing ? ' is-needed' : ''}`}>

@@ -7,7 +7,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 
 const apiMock = vi.hoisted(() => ({ timeStatus: vi.fn(), timeBodRecord: vi.fn() }));
-const punchMock = vi.hoisted(() => ({ punchDurable: vi.fn(), holdPunch: vi.fn((_, run) => run()), signedIn: vi.fn(async () => true), replayPending: vi.fn(), readPending: vi.fn() }));
+const punchMock = vi.hoisted(() => ({ punchDurable: vi.fn(), holdPunch: vi.fn((_, run) => run()), signedIn: vi.fn(async () => true), replayPending: vi.fn(), readPending: vi.fn(), parkedPunch: vi.fn(() => null), subscribeParked: vi.fn(() => () => {}), parkedText: (p) => (p ? `saved ${p.kind}` : ''), retryLabel: (k) => ({ break_end: 'Retry End Break', out: 'Retry Punch Out', break_start: 'Retry Start Break', in: 'Retry Punch In' }[k]), replayNotice: vi.fn(() => 'notice') }));
 const pairMock = vi.hoisted(() => ({ pairLocalAgent: vi.fn(async () => '') }));
 vi.mock('../../api', () => ({ api: apiMock }));
 vi.mock('../../lib/punchQueue', () => punchMock);
@@ -225,7 +225,7 @@ describe('<MyTime /> render', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Start Break/ }));
     await waitFor(() => expect(punchMock.punchDurable).toHaveBeenCalledTimes(1));
     expect(screen.queryByTestId('bod-modal')).toBeNull();
-    expect(punchMock.punchDurable.mock.calls[0][0].clickedAt).toBeUndefined();
+    expect(punchMock.punchDurable.mock.calls[0][0].clickedAt).toBe('2026-10-08T10:30:00');   // the tap (NOW), prompt or no prompt
   });
 
   it('clocked out: Punch In punches right here, with the shared-PC pairing, when no message is owed', async () => {
@@ -331,7 +331,7 @@ describe('<MyTime /> render', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Already on a break.');
     punchMock.punchDurable.mockResolvedValueOnce({ ok: false, unreachable: true, queued: true, error: {} });
     fireEvent.click(screen.getByRole('button', { name: /Start Break/ }));
-    expect(await screen.findByText(/saved on this device/)).toBeTruthy();
+    expect(await screen.findByText(/saved on this phone/)).toBeTruthy();
   });
 
   it('the card opens Workday; its buttons do not', async () => {
@@ -400,7 +400,56 @@ describe('<MyTime /> render', () => {
     expect(stopCap).toHaveBeenCalledTimes(1);
     punchMock.punchDurable.mockResolvedValueOnce({ ok: false, unreachable: true, queued: true, error: {} });
     fireEvent.click(screen.getByRole('button', { name: /Punch In/ }));
-    expect(await screen.findByText(/saved on this device/)).toBeTruthy();
+    expect(await screen.findByText(/saved on this phone/)).toBeTruthy();
     expect(stopCap).toHaveBeenCalledTimes(1);
+  });
+
+  // 01/01/2027: on a weak signal the button sat there looking dead for the best
+  // part of a minute, and the punch was stamped after the wait.
+  it('a tap shows at once that it is working, and the punch keeps the moment of the tap', async () => {
+    apiMock.timeStatus.mockResolvedValue(clockedInStatus({ eodRequired: true }));
+    let answer;
+    punchMock.signedIn.mockImplementationOnce(() => new Promise((r) => { answer = r; }));
+    punchMock.punchDurable.mockResolvedValue({ ok: true, punch: { kind: 'out', at: stamp(NOW) }, result: {} });
+    render(<MyTime />);
+    fireEvent.click(await screen.findByRole('button', { name: /Punch Out/ }));
+    expect(await screen.findByRole('button', { name: /Recording/ })).toBeDisabled();
+    vi.setSystemTime(new Date(NOW.getTime() + 50000));
+    await act(async () => { answer(true); });
+    fireEvent.click(await screen.findByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(punchMock.punchDurable).toHaveBeenCalledTimes(1));
+    expect(punchMock.punchDurable.mock.calls[0][0].clickedAt).toBe(stamp(NOW));
+  });
+
+  it('a punch saved on the phone says so, and pressing it again sends that one - no second message, no second punch', async () => {
+    apiMock.timeStatus.mockResolvedValue(clockedInStatus());
+    punchMock.parkedPunch.mockReturnValue({ kind: 'break_start', at: stamp(minsAgo(20)) });
+    punchMock.readPending.mockReturnValue({ kind: 'break_start', at: stamp(minsAgo(20)) });
+    punchMock.replayPending.mockResolvedValue({ restored: true, entry: {}, punch: {} });
+    try {
+      render(<MyTime />);
+      expect(await screen.findByText('saved break_start')).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: /Start Break/ }));
+      await waitFor(() => expect(punchMock.replayPending).toHaveBeenCalledTimes(1));
+      expect(await screen.findByText('notice')).toBeTruthy();
+      expect(screen.queryByTestId('bod-modal')).toBeNull();
+      expect(punchMock.punchDurable).not.toHaveBeenCalled();
+    } finally { punchMock.parkedPunch.mockReturnValue(null); punchMock.readPending.mockReturnValue(null); }
+  });
+
+  it('a saved punch the server holds back for its message asks for that message, then sends the saved one', async () => {
+    apiMock.timeStatus.mockResolvedValue(clockedOutStatus());
+    const held = { kind: 'in', at: stamp(minsAgo(20)), needs: 'bod' };
+    punchMock.parkedPunch.mockReturnValue(held); punchMock.readPending.mockReturnValue(held);
+    punchMock.replayPending.mockReset().mockResolvedValue({ restored: true, entry: held, punch: held });
+    try {
+      render(<MyTime />);
+      fireEvent.click(await screen.findByRole('button', { name: /Punch In/ }));
+      expect(await screen.findByTestId('bod-modal')).toHaveTextContent('bod');
+      expect(punchMock.replayPending).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+      await waitFor(() => expect(punchMock.replayPending).toHaveBeenCalledTimes(1));
+      expect(punchMock.punchDurable).not.toHaveBeenCalled();
+    } finally { punchMock.parkedPunch.mockReturnValue(null); punchMock.readPending.mockReturnValue(null); }
   });
 });

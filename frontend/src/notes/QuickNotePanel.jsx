@@ -12,7 +12,10 @@ import { api } from '../api';
 import { useRole } from '../contexts/RoleContext';
 import { formatDate } from '../lib/datetime';
 import { useDialogFocus } from '../lib/useDialogFocus';
-import { useEscapeLayer, usePeople } from '../tasks/components';
+import { useBackToClose } from '../lib/useBackToClose';
+import { useScrollLock } from '../lib/useScrollLock';
+import { useIsMobile } from '../lib/useIsMobile';
+import { useEscapeLayer, usePeople, useTouchUi } from '../tasks/components';
 import { ErrorBanner, SkeletonBlocks } from '../components/AsyncState';
 import NoteEditor from './NoteEditor';
 import { useNoteSync } from './useNoteSync';
@@ -134,6 +137,10 @@ export default function QuickNotePanel({ onClose, seed = '' }) {
   // the same one its own New Board asks.
   const newBoard = () => { newBoardFromAnywhere(); onClose(); };
   useEscapeLayer(onClose);
+  // A phone: Back closes the note, not the screen under it, which stays where
+  // it was scrolled - as a note opened on the Notes page (NotesPage PhoneSheet).
+  useBackToClose(useTouchUi(), onClose);
+  useScrollLock(useIsMobile());
   useEffect(() => () => clearTimeout(saidTimer.current), []);
   const say = (text, taskId) => {
     clearTimeout(saidTimer.current);

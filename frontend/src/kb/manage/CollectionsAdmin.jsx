@@ -8,6 +8,7 @@ import { Av, Chip } from '../components/Chips';
 import PeoplePick from '../components/PeoplePick';
 import { useToast, errText } from '../components/Toast';
 import { goKb, colorFor, plural } from '../lib';
+import SideScroll from '../../ui/SideScroll';
 
 export default function CollectionsAdmin({ me }) {
   const toast = useToast();
@@ -40,7 +41,7 @@ export default function CollectionsAdmin({ me }) {
       <div className="kb-meta">Top level is a department. Under it, one level of sub-collections. Every collection has an owner who approves its pages, hears about stale ones, and can publish directly.</div>
       <AsyncSection loading={!rows && !err} error={err ? new Error(err) : null} errorMessage={err} onRetry={load} isEmpty={rows && rows.length === 0} emptyContent={<div className="kb-card soft kb-empty">No collections. Run the migration from Health to create one per department, or add one here.</div>}>
         <section className="kb-card" style={{ padding: 0 }}>
-          <table className="kb-table">
+          <SideScroll><table className="kb-table">
             <thead><tr><th>Collection</th><th>Owner</th><th>Review Every</th><th>Pages</th><th /></tr></thead>
             <tbody>
               {tops.map((c) => [c, ...(rows || []).filter((x) => x.parent_id === c.id)].map((x, i) => (
@@ -53,7 +54,7 @@ export default function CollectionsAdmin({ me }) {
                 </tr>
               )))}
             </tbody>
-          </table>
+          </table></SideScroll>
         </section>
       </AsyncSection>
       {create && (

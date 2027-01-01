@@ -32,7 +32,7 @@ import { fmtDate as fmtDateRaw, fmtDateTime, filesFromPaste, teamInProject, fiel
 // Drawer shows an em-dash for an unset date rather than an empty cell.
 const fmtDate = (iso) => (iso ? fmtDateRaw(iso) : '-');
 import { NX, FONT, btn, input as inputStyle, STATUS_META, STATUS_ORDER, PRIORITY_META, PRIORITY_ORDER, isMissed, MISSED_TITLE } from './theme';
-import { Avatar, Modal, PersonMultiSelect, ChipMultiSelect, SearchSelect, usePeople, useIsMobile, DateField, AttachmentViewer, ExternalTag, MenuCaption, useEscapeLayer, recordSheetPx } from './components';
+import { Avatar, Modal, PersonMultiSelect, ChipMultiSelect, SearchSelect, usePeople, useIsMobile, DateField, AttachmentViewer, ExternalTag, MenuCaption, useEscapeLayer, useTouchUi, recordSheetPx } from './components';
 import { discussInTeams } from '../lib/teamsLinks';
 import { matchPeople } from '../lib/peopleSearch';
 import { useListNav } from '../lib/listNav';
@@ -54,6 +54,9 @@ import { isBypassing } from '../lib/dialogGuard';
 import { useExit, MOTION } from '../lib/motion';
 import { useSheetStack } from '../lib/sheetStack';
 import { useBackToClose } from '../lib/useBackToClose';
+import { useScrollLock } from '../lib/useScrollLock';
+import { useVisualViewport } from '../lib/useVisualViewport';
+import ReorderList from '../ui/ReorderList';
 import TimeTracking from './TimeTracking';
 import { toDownloadUrl } from '../lib/storageView';
 import { openNotificationTarget } from '../lib/openTarget';
@@ -401,7 +404,19 @@ export default function TaskDetailDrawer({ taskId, onClose, initialTab = 'overvi
     leave();
   });
   // Back with the unsent prompt up answers it Keep Editing, as Escape does.
-  useBackToClose(isMobile, () => { if (asking) keepEditing(); else leave(); });
+  // Any touch screen: a phone on its side is wider than the 640px layout.
+  const touch = useTouchUi();
+  useBackToClose(touch, () => { if (asking) keepEditing(); else leave(); });
+  // The page behind stays put, as under a Modal. After the Back entry, whose
+  // push must see the page's real scroll offset (components.jsx Modal).
+  useScrollLock(isMobile);
+  // A touch screen: the drawer is what can be SEEN, so with the keyboard up
+  // the comment box and its Send stay above it (lib/useVisualViewport.js).
+  const vv = useVisualViewport(touch);
+  const frame = vv ? { left: 0, right: 0, top: vv.top, height: vv.height } : { inset: 0 };
+  const clear = vv?.clear ? { paddingBottom: vv.clear } : null;   // above iOS's keyboard strip
+  // The name a screen reader says: this covers the page like any other sheet.
+  const asDialog = touch ? { role: 'dialog', 'aria-modal': 'true', 'aria-label': task?.title || 'Task' } : null;
 
   // A task that is not in the list (11/17/2026): a bell, a search result or
   // a link can name one made a moment ago, one deleted, or one that is not
@@ -495,7 +510,7 @@ export default function TaskDetailDrawer({ taskId, onClose, initialTab = 'overvi
     if (deletedHere === activeId) return null;
     const gone = missing && looked === activeId;
     return createPortal(
-      <div data-nx-task-drawer="" className={`nx-tasks-portal${closing ? ' is-closing' : ''}`} onMouseDown={(e) => { if (e.target === e.currentTarget) exitNow(); }} style={{ position: 'fixed', inset: 0, zIndex, fontFamily: FONT }}>
+      <div data-nx-task-drawer="" className={`nx-tasks-portal${closing ? ' is-closing' : ''}`} onMouseDown={(e) => { if (e.target === e.currentTarget) exitNow(); }} style={{ position: 'fixed', ...frame, zIndex, fontFamily: FONT }}>
         <aside role={gone ? 'alert' : 'status'} aria-live={gone ? undefined : 'polite'} aria-busy={gone ? undefined : 'true'} style={{ position: 'absolute', right: 0, top: 0, height: '100%', width: isMobile ? '100%' : width, maxWidth: '100%', display: 'flex', flexDirection: 'column', background: NX.surface, borderLeft: `1px solid ${NX.border}`, boxShadow: '-8px 0 40px rgba(0,0,0,0.18)' }}>
           <div style={{ display: 'flex', justifyContent: 'flex-end', padding: '10px 14px', borderBottom: `1px solid ${NX.border}` }}>
             <button onClick={exitNow} title="Close" aria-label="Close" style={{ ...btn('ghost'), padding: 7, color: NX.faint }}><X size={16} /></button>
@@ -655,8 +670,8 @@ export default function TaskDetailDrawer({ taskId, onClose, initialTab = 'overvi
   );
 
   return createPortal(
-    <div data-nx-task-drawer="" className={`nx-tasks-portal${closing ? ' is-closing' : ''}`} data-nx-asks="all" onMouseDown={(e) => { if (e.target === e.currentTarget) requestClose(); }} style={{ position: 'fixed', inset: 0, zIndex, fontFamily: FONT }}>
-      <aside ref={asideRef} className="nx-sheet-right" style={{ position: 'absolute', right: 0, top: 0, height: '100%', width: isMobile ? '100%' : width, maxWidth: '100%', display: 'flex', flexDirection: 'column', background: NX.surface, borderLeft: `1px solid ${NX.border}`, boxShadow: '-8px 0 40px rgba(0,0,0,0.18)' }}>
+    <div data-nx-task-drawer="" className={`nx-tasks-portal${closing ? ' is-closing' : ''}`} data-nx-asks="all" onMouseDown={(e) => { if (e.target === e.currentTarget) requestClose(); }} style={{ position: 'fixed', ...frame, zIndex, fontFamily: FONT }}>
+      <aside ref={asideRef} {...asDialog} className="nx-sheet-right" style={{ ...clear, position: 'absolute', right: 0, top: 0, height: '100%', width: isMobile ? '100%' : width, maxWidth: '100%', display: 'flex', flexDirection: 'column', background: NX.surface, borderLeft: `1px solid ${NX.border}`, boxShadow: '-8px 0 40px rgba(0,0,0,0.18)' }}>
         {/* drag handle */}
         {!isMobile && (
           <div onMouseDown={() => { dragging.current = true; document.body.style.userSelect = 'none'; }} title="Drag to resize" style={{ position: 'absolute', left: 0, top: 0, height: '100%', width: 6, cursor: 'ew-resize', zIndex: 5 }} />
@@ -780,7 +795,7 @@ export default function TaskDetailDrawer({ taskId, onClose, initialTab = 'overvi
         {/* body - on a phone the sections stack in a single scroll: the
             Overview (with its Attachments), then Comments / All Activity as
             one block with its own sub-tabs. */}
-        <div className="scroll-tabs" style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '4px 18px 24px' }}>
+        <div className="scroll-tabs" style={{ flex: 1, minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain', padding: '4px 18px 24px' }}>
           <section style={{ marginBottom: 18 }}>{overview}</section>
           <DiscussionPane
             task={task} taskId={activeId} nameOf={nameOf} myEmail={myEmail}
@@ -1169,13 +1184,17 @@ export function ShareModal({ task, people, nameOf, patch, onClose, canKeepPrivat
   };
   // A phone gets the full-screen sheet; elsewhere the 72% popup (.nx-popup).
   const isMobile = useIsMobile();
+  // Back closes Share, not the task under it, and the keyboard never covers it.
+  const touch = useTouchUi();
+  useBackToClose(touch, onClose);
+  const vv = useVisualViewport(touch);
   const copy = () => { navigator.clipboard?.writeText(`${window.location.origin}${window.location.pathname}?task=${task.id}`); setCopied(true); setTimeout(() => setCopied(false), 1500); };
   const OPTS = [
     { key: 'org', icon: Globe, label: 'Everyone in your organization', desc: 'Any organization member can find and access this task.' },
     { key: 'restricted', icon: Lock, label: 'Members of this task and connected projects', desc: 'Only invited members and members of connected projects can access.' },
   ];
   return createPortal(
-    <div className="nx-tasks-portal" onMouseDown={(e) => e.target === e.currentTarget && onClose()} style={{ position: 'fixed', inset: 0, background: 'rgba(17,24,39,0.45)', zIndex: 5000, display: 'flex', alignItems: isMobile ? 'stretch' : 'center', justifyContent: 'center', padding: isMobile ? 0 : '16px', fontFamily: FONT }}>
+    <div className="nx-tasks-portal" onMouseDown={(e) => e.target === e.currentTarget && onClose()} style={{ position: 'fixed', ...(vv ? { left: 0, right: 0, top: vv.top, height: vv.height } : { inset: 0 }), background: 'rgba(17,24,39,0.45)', zIndex: 5000, display: 'flex', alignItems: isMobile ? 'stretch' : 'center', justifyContent: 'center', padding: isMobile ? 0 : '16px', fontFamily: FONT }}>
       {/* A flex column: header and footer stay put, the body (.nx-fill) takes
           the rest of the 60vh and scrolls - no short form over an empty half. */}
       <div className={`nx-popup${isMobile ? ' nx-sheet' : ''}`} role="dialog" aria-modal="true" aria-label={`Share ${task.title}`}
@@ -2923,12 +2942,17 @@ export function SubtasksTab({ task, subtasks, createTask, updateTask, people, on
   const [dragId, setDragId] = useState(null);
   const [dropAt, setDropAt] = useState(null);           // index the dragged row would land at
   const armed = useRef(null);                           // the handle the drag started on
-  const moveTo = (id, toIndex) => {
-    const changes = reorderedPositions(subtasks, id, toIndex);
+  const moveTo = (id, toIndex) => saveOrder(reorderedPositions(subtasks, id, toIndex));
+  const saveOrder = (changes) => {
     if (!changes.length) return;
     for (const c of changes) updateTask(c.id, { position: c.position });
     if (task.subtaskOrder !== 'manual') updateTask(task.id, { subtaskOrder: 'manual' });
   };
+  // A finger drags with ReorderList's grip (phone review, 01/01/2027): the
+  // mouse drag below never starts from a touch.
+  const byTouch = useTouchUi() && subtasks.length > 1 && canReorder;
+  const onReorder = (next) => saveOrder(next.map((s, i) => ({ id: s.id, position: i + 1 }))
+    .filter((p) => Number(subtasks.find((s) => s.id === p.id)?.position) !== p.position));
   const rowDragOver = (i) => (e) => {
     if (!dragId) return;
     e.preventDefault();
@@ -2944,6 +2968,67 @@ export function SubtasksTab({ task, subtasks, createTask, updateTask, people, on
     setDragId(null); setDropAt(null);
   };
 
+  // One subtask. `handle`: ReorderList's grip, on a touch screen.
+  const subtaskRow = (s, i, handle = null) => (
+    <div key={s.id} data-subtask-row={s.id} onClick={() => onOpenSub(s.id)} className={desk ? 'nx-row-hover tsk-sub-row' : 'nx-row-hover'}
+      draggable={!handle && subtasks.length > 1 && canReorder}
+      onDragStart={(e) => {
+        // Only from the handle - the rest of the row is for clicking.
+        if (armed.current !== s.id) { e.preventDefault(); return; }
+        e.dataTransfer.effectAllowed = 'move';
+        try { e.dataTransfer.setData('text/plain', s.id); } catch { /* jsdom */ }
+        setDragId(s.id);
+      }}
+      onDragEnd={() => { armed.current = null; setDragId(null); setDropAt(null); }}
+      onDragOver={rowDragOver(i)}
+      style={{
+        display: 'flex', alignItems: 'center', gap: 8, padding: '7px 6px', borderRadius: 8, cursor: 'pointer',
+        opacity: dragId === s.id ? 0.45 : 1,
+        boxShadow: dropAt === i ? `inset 0 2px 0 ${NX.blue}` : dropAt === i + 1 && i === subtasks.length - 1 ? `inset 0 -2px 0 ${NX.blue}` : 'none',
+      }}>
+      {/* A press on the grip is not a tap on the row, which opens the subtask. */}
+      {handle && <span onClick={(e) => e.stopPropagation()} style={{ display: 'flex', flexShrink: 0 }}>{handle}</span>}
+      {!handle && subtasks.length > 1 && canReorder && (
+        <button type="button" aria-label={`Move ${s.title} (drag, or Up / Down)`} title="Drag to reorder"
+          onMouseDown={() => { armed.current = s.id; }} onMouseUp={() => { armed.current = null; }}
+          onClick={(e) => e.stopPropagation()}
+          onKeyDown={(e) => {
+            if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+            e.preventDefault(); e.stopPropagation();
+            moveTo(s.id, i + (e.key === 'ArrowUp' ? -1 : 1));
+          }}
+          className={desk ? 'tsk-hov' : undefined}
+          style={{ border: 'none', background: 'transparent', padding: 0, display: 'flex', color: NX.faint, cursor: 'grab', flexShrink: 0 }}>
+          <GripVertical size={14} />
+        </button>
+      )}
+      <button onClick={(e) => { e.stopPropagation(); updateTask(s.id, { completed: !s.completed }); }} disabled={!rowEditable(s)} aria-label={s.completed ? 'Mark Incomplete' : 'Mark Complete'} title={s.completed ? 'Mark Incomplete' : 'Mark Complete'} style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: NX.faint, display: 'flex', padding: 0 }}>
+        {s.completed ? <CheckCircle2 size={15} style={{ color: NX.green }} /> : <Circle size={15} />}
+      </button>
+      <span className={desk ? 'tsk-sub-title' : undefined} style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 13, color: s.completed ? NX.faint : NX.ink, textDecoration: s.completed ? 'line-through' : 'none' }}>{s.title}</span>
+      {/* People, then the date, each in a fixed-width slot so every
+          row lines up (Neil, Oct 14 2026: "people on the left, the
+          date on the right"). */}
+      <span style={{ width: SUB_PEOPLE_W, display: 'flex', justifyContent: 'flex-start', flexShrink: 0 }}>
+        <SubtaskAssignee subtask={s} people={people} updateTask={updateTask} disabled={!rowEditable(s)} />
+      </span>
+      <span onClick={(e) => e.stopPropagation()} style={{ width: SUB_DATE_W, display: 'flex', justifyContent: 'flex-end', fontSize: 12, color: NX.faint, flexShrink: 0 }}>
+        <DateField value={s.dueOn || ''} onChange={(v) => updateTask(s.id, { dueOn: v || '' })} compact disabled={!rowEditable(s)}
+          title={s.dueOn ? 'Change due date' : 'Set due date'}
+          repeat={subRepeat(s.recurrence, (r) => setSubRecurrence(s, r), s.dueOn)} />
+      </span>
+      {/* Move To... (Oct 22 2026): under another task, or up to the top. */}
+      {onMoveSub && rowEditable(s) && !s.hrChecklist && (
+        <button type="button" onClick={(e) => { e.stopPropagation(); onMoveSub(s.id); }}
+          title="Move To..." aria-label={`Move ${s.title} to another task`} className={desk ? 'tsk-hov' : undefined}
+          style={{ border: 'none', background: 'transparent', padding: 0, display: 'flex', color: NX.faint, cursor: 'pointer', flexShrink: 0 }}>
+          <MoveRight size={14} />
+        </button>
+      )}
+      <ChevronRight size={14} className={desk ? 'tsk-hov' : undefined} style={{ color: NX.faint, flexShrink: 0 }} />
+    </div>
+  );
+
   return (
     <div style={{ marginTop: hideHeading ? 0 : 14 }}>
       {!hideHeading && <div style={{ fontSize: 13, fontWeight: 700, color: NX.ink, marginBottom: 10 }}>{subtasks.length ? `Subtasks ${done}/${subtasks.length}` : 'Subtasks'}</div>}
@@ -2954,73 +3039,25 @@ export function SubtasksTab({ task, subtasks, createTask, updateTask, people, on
             style={{ ...btn('ghost'), padding: '2px 6px', fontSize: 12, color: NX.faint }}>Sort by Due Date</button>
         </div>
       )}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 2, marginBottom: 10 }} onDrop={drop}
+      {byTouch && (
+        <div style={{ marginBottom: 10 }}>
+          <ReorderList items={subtasks} getKey={(s) => s.id} onReorder={onReorder} gap={2} label="subtask"
+            renderItem={(s, handle, i) => subtaskRow(s, i, handle)} />
+        </div>
+      )}
+      {!byTouch && <div style={{ display: 'flex', flexDirection: 'column', gap: 2, marginBottom: 10 }} onDrop={drop}
         onDragOver={(e) => { if (dragId) e.preventDefault(); }}>
-        {subtasks.map((s, i) => (
-          <div key={s.id} data-subtask-row={s.id} onClick={() => onOpenSub(s.id)} className={desk ? 'nx-row-hover tsk-sub-row' : 'nx-row-hover'}
-            draggable={subtasks.length > 1 && canReorder}
-            onDragStart={(e) => {
-              // Only from the handle - the rest of the row is for clicking.
-              if (armed.current !== s.id) { e.preventDefault(); return; }
-              e.dataTransfer.effectAllowed = 'move';
-              try { e.dataTransfer.setData('text/plain', s.id); } catch { /* jsdom */ }
-              setDragId(s.id);
-            }}
-            onDragEnd={() => { armed.current = null; setDragId(null); setDropAt(null); }}
-            onDragOver={rowDragOver(i)}
-            style={{
-              display: 'flex', alignItems: 'center', gap: 8, padding: '7px 6px', borderRadius: 8, cursor: 'pointer',
-              opacity: dragId === s.id ? 0.45 : 1,
-              boxShadow: dropAt === i ? `inset 0 2px 0 ${NX.blue}` : dropAt === i + 1 && i === subtasks.length - 1 ? `inset 0 -2px 0 ${NX.blue}` : 'none',
-            }}>
-            {subtasks.length > 1 && canReorder && (
-              <button type="button" aria-label={`Move ${s.title} (drag, or Up / Down)`} title="Drag to reorder"
-                onMouseDown={() => { armed.current = s.id; }} onMouseUp={() => { armed.current = null; }}
-                onClick={(e) => e.stopPropagation()}
-                onKeyDown={(e) => {
-                  if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
-                  e.preventDefault(); e.stopPropagation();
-                  moveTo(s.id, i + (e.key === 'ArrowUp' ? -1 : 1));
-                }}
-                className={desk ? 'tsk-hov' : undefined}
-                style={{ border: 'none', background: 'transparent', padding: 0, display: 'flex', color: NX.faint, cursor: 'grab', flexShrink: 0 }}>
-                <GripVertical size={14} />
-              </button>
-            )}
-            <button onClick={(e) => { e.stopPropagation(); updateTask(s.id, { completed: !s.completed }); }} disabled={!rowEditable(s)} aria-label={s.completed ? 'Mark Incomplete' : 'Mark Complete'} title={s.completed ? 'Mark Incomplete' : 'Mark Complete'} style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: NX.faint, display: 'flex', padding: 0 }}>
-              {s.completed ? <CheckCircle2 size={15} style={{ color: NX.green }} /> : <Circle size={15} />}
-            </button>
-            <span className={desk ? 'tsk-sub-title' : undefined} style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 13, color: s.completed ? NX.faint : NX.ink, textDecoration: s.completed ? 'line-through' : 'none' }}>{s.title}</span>
-            {/* People, then the date, each in a fixed-width slot so every
-                row lines up (Neil, Oct 14 2026: "people on the left, the
-                date on the right"). */}
-            <span style={{ width: SUB_PEOPLE_W, display: 'flex', justifyContent: 'flex-start', flexShrink: 0 }}>
-              <SubtaskAssignee subtask={s} people={people} updateTask={updateTask} disabled={!rowEditable(s)} />
-            </span>
-            <span onClick={(e) => e.stopPropagation()} style={{ width: SUB_DATE_W, display: 'flex', justifyContent: 'flex-end', fontSize: 12, color: NX.faint, flexShrink: 0 }}>
-              <DateField value={s.dueOn || ''} onChange={(v) => updateTask(s.id, { dueOn: v || '' })} compact disabled={!rowEditable(s)}
-                title={s.dueOn ? 'Change due date' : 'Set due date'}
-                repeat={subRepeat(s.recurrence, (r) => setSubRecurrence(s, r), s.dueOn)} />
-            </span>
-            {/* Move To... (Oct 22 2026): under another task, or up to the top. */}
-            {onMoveSub && rowEditable(s) && !s.hrChecklist && (
-              <button type="button" onClick={(e) => { e.stopPropagation(); onMoveSub(s.id); }}
-                title="Move To..." aria-label={`Move ${s.title} to another task`} className={desk ? 'tsk-hov' : undefined}
-                style={{ border: 'none', background: 'transparent', padding: 0, display: 'flex', color: NX.faint, cursor: 'pointer', flexShrink: 0 }}>
-                <MoveRight size={14} />
-              </button>
-            )}
-            <ChevronRight size={14} className={desk ? 'tsk-hov' : undefined} style={{ color: NX.faint, flexShrink: 0 }} />
-          </div>
-        ))}
-      </div>
+        {subtasks.map((s, i) => subtaskRow(s, i))}
+      </div>}
       {canAdd && <div data-testid="subtask-add"
         // The desk hides the row's tools only while nothing is typed or picked:
         // a date picked in the calendar (a portal) or a restored draft stays seen.
-        className={desk ? `tsk-add${!title.trim() && !dueOn && assignees === null && !priority && !rec.freq ? ' is-idle' : ''}` : undefined} style={{ display: 'flex', alignItems: 'center', gap: 8, border: `1px dashed ${NX.border}`, borderRadius: 8, padding: '6px 10px' }}>
+        className={desk ? `tsk-add${!title.trim() && !dueOn && assignees === null && !priority && !rec.freq ? ' is-idle' : ''}` : undefined} style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: desk ? undefined : 'wrap', border: `1px dashed ${NX.border}`, borderRadius: 8, padding: '6px 10px' }}>
         <Plus size={14} style={{ color: NX.faint, flexShrink: 0 }} />
+        {/* A phone: the name on a line of its own, what is picked for it and
+            Add under it - beside them the box was 0px wide (01/01/2027). */}
         <input className="nx-inline-edit" value={title} onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} placeholder={desk ? 'Add a subtask' : 'Add subtask'}
-          style={{ flex: 1, minWidth: 0, border: 'none', fontFamily: FONT, fontSize: 13 }} />
+          style={{ flex: desk ? 1 : '1 1 calc(100% - 24px)', minWidth: 0, minHeight: desk ? undefined : 32, border: 'none', fontFamily: FONT, fontSize: 13 }} />
         {/* A repeating main task brings its subtasks to every occurrence;
             the calendar's Repeat changes that for this one. */}
         {(repeats || rec.freq) && (
@@ -3036,17 +3073,17 @@ export function SubtasksTab({ task, subtasks, createTask, updateTask, people, on
         )}>
           {(close) => PRIORITY_ORDER.map((x) => <MenuItem key={x} icon={<PriorityMark priority={x} color={PRIORITY_META[x].color} />} onClick={() => { setPriority(x); close(); }}>{PRIORITY_META[x].label}</MenuItem>)}
         </Pop>
-        <span style={{ width: SUB_PEOPLE_W, display: 'flex', flexShrink: 0 }}>
+        <span style={{ width: desk ? SUB_PEOPLE_W : undefined, display: 'flex', flexShrink: 0 }}>
           <FacePicker value={forWhom} people={people} label="Assignees of the new subtask" onChange={setAssignees} />
         </span>
         {/* The Nexus calendar, the one every task date uses (Oct 13 2026) -
             it places itself on screen, flipping above when there is no room
             below. */}
-        <span style={{ width: SUB_DATE_W, display: 'flex', justifyContent: 'flex-end', fontSize: 12, color: NX.faint, flexShrink: 0 }}>
+        <span style={{ width: desk ? SUB_DATE_W : undefined, display: 'flex', justifyContent: 'flex-end', fontSize: 12, color: NX.faint, flexShrink: 0 }}>
           <DateField value={dueOn} onChange={(v) => setDueOn(v || '')} compact noPast quick title="Due Date"
             repeat={subRepeat(rec, (r) => setRec(r || {}), dueOn)} />
         </span>
-        <button onClick={add} disabled={addBusy} style={{ ...btn('primary'), padding: '6px 10px', fontSize: 12, opacity: addBusy ? 0.6 : 1 }}>{addBusy ? 'Adding…' : 'Add'}</button>
+        <button onClick={add} disabled={addBusy} style={{ ...btn('primary'), marginLeft: desk ? undefined : 'auto', padding: '6px 10px', fontSize: 12, opacity: addBusy ? 0.6 : 1 }}>{addBusy ? 'Adding…' : 'Add'}</button>
       </div>}
       {canAdd && addError && <div role="alert" style={{ fontSize: 12, color: NX.redInk, marginTop: 6 }}>{addError}</div>}
       {!canAdd && subtasks.length === 0 && <div style={{ fontSize: 13, color: NX.faint }}>No subtasks.</div>}

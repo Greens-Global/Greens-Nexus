@@ -202,3 +202,20 @@ paths:
   that is not a column arrangement uses a name the route already knows
   (`view`, `layout`, `data`) or gets its line in `task_prefs.SCREEN_NAMES` -
   any other name is dropped, with a line in the server's log.
+- **The phone's frame (Neil, 01/01/2027: "fix it all", the phone review):**
+  - *Pull down to refresh* (`components/PullToRefresh.jsx`) is the page's
+    alone: a drag that starts outside `.main-content` (every sheet, drawer and
+    menu), on a surface with `touch-action: none`, in a scrolled list, with a
+    field in use or with unsaved work never reloads. A new overlay needs
+    nothing; never widen it.
+  - *"Service is reconnecting"* (`components/ReconnectBar.jsx`) is first in the
+    stack of top bars: its measured height is `--nx-down-h`, added into
+    `--nx-announce-h`. A new bar across the top joins that sum - never a fixed
+    number of pixels.
+  - *The whole screen:* `lib/viewportFit.js` asks for `viewport-fit=cover` in
+    the installed iPhone app held upright, and nowhere else. Only there is
+    `env(safe-area-inset-bottom)` more than 0, so anything fixed to the bottom
+    edge leaves that room.
+  - *16px fields:* style.css gives them to a phone upright (640px and under)
+    and sideways (a short touch screen). A field that iOS zooms is fixed there,
+    never on the screen it was seen on.

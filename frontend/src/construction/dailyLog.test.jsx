@@ -57,7 +57,7 @@ const notesBox = () => screen.getByPlaceholderText(/Anything the photos do not s
 const closeBtn = () => screen.getAllByRole('button', { name: /Save and close|Save & Close/ })[0];
 
 beforeEach(() => {
-  globalThis.indexedDB = new IDBFactory();
+  globalThis.indexedDB = new IDBFactory(); localStorage.clear();
   idb._resetDb(); ob._resetOutbox(); co.registerConstructionKinds(); status._resetStatus();
   uploads = 0; online = true; me = 'crew@greensglobal.com';
   Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => online });
@@ -321,5 +321,55 @@ describe('the sheet', () => {
     api.getConstructionMedia.mockImplementation(async () => [{ id: 'm1', kind: 'photo', url: 'https://s/x.jpg' }]);
     fireEvent.click(screen.getByRole('button', { name: 'Try Again' }));
     await waitFor(() => expect(document.querySelector('[data-capture-item="m1"]')).toBeTruthy());
+  });
+});
+
+// 01/01/2027: the phone closes the app with the log half written (the camera
+// open, another app, a tapped notification) - it used to be on the screen alone.
+describe('an app closed with the log half written', () => {
+  const open = (log, extra = {}) => render(<DailyLogCapture log={log} project={project} onClose={() => {}} onSubmitted={() => {}} {...extra} />);
+  const kept = () => Object.keys(localStorage).filter((k) => k.startsWith('nexus.fieldDraft.'));
+
+  it('brings back what was typed, says so, and saves it on top of the save it was typed over', async () => {
+    const first = open(serverLog);
+    await waitFor(() => expect(screen.queryByText(/could not be read/)).toBeNull());
+    fireEvent.change(notesBox(), { target: { value: 'Poured the slab' } });
+    fireEvent.change(screen.getByLabelText('Crew Size'), { target: { value: '6' } });
+    await waitFor(() => expect(kept()).toHaveLength(1));
+    first.unmount();                                                        // gone, nothing saved
+    expect(api.updateConstructionLog).not.toHaveBeenCalled();
+
+    let closed = 0;
+    open({ ...serverLog, modifiedAt: 'LATER' }, { onClose: () => { closed += 1; } });      // somebody saved it since
+    expect(await screen.findByText(/What you typed on this phone .* is back\./)).toBeTruthy();
+    expect(notesBox().value).toBe('Poured the slab');
+    expect(screen.getByLabelText('Crew Size').value).toBe('6');
+    api.updateConstructionLog.mockResolvedValue({ modifiedAt: 'S3' });
+    fireEvent.click(closeBtn());
+    await waitFor(() => expect(closed).toBe(1));
+    expect(api.updateConstructionLog.mock.calls[0][1]).toMatchObject({ notes_raw: 'Poured the slab', crew_size: 6, expected_modified_at: serverLog.modifiedAt });
+    expect(kept()).toEqual([]);
+  });
+
+  it('keeps nothing once the log is sent, and never shows one person\'s words to the next', async () => {
+    const first = open(serverLog);
+    fireEvent.change(notesBox(), { target: { value: 'Mine' } });
+    await waitFor(() => expect(kept()).toHaveLength(1));
+    first.unmount();
+    _setIdentity({ email: 'next@greensglobal.com' });
+    const second = open(serverLog);
+    await new Promise((r) => setTimeout(r, 40));
+    expect(notesBox().value).not.toBe('Mine');
+    second.unmount();
+    _setIdentity({ email: 'crew@greensglobal.com' });
+    api.updateConstructionLog.mockResolvedValue({ modifiedAt: 'S3' });
+    api.submitConstructionLogSigned.mockResolvedValue({ status: 'submitted' });
+    let sent = 0;
+    open(serverLog, { onSubmitted: () => { sent += 1; } });
+    await waitFor(() => expect(notesBox().value).toBe('Mine'));
+    fireEvent.change(screen.getByLabelText('Sign With Your Name'), { target: { value: 'Crew Person' } });
+    fireEvent.click(screen.getByRole('button', { name: /Submit/ }));
+    await waitFor(() => expect(sent).toBe(1), { timeout: 4000 });
+    expect(kept()).toEqual([]);
   });
 });

@@ -53,6 +53,7 @@ export function TicketLine({ row, children, onOpen }) {
 
 export function PhotoPicker({ state, label = 'Add a Photo', required = false }) {
   const ref = useRef(null);
+  const camRef = useRef(null);
   const isMobile = useIsMobile();
   return (
     <div>
@@ -66,15 +67,29 @@ export function PhotoPicker({ state, label = 'Add a Photo', required = false }) 
             </button>
           </span>
         ))}
-        <button type="button" className="secondary-btn" onClick={() => ref.current?.click()} disabled={state.busy}
-          style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 40 }}>
-          <Camera size={15} /> {state.busy ? 'Uploading...' : label}{required ? ' (Required)' : ''}
+        <button type="button" className="secondary-btn" onClick={() => (isMobile ? camRef : ref).current?.click()} disabled={state.busy}
+          style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: isMobile ? 44 : 40 }}>
+          <Camera size={15} /> {state.busy ? 'Uploading...' : isMobile ? 'Take a Photo' : label}{required ? ' (Required)' : ''}
         </button>
-        <input ref={ref} type="file" accept="image/*" capture="environment" multiple hidden
+        {/* `capture` opens the camera and nothing else: a photo already on the
+            phone has its own button (01/01/2027). */}
+        {isMobile && (
+          <button type="button" className="secondary-btn" onClick={() => ref.current?.click()} disabled={state.busy} style={{ minHeight: 44 }}>Pick From This Phone</button>
+        )}
+        <input ref={ref} type="file" accept="image/*" multiple hidden data-photo-library=""
+          onChange={(e) => { state.add(e.target.files); e.target.value = ''; }} />
+        <input ref={camRef} type="file" accept="image/*" capture="environment" multiple hidden
           onChange={(e) => { state.add(e.target.files); e.target.value = ''; }} />
       </div>
       {!isMobile && <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 6 }}>Or press Ctrl+V to paste a photo.</div>}
-      {state.error && <div role="alert" style={{ fontSize: 13, color: OVERDUE_COLOR, marginTop: 6 }}>{state.error}</div>}
+      {state.photos.some((p) => p.file) && <div role="status" style={{ fontSize: 13, color: 'var(--muted)', marginTop: 6, fontWeight: 400 }}>No signal - the photo is kept here and goes with the rest.</div>}
+      {state.failed.map((x) => (
+        <div key={x.id} role="alert" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', fontSize: 13, color: OVERDUE_COLOR, marginTop: 6 }}>
+          <span style={{ flex: '1 1 180px', minWidth: 0 }}>{x.name} did not upload: {x.why}</span>
+          <button type="button" className="secondary-btn" style={{ minHeight: 40 }} onClick={() => state.retry(x)}>Retry</button>
+          <button type="button" className="secondary-btn" style={{ minHeight: 40 }} onClick={() => state.drop(x.id)} aria-label={`Remove ${x.name}`}>Remove</button>
+        </div>
+      ))}
     </div>
   );
 }

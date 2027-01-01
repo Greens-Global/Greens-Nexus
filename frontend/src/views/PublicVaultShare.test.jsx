@@ -11,7 +11,7 @@ vi.mock('../components/AsyncState', () => ({ Spinner: () => <span>Loading</span>
 const { default: PublicVaultShare } = await import('./PublicVaultShare');
 const INFO = { state: 'active', name: 'Vendor Portal', company: 'Greens Global', sharedBy: 'Pranshu Pandey', until: Date.now() + 3600000, email: 'v•••@acme.com', sms: '' };
 
-beforeEach(() => { Object.values(api).forEach((f) => f.mockReset()); });
+beforeEach(() => { Object.values(api).forEach((f) => f.mockReset()); sessionStorage.clear(); });
 
 describe('Shared login page', () => {
   it('shows only the name until the code, then the username, password and link', async () => {
@@ -31,6 +31,33 @@ describe('Shared login page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Show' }));
     expect(screen.getByText('Corr3ct-Horse!')).toBeTruthy();
     expect(screen.getByText('https://portal.example.com')).toBeTruthy();
+  });
+
+  it('comes back to the code box after the page was opened again, and keeps neither the code nor the link', async () => {
+    api.fetchVaultShare.mockResolvedValue(INFO);
+    api.sendVaultShareCode.mockResolvedValue({ challengeId: 'ch1', target: 'v•••@acme.com' });
+    api.verifyVaultShare.mockResolvedValue({ username: 'ops', secret: 'x1', until: INFO.until });
+    const first = render(<PublicVaultShare token="tok-secret" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Get Code' }));
+    await screen.findByLabelText('One-time code');
+    first.unmount();                                                // read the email, come back: the page loads again
+    const kept = JSON.stringify({ ...sessionStorage });
+    expect(kept).not.toContain('tok-secret');
+    expect(kept).not.toContain('ch1');
+    render(<PublicVaultShare token="tok-secret" />);
+    fireEvent.change(await screen.findByLabelText('One-time code'), { target: { value: '123456' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Authenticate' }));
+    expect(await screen.findByText('ops')).toBeTruthy();
+    expect(api.verifyVaultShare).toHaveBeenCalledWith('tok-secret', '', '123456');
+    expect(api.sendVaultShareCode).toHaveBeenCalledTimes(1);
+  });
+
+  it('I Already Have a Code opens the box without sending another', async () => {
+    api.fetchVaultShare.mockResolvedValue(INFO);
+    render(<PublicVaultShare token="tok" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'I Already Have a Code' }));
+    expect(screen.getByLabelText('One-time code')).toBeTruthy();
+    expect(api.sendVaultShareCode).not.toHaveBeenCalled();
   });
 
   it('an ended share says so and offers no code', async () => {
