@@ -727,32 +727,60 @@ export function nameList(names, max = 6) {
 
 const STORE = 'nexus.importhub.payroll.v1';
 
-/** The saved mapping, settings and employee map (defaults when nothing is saved or storage is blocked). */
+/** One saved setup -> { mapping, settings, employees }, with the default rows added since it was saved. */
+function readSetup(saved) {
+  let mapping = Array.isArray(saved.mapping) && saved.mapping.length ? saved.mapping : DEFAULT_PAYROLL_MAPPING.map((m) => ({ ...m }));
+  const seen = new Set(Array.isArray(saved.seen) ? saved.seen : DEFAULT_PAYROLL_MAPPING.map((m) => key(m.item)).filter((k) => !ADDED_DEFAULTS.some((a) => key(a) === k)));
+  const fresh = DEFAULT_PAYROLL_MAPPING.filter((m) => !seen.has(key(m.item)) && !ruleFor(mapping, m.item));
+  if (fresh.length) mapping = [...mapping, ...fresh.map((m) => ({ ...m }))];
+  return {
+    mapping,
+    settings: { ...DEFAULT_PAYROLL_SETTINGS, ...(saved.settings || {}), payDate: '', periodStart: '', periodEnd: '' },
+    employees: saved.employees && typeof saved.employees === 'object' ? saved.employees : {},
+  };
+}
+
+/** The last used mapping, settings and employee map (defaults when nothing is saved or storage is blocked). */
 export function loadPayrollPrefs() {
   try {
-    const saved = JSON.parse(localStorage.getItem(STORE) || '{}');
-    let mapping = Array.isArray(saved.mapping) && saved.mapping.length ? saved.mapping : DEFAULT_PAYROLL_MAPPING.map((m) => ({ ...m }));
-    const seen = new Set(Array.isArray(saved.seen) ? saved.seen : DEFAULT_PAYROLL_MAPPING.map((m) => key(m.item)).filter((k) => !ADDED_DEFAULTS.some((a) => key(a) === k)));
-    const fresh = DEFAULT_PAYROLL_MAPPING.filter((m) => !seen.has(key(m.item)) && !ruleFor(mapping, m.item));
-    if (fresh.length) mapping = [...mapping, ...fresh.map((m) => ({ ...m }))];
-    return {
-      mapping,
-      settings: { ...DEFAULT_PAYROLL_SETTINGS, ...(saved.settings || {}), payDate: '', periodStart: '', periodEnd: '' },
-      employees: saved.employees && typeof saved.employees === 'object' ? saved.employees : {},
-    };
+    return readSetup(JSON.parse(localStorage.getItem(STORE) || '{}'));
   } catch {
     return { mapping: DEFAULT_PAYROLL_MAPPING.map((m) => ({ ...m })), settings: { ...DEFAULT_PAYROLL_SETTINGS }, employees: {} };
   }
 }
 
+/** Saves the setup as the last used one and, once an entity is picked, as that
+ * entity's own - payroll runs for more than one entity (MCD and OSM) each pay period. */
 export function savePayrollPrefs(prefs) {
   try {
     const settings = { ...(prefs.settings || {}) };
     delete settings.payDate;
     delete settings.periodStart;
     delete settings.periodEnd;
-    localStorage.setItem(STORE, JSON.stringify({ mapping: prefs.mapping, settings, employees: prefs.employees, seen: DEFAULT_PAYROLL_MAPPING.map((m) => key(m.item)) }));
+    const setup = { mapping: prefs.mapping, settings, employees: prefs.employees, seen: DEFAULT_PAYROLL_MAPPING.map((m) => key(m.item)) };
+    // Read again, never from the caller: both payroll cards save here.
+    let entities = {};
+    try { entities = JSON.parse(localStorage.getItem(STORE) || '{}').entities || {}; } catch { /* unreadable: start over */ }
+    if (settings.location) entities = { ...entities, [settings.location]: setup };
+    localStorage.setItem(STORE, JSON.stringify({ ...setup, entities }));
   } catch { /* a per-browser convenience only */ }
+}
+
+/**
+ * The prefs after picking another entity: that entity's own saved setup, so
+ * one entity's payroll never posts with another's prefix, accounts or
+ * departments. An entity with nothing saved starts from a copy of the setup on
+ * screen, without the other entity's prefix. The dates (and the QuickBooks
+ * create time) belong to the run in hand and stay.
+ */
+export function switchPayrollEntity(prefs, location) {
+  const now = prefs.settings;
+  if (location === now.location) return prefs;
+  let saved = null;
+  try { saved = (location && JSON.parse(localStorage.getItem(STORE) || '{}').entities?.[location]) || null; } catch { /* nothing readable */ }
+  if (!saved) return { ...prefs, settings: { ...now, location, prefix: now.location ? '' : now.prefix } };
+  const setup = readSetup(saved);
+  return { ...setup, settings: { ...setup.settings, location, payDate: now.payDate, periodStart: now.periodStart, periodEnd: now.periodEnd, qbCreateTime: now.qbCreateTime } };
 }
 
 export const employeeKey = key;

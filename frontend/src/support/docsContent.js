@@ -2174,7 +2174,7 @@ export const DOCS = [
       { name: 'Data', desc: 'Tools > Reference Data: reference figures the ledger does not carry (Editors and up).' },
       { name: 'Access', desc: 'Tools > Access (Full level): which entities each person reads (All Entities by default), Bring From Intacct and Last Opened. Owners also set which PFS each person sees, as Viewer or Editor.' },
       { name: 'Allocations', desc: 'Tools > Allocations: the monthly payroll allocation entry, splitting wages across entities by hours worked at each site. The Full level keeps the mapping and clicks Keep Run; a kept run downloads as an Intacct CSV or Excel.' },
-      { name: 'Import Hub', desc: 'Tools > Import Hub, built in your browser: Bank Statement to Intacct, Payroll Hours to QuickBooks (approved time sheet hours as a QuickBooks IIF or an Intacct hours file) and QuickBooks Payroll to Intacct. Nothing is written to Intacct or QuickBooks.' },
+      { name: 'Import Hub', desc: 'Tools > Import Hub, built in your browser: Bank Statement to Intacct, Payroll Hours to QuickBooks (approved time sheet hours as a QuickBooks IIF or an Intacct hours file) and QuickBooks Payroll to Intacct (each entity keeps its own accounts, prefix and employees in your browser). Nothing is written to Intacct or QuickBooks.' },
     ],
     manager: {
       title: 'Editors and Full Access',
