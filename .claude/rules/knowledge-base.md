@@ -13,7 +13,8 @@ paths:
 - **Employee Handbook (Pranshu, 12/31/2026, `backend/kb_handbook.py`,
   `frontend/src/kb/handbook/`):** ONE Knowledge Base page with a fixed id
   (`kb_employee_handbook`), stricter than every other page: California
-  employees (`employee_handbook.sees`), HR and Super Administrators only -
+  employees (`employee_handbook.sees`: one who signs in as a guest counts -
+  Neil, 12/31/2026 - a contractor never does), HR and Super Administrators only -
   its own rule in `kb_access`, never the company wall, and never in search,
   graphs, exports or Ask Nexus for anyone else. HR writes it; any
   Super Administrator approves a change, their own included (Pranshu,
