@@ -282,6 +282,28 @@ class LeaveBalanceTests(unittest.TestCase):
         self.assertEqual(extras["bereavement"]["pending"], 8)
         self.assertEqual(extras["bereavement"]["drawFromReasons"], ["bereavement", "funeral"])
 
+    def test_leave_still_going_is_not_taken_off_twice(self):
+        """A finalized period already took its days off the balance: upcoming
+        counts only the days after it, for a plain request, one filed with a
+        split and an extra type alike."""
+        self._cutover()
+        self._with_us_extras()
+        self.db.add(models.TimeApproval(id="fin-1", employee_email=A, kind="final", period_start="2026-10-05",
+                                        period_end="2026-10-18", revoked=0))
+        def ask(i, kind, **kw):
+            self.db.add(models.TimeOffRequest(id=i, employee_email=A, type=kind, start_date="2026-10-12",
+                                              end_date="2026-10-20", status="approved", created_at="x", **kw))
+        ask("g1", "vacation")
+        ask("g2", "personal", pay_with="sick", pay_split='{"sick": 24, "vacation": 0, "unpaid": 32}')
+        ask("g3", "bereavement")
+        lb.add_entry(self.db, A, "sick", -16, "used", "2026-10-16", "", HR_EMAIL, "fin-1")
+        self.db.commit()
+        b = lb.balances(self.db, A, today=TODAY)
+        extras = {t["id"]: t for t in b["extraTypes"]}
+        self.assertEqual(b["vacation"]["upcoming"], 16)            # 10/19 and 10/20, not the 5 days before
+        self.assertEqual(b["sick"]["upcoming"], 8)                 # 24 asked, 16 already used
+        self.assertEqual(extras["bereavement"]["upcoming"], 16)
+
     def test_next_years_sick_days_never_touch_this_years(self):
         """Neil, 12/29/2026: sick is use it or lose it - a 2027 day comes out
         of 2027's 40 hours, whatever 2026 has left."""

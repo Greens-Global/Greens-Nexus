@@ -10,6 +10,7 @@ import os
 import tempfile
 import unittest
 import uuid
+from unittest import mock
 
 _tmp_db = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
 _tmp_db.close()
@@ -105,6 +106,25 @@ class AddTimeTests(unittest.TestCase):
         self.assertEqual(by[WEEK[2]]["usual"], {"start": "08:30", "end": "17:30", "breakMin": 30})
         self.assertIsNone(by["2026-10-10"]["usual"])                                  # Saturday: no usual hours
         self.assertEqual(by["2026-10-10"]["state"], "empty")
+
+    def test_an_approved_time_sheet_reopens_when_time_is_added(self):
+        self.db.query(models.TimesheetReview).delete()
+        self.db.add(models.TimesheetReview(id="rv1", employee_email=EMP, period_start="2026-10-04", period_end="2026-10-17",
+                                           pay_type="hourly", status="approved", manager_email="mgr@greensglobal.com", rounds=[]))
+        self.db.commit()
+        manager = {"email": "mgr@greensglobal.com", "level": 3}
+        with mock.patch.object(T, "_visible_emails", return_value={EMP}):
+            for dry in (True, False):
+                T.add_time(T.AddTimeIn(employee_email=EMP, reason="Forgot to clock in", days=[day(WEEK[0])],
+                                       tz_offset_min=420, dry_run=dry), user=manager, db=self.db)
+                self.assertEqual(self.db.get(models.TimesheetReview, "rv1").status, "approved" if dry else "with_manager")
+
+    def test_a_clock_out_still_ahead_is_skipped(self):
+        now = T.datetime.now(T.timezone.utc).replace(microsecond=0, tzinfo=None)
+        a, b = now - T.timedelta(hours=1), now + T.timedelta(hours=1)
+        res = T.add_time(T.AddTimeIn(employee_email=EMP, reason="Forgot to clock in", tz_offset_min=0, days=[
+            T.AddTimeDay(date=a.date().isoformat(), in_at=a.isoformat(), out_at=b.isoformat())]), user=ADMIN, db=self.db)
+        self.assertEqual((res["added"], res["days"][0]["reason"]), (0, "The shift would end in the future."))
 
     def test_someone_outside_the_scope_is_refused(self):
         manager = {"email": "someone@greensglobal.com", "level": 3}

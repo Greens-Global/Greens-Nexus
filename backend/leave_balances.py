@@ -575,6 +575,38 @@ def _hours_by_year(r, hours_per_day: float, db: Session) -> dict:
             for y in range(int(first[:4]), int(last[:4]) + 1)}
 
 
+def _unbooked_parts(r, finals: list) -> list:
+    """What of a request no finalized period covers yet: the request itself, or
+    the runs of days left of one that is still going. The days inside a
+    finalized period are settled - the balance already lost their hours."""
+    from types import SimpleNamespace
+    d, end = date.fromisoformat(r.start_date[:10]), date.fromisoformat((r.end_date or r.start_date)[:10])
+    hit = sorted((date.fromisoformat(a), date.fromisoformat(b)) for a, b, _id in finals
+                 if a <= end.isoformat() and b >= d.isoformat())
+    if not hit:
+        return [r]
+    runs = []
+    for a, b in hit:
+        if a > d:
+            runs.append((d, a - timedelta(days=1)))
+        d = max(d, b + timedelta(days=1))
+    if d <= end:
+        runs.append((d, end))
+    if (getattr(r, "start_time", "") or "") and (getattr(r, "end_time", "") or ""):
+        return [r] if runs else []      # a part-day window counts once, however many days it names
+    return [SimpleNamespace(employee_email=r.employee_email, start_time="", end_time="",
+                            start_date=a.isoformat(), end_date=b.isoformat()) for a, b in runs]
+
+
+def _split_left(r, split: dict, finals: list, rows: list) -> dict:
+    """The sick and vacation hours of a request's own split that a finalized
+    period has not taken off the balance yet."""
+    ids = {i for a, b, i in finals if a <= (r.end_date or r.start_date) and b >= r.start_date}
+    return {b: max(0.0, float(split.get(b) or 0)
+                   + sum(float(x.hours or 0) for x in rows if x.kind == "used" and x.bucket == b and x.ref_id in ids))
+            for b in ("sick", "vacation")}
+
+
 def sick_fit(db: Session, b: dict, r) -> tuple[float, float]:
     """(hours the request can draw on, hours left after it - negative is what
     it is short). Sick time is one calendar year's (Neil, 12/29/2026): a 2027
@@ -779,10 +811,16 @@ def balances(db: Session, email: str, today: date | None = None, pols: dict | No
     pending = {"vacation": 0.0, "sick": 0.0}
     later: dict = {}      # sick booked in a later year: {"2027": {upcoming, pending}}
     hpd = float(pol.get("hoursPerDay") or 8)
-    for r in (db.query(models.TimeOffRequest)
-              .filter(models.TimeOffRequest.employee_email == email,
-                      models.TimeOffRequest.status.in_(["approved", "pending"]),
-                      models.TimeOffRequest.end_date >= today.isoformat()).all()):
+    asked = (db.query(models.TimeOffRequest)
+             .filter(models.TimeOffRequest.employee_email == email,
+                     models.TimeOffRequest.status.in_(["approved", "pending"]),
+                     models.TimeOffRequest.end_date >= today.isoformat()).all())
+    begun = [r.start_date for r in asked if r.start_date < today.isoformat()]
+    finals = [tuple(x) for x in
+              db.query(models.TimeApproval.period_start, models.TimeApproval.period_end, models.TimeApproval.id)
+              .filter(models.TimeApproval.employee_email == email, models.TimeApproval.kind == "final",
+                      models.TimeApproval.revoked == 0, models.TimeApproval.period_end >= min(begun)).all()] if begun else []
+    for r in asked:
         # Phase 1D: policy-aware, so a request that draws from an extra type
         # (whose name may also keyword-match vacation / sick) is counted once,
         # by the extras loop below - never here too.
@@ -792,6 +830,7 @@ def balances(db: Session, email: str, today: date | None = None, pols: dict | No
         split = split_of(r)
         if split:
             # Only the hours the person chose to be paid with are booked.
+            split = _split_left(r, split, finals, rows)
             dest = upcoming if r.status == "approved" else pending
             dest["vacation"] += float(split.get("vacation") or 0)
             y, h = int(r.start_date[:4]), float(split.get("sick") or 0)
@@ -807,14 +846,15 @@ def balances(db: Session, email: str, today: date | None = None, pols: dict | No
         if b == "sick":
             # Use it or lose it: a day next year comes out of next year's
             # hours, never this year's (Neil, 12/29/2026).
-            for y, h in _hours_by_year(r, hpd, db).items():
+            for y, h in [x for part in _unbooked_parts(r, finals) for x in _hours_by_year(part, hpd, db).items()]:
                 if y == today.year:
                     (upcoming if r.status == "approved" else pending)[b] += h
                 elif y > today.year and h:
                     row = later.setdefault(str(y), {"upcoming": 0.0, "pending": 0.0})
                     row["upcoming" if r.status == "approved" else "pending"] += h
             continue
-        (upcoming if r.status == "approved" else pending)[b] += request_hours(r, hpd, db)
+        (upcoming if r.status == "approved" else pending)[b] += sum(
+            request_hours(part, hpd, db) for part in _unbooked_parts(r, finals))
 
     # The rate and why (11/20/2026): "80 h a year since 10/20/2026 (3 years)"
     # - QuickBooks keeps a typed rate per person, Nexus moves on the policy's
@@ -875,16 +915,13 @@ def balances(db: Session, email: str, today: date | None = None, pols: dict | No
         pd = 0.0
         reasons = [str(r or "").strip().lower() for r in (t.get("drawFromReasons") or [])]
         if reasons:
-            for r in (db.query(models.TimeOffRequest)
-                      .filter(models.TimeOffRequest.employee_email == email,
-                              models.TimeOffRequest.status.in_(["approved", "pending"]),
-                              models.TimeOffRequest.end_date >= today.isoformat()).all()):
+            for r in asked:
                 import bereavement
                 if split_of(r):
                     continue   # its hours are booked above, by the split
                 rt = (bereavement.draw_type(r) or "").strip().lower()
                 if any(x and x in rt for x in reasons):
-                    hrs = request_hours(r, hpd, db)
+                    hrs = sum(request_hours(part, hpd, db) for part in _unbooked_parts(r, finals))
                     if r.status == "approved":
                         up += hrs
                     else:

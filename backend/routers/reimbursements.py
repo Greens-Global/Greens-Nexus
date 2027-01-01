@@ -229,6 +229,17 @@ def _own_receipts(user: dict, refs: List[ReceiptRef]) -> list:
     return out
 
 
+def _join_receipts(have: list, new: list) -> list:
+    """The claim's receipts with the new ones, refused past the limit: a
+    receipt is never dropped without a word."""
+    out = list(have or []) + [x for x in new if x not in (have or [])]
+    if len(out) > MAX_RECEIPTS:
+        room = max(0, MAX_RECEIPTS - len(have or []))
+        raise HTTPException(400, f"A reimbursement holds {MAX_RECEIPTS} receipts and this one has {len(have or [])}, so "
+                                 + (f"{room} more can be added." if room else "no more can be added."))
+    return out
+
+
 # ── File / edit ─────────────────────────────────────────────────────────────
 
 class ClaimIn(BaseModel):
@@ -327,10 +338,9 @@ def resubmit(rid: str, body: ClaimIn, user: dict = Depends(get_current_user), db
     if r.status != "sent_back":
         raise HTTPException(409, "Only a claim that was sent back can be changed")
     clean = _clean(db, user, body, keep_job=r.job_id or "")
-    keep = list(r.receipts or [])
+    clean["receipts"] = _join_receipts(r.receipts, clean["receipts"])
     for k, v in clean.items():
         setattr(r, k, v)
-    r.receipts = (keep + [x for x in clean["receipts"] if x not in keep])[:MAX_RECEIPTS]
     r.status = "submitted"
     r.approved_by = r.approved_at = r.hr_by = r.hr_at = ""
     _log(r, r.employee_email, "resubmitted")
@@ -494,7 +504,7 @@ def add_receipts(rid: str, body: ReceiptsIn, user: dict = Depends(get_current_us
     if not new:
         raise HTTPException(400, "Upload the receipt first")
     had = bool(r.receipts)
-    r.receipts = (list(r.receipts or []) + new)[:MAX_RECEIPTS]
+    r.receipts = _join_receipts(r.receipts, new)
     _log(r, r.employee_email, "receipt")
     if r.status == "approver_approved" and not had:
         for e in _hr_people(db, r):

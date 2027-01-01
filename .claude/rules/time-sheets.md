@@ -75,6 +75,16 @@ paths:
   actions at the row's end, NO decimal hours anywhere a person reads hours
   (`lib/hoursText.js`; exports stay numeric). No timeline bars, no late /
   variance chips. The signed PDF (`timesheet_pdf.py`) follows the same layout.
+- **Leave, review and Act As (the Workday review, Neil, 12/31/2026: "Fix all
+  of these issues"):** approved leave is canceled through ONE function,
+  `timeclock._take_back_leave` (the employee's Cancel and the manager's): what
+  is over stays, one already started ends yesterday. Leave asks the review
+  guard only when it changes pay (`_guard_leave_pay`: an India contractor's
+  Vacation or Sick request). Add Time asks it for real on every day it writes
+  and never writes a clock-out still ahead. Acting as somebody is no way to
+  decide your own time off or hours (`_is_own`), and a pay rate or a bonus is
+  not opened through Act As. `leave_balances` counts a request's days inside a
+  finalized period as booked, never as upcoming too.
 - **Hours are typed the way they are read (Neil, 12/31/2026; 41:31 had gone in
   as 41.31, which is 41h 19m):** a box where HR types leave hours is
   `components/HoursBox.jsx` (`parseHours` in `lib/hoursText.js`): it takes
