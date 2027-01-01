@@ -2,8 +2,8 @@
 
 ONE fixed policy page, `PAGE_ID`, with rules of its own:
 
-  Read      California employees (employee_handbook.applies, the rule My
-            Documents already uses) and the people who edit it. Never the
+  Read      California employees, those who sign in as guests included
+            (employee_handbook.sees), and the people who edit it. Never the
             whole company, and never a manager because they are a manager.
   Edit      HR editors and administrators whose People access covers every
             company (routers/hr_handbook._can_edit), and Super Administrators.
@@ -32,7 +32,6 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 import employee_handbook
-import kb_audience
 import kb_core
 import models
 import request_memo
@@ -72,7 +71,7 @@ def must_sign(db: Session, email: str) -> bool:
         emp = (db.query(models.NexusEmployee)
                .filter(func.lower(models.NexusEmployee.work_email) == email, models.NexusEmployee.deleted_at == "",
                        models.NexusEmployee.status.in_(("onboarding", "active"))).first())
-        return employee_handbook.applies(db, emp)
+        return employee_handbook.sees(db, emp)
     return request_memo.get(db, f"kb.handbook_applies:{email}", load)
 
 
@@ -80,9 +79,10 @@ def signers(db: Session) -> set[str]:
     """Everyone the handbook is for: who is asked, and who the list names."""
     def load() -> frozenset:
         import work_state
-        people = kb_audience._active_people(db)
+        E = models.NexusEmployee   # not kb_audience._active_people: that one leaves guests out
+        people = db.query(E).filter(E.status.in_(("onboarding", "active")), E.deleted_at == "", E.work_email != "").all()
         ctx = work_state.preload(db, [p.work_email for p in people])
-        return frozenset((p.work_email or "").strip().lower() for p in people if employee_handbook.applies(db, p, ctx))
+        return frozenset((p.work_email or "").strip().lower() for p in people if employee_handbook.sees(db, p, ctx))
     return set(request_memo.get(db, "kb.handbook_signers", load))
 
 

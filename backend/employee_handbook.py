@@ -93,6 +93,15 @@ def applies(db: Session, emp, ctx: dict | None = None) -> bool:
     return works_in_ca(db, emp, ctx)
 
 
+def sees(db: Session, emp, ctx: dict | None = None) -> bool:
+    """Who the handbook kept in Nexus is for: a California employee, one who
+    signs in as a guest included (Neil, 12/31/2026). Never a contractor or an
+    `external`. applies() stays narrower - bereavement leave reads it."""
+    if emp is None or (emp.employment_type or "") == "contractor" or (emp.identity_type or "internal") not in ("internal", "guest"):
+        return False
+    return works_in_ca(db, emp, ctx)
+
+
 def works_in_ca(db: Session, emp, ctx: dict | None = None) -> bool:
     """Is their work in California, however they sign in? (applies() is this
     and an internal account: some of our employees sign in as guests, and

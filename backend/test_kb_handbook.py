@@ -22,6 +22,7 @@ import auth  # noqa: E402
 import bell_reconcile  # noqa: E402
 import cache  # noqa: E402
 import database  # noqa: E402
+import employee_handbook  # noqa: E402
 import graph_mail  # noqa: E402
 import kb_access  # noqa: E402
 import kb_blocks  # noqa: E402
@@ -130,6 +131,32 @@ class Handbook(unittest.TestCase):
             self.assertEqual((out["exists"], out["available"]), (False, False))
         self.assertTrue(self.call(HR, "GET", "/kb/handbook")["exists"])
         self.call(HR, "GET", P)
+
+    def test_a_california_employee_with_a_guest_login_reads_it(self):
+        def guest(key, **kw):
+            email = f"{key}@outside.example.com"
+            self.db.add(models.NexusEmployee(**{"id": f"hb-{key}", "work_email": email, "first_name": key, "last_name": "Test", "company": CO,
+                                                "country": "US", "state": "CA", "employment_type": "full_time", "identity_type": "guest",
+                                                "status": "active", **kw}))
+            self.db.commit()
+            return email
+        yes = guest("gina")
+        no = [guest("carl", employment_type="contractor"), guest("tess", state="TX"), guest("nora", state=""), guest("eve", identity_type="external"),
+              guest("lee", status="offboarded")]
+        self.load()
+        self.live()
+        self.assertIn(yes, hb.signers(self.db))
+        self.assertFalse(hb.signers(self.db) & set(no))
+        auth.invalidate_external_cache()
+        self.addCleanup(auth.invalidate_external_cache)
+        with mock.patch.object(auth, "_grants_for", return_value={"myhr": 2, "sop": 1}):
+            self.assertTrue(self.call(yes, "GET", "/kb/handbook")["available"])
+            self.call(yes, "GET", P)
+            for who in no[:4]:
+                self.assertFalse(self.call(who, "GET", "/kb/handbook")["available"], who)
+                self.call(who, "GET", P, 404)
+        # the leave rule that reads the handbook's old test is not widened
+        self.assertFalse(employee_handbook.applies(self.db, self.db.get(models.NexusEmployee, "hb-gina")))
 
     def test_california_employees_read_it_and_a_manager_elsewhere_does_not(self):
         self.load()
