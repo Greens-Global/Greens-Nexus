@@ -53,6 +53,13 @@ describe('QuickCreateTask composer', () => {
     expect(onCreated.mock.calls[0][1]).toMatchObject({ dueOn: addDays(todayISO(), 1), assigneeIds: [ME], projectId: '', priority: 'medium' });
   });
 
+  it('opened from a section, files the task there', async () => {
+    createTask.mockResolvedValue({ id: 't1' });
+    await open({ defaults: { title: 'Order steel', projectId: 'p1', sectionId: 's1', dueOn: '2099-01-01' } });
+    await tap('Create Task');
+    expect(createTask.mock.calls[0][0]).toMatchObject({ projectId: 'p1', sectionId: 's1' });
+  });
+
   it('with nobody assigned, Create opens the people picker; picked people save', async () => {
     createTask.mockResolvedValue({ id: 't1' });
     const box = await open({ defaults: { dueOn: '2099-01-01', assigneeIds: [] } });

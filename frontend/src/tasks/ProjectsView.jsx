@@ -23,6 +23,7 @@ import HoldButton, { HOLD_MAJOR_MS } from '../ui/HoldButton';
 import { StatusLabel } from '../components/StatusLabel';
 import { ProjectStatusChip, useProjectStatusEditor } from './projectStatus';
 import { dialog } from '../ui/dialog';
+import { useCanRunProject } from './canEditTask';
 
 const EMPTY_FORM = {
   name: '', description: '', color: NX.blue, icon: '', ownerId: null,
@@ -191,6 +192,7 @@ export default function ProjectsView({ onNavigate, actions }) {
     </div>
   );
 
+  const canRun = useCanRunProject(store);   // Edit and Delete: the project's owners
   const startEdit = (p) => setEditing(projectToForm(p));
 
   // Deleting is permanent, so it gets a real confirmation dialog. Used to also
@@ -327,7 +329,7 @@ export default function ProjectsView({ onNavigate, actions }) {
           cards={cards} isMobile={isMobile} nameOf={nameOf} portfolioById={portfolioById}
           onOpen={openProject} onEdit={startEdit} onDelete={remove}
           onDuplicate={setDuplicating} onSaveTemplate={setTemplating}
-          canSetStatus={health.canSet} onSetStatus={health.save}
+          canSetStatus={health.canSet} onSetStatus={health.save} canRun={canRun}
         />
       ) : (
         <div className="nx-gutter" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(280px, 100%), 1fr))', gap: 14, padding: '16px 16px 76px' }}>
@@ -358,8 +360,8 @@ export default function ProjectsView({ onNavigate, actions }) {
                     <div style={{ display: 'flex', gap: 2, flexShrink: 0 }} onClick={(e) => e.stopPropagation()}>
                       <button title="Save as Template" onClick={() => setTemplating(p)} style={{ ...btn('ghost'), padding: 5, borderRadius: 7 }}><LayoutTemplate size={13} /></button>
                       <button title="Duplicate Project" onClick={() => setDuplicating(p)} style={{ ...btn('ghost'), padding: 5, borderRadius: 7 }}><Copy size={13} /></button>
-                      <button title="Edit Project" onClick={() => startEdit(p)} style={{ ...btn('ghost'), padding: 5, borderRadius: 7 }}><Pencil size={13} /></button>
-                      <button title="Delete Project" onClick={() => remove(p)} style={{ ...btn('ghost'), padding: 5, color: NX.redInk, borderRadius: 7 }}><Trash2 size={13} /></button>
+                      {canRun(p) && <button title="Edit Project" onClick={() => startEdit(p)} style={{ ...btn('ghost'), padding: 5, borderRadius: 7 }}><Pencil size={13} /></button>}
+                      {canRun(p) && <button title="Delete Project" onClick={() => remove(p)} style={{ ...btn('ghost'), padding: 5, color: NX.redInk, borderRadius: 7 }}><Trash2 size={13} /></button>}
                     </div>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
@@ -471,7 +473,7 @@ export default function ProjectsView({ onNavigate, actions }) {
  *  only the shape differs, so nothing has to be learned twice. Sorting is
  *  inherited from `cards` (archived last, then by name), matching the grid. */
 export function ProjectList({ cards, isMobile, nameOf, portfolioById, onOpen, onEdit, onDelete,
-                             onDuplicate, onSaveTemplate, canSetStatus = null, onSetStatus = null }) {
+                             onDuplicate, onSaveTemplate, canSetStatus = null, onSetStatus = null, canRun = () => true }) {
   const cell = { minWidth: 0, display: 'flex', alignItems: 'center', gap: 8 };
   // Header sort. `null` is the unsorted state - the order `cards` arrives in
   // (archived last, then by name) - which is where a third click returns to.
@@ -545,8 +547,8 @@ export function ProjectList({ cards, isMobile, nameOf, portfolioById, onOpen, on
               {!isMobile && onDuplicate && (
                 <button title="Duplicate Project" onClick={() => onDuplicate(p)} style={{ ...btn('ghost'), padding: 5, borderRadius: 7 }}><Copy size={13} /></button>
               )}
-              <button title="Edit Project" onClick={() => onEdit(p)} style={{ ...btn('ghost'), padding: 5, borderRadius: 7 }}><Pencil size={13} /></button>
-              <button title="Delete Project" onClick={() => onDelete(p)} style={{ ...btn('ghost'), padding: 5, color: NX.redInk, borderRadius: 7 }}><Trash2 size={13} /></button>
+              {canRun(p) && <button title="Edit Project" onClick={() => onEdit(p)} style={{ ...btn('ghost'), padding: 5, borderRadius: 7 }}><Pencil size={13} /></button>}
+              {canRun(p) && <button title="Delete Project" onClick={() => onDelete(p)} style={{ ...btn('ghost'), padding: 5, color: NX.redInk, borderRadius: 7 }}><Trash2 size={13} /></button>}
             </div>
           );
           return (

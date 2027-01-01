@@ -161,6 +161,25 @@ class NestingTests(unittest.TestCase):
         self.assertNotIn("Nexus", live)
         self.assertIn("Nexus Modules", live)   # the child is untouched
 
+    def test_its_projects_read_as_on_no_portfolio_until_it_is_restored(self):
+        # 01/01/2027: they still named the binned portfolio, so the screen
+        # listed them neither under it nor under No Portfolio.
+        from routers.task_projects import list_projects, restore_from_recycle_bin, update_project, ProjectBody
+        p = models.TaskProject(id=gen_id(), name="Gate", owner_email=ACTOR["email"], portfolio_id=self.leaf.id,
+                               created_at=now_iso())
+        self.db.add(p)
+        self.leaf.project_ids = [p.id]
+        self.db.commit()
+
+        def said():
+            return next(x["portfolioId"] for x in list_projects(user=ACTOR, db=self.db) if x["id"] == p.id)
+        self.assertEqual(said(), self.leaf.id)
+        delete_portfolio(self.leaf.id, user=ACTOR, db=self.db)
+        self.assertIsNone(said())
+        self.assertIsNone(update_project(p.id, ProjectBody(name="Gate 2"), user=ACTOR, db=self.db)["portfolioId"])
+        restore_from_recycle_bin("portfolio", self.leaf.id, user=ACTOR, db=self.db)
+        self.assertEqual(said(), self.leaf.id)
+
 
 if __name__ == "__main__":
     unittest.main()

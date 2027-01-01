@@ -13,7 +13,7 @@ import { NX, FONT, btn, CONTROL_H, CONTROL_FS, CONTROL_ICON, input as inputStyle
 import { emailToName, rootZoom } from '../lib/utils';
 import { matchPeople } from '../lib/peopleSearch';
 import { useListNav } from '../lib/listNav';
-import { requiredFieldsFor, isBlankValue } from './lib';
+import { requiredFieldsFor, isBlankValue, activeFilterCount } from './lib';
 import { recurrenceLabel } from './recurrence';
 import { CustomFieldInput } from './TaskDetailDrawer';
 import { FORMULA_FILTERS } from './formula';
@@ -35,8 +35,11 @@ function Popover({ label, icon: Icon, active, width = 240, children, sheet = fal
   const triggerRef = useRef(null);
   useEffect(() => {
     if (!open) return;
-    const onDoc = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
-    const onKey = (e) => { if (e.key === 'Escape') setOpen(false); };
+    // The date boxes in here open their calendar in a portal: a press on a day
+    // is not outside. Closing on it took the calendar away before the click
+    // landed, so Custom Range could not be set with a mouse (01/01/2027).
+    const onDoc = (e) => { if (ref.current && !ref.current.contains(e.target) && !e.target.closest?.('[data-nx-calendar]')) setOpen(false); };
+    const onKey = (e) => { if (e.key === 'Escape' && !document.querySelector('[data-nx-calendar]')) setOpen(false); };
     document.addEventListener('mousedown', onDoc); document.addEventListener('keydown', onKey);
     return () => { document.removeEventListener('mousedown', onDoc); document.removeEventListener('keydown', onKey); };
   }, [open]);
@@ -98,9 +101,7 @@ function SelectedChips({ items, onRemove }) {
 
 // ── Category bodies - shared by the desktop popovers and the mobile drill-in sheet ──
 function FiltersBody({ filters, setFilters, people, projects, teams = [], lockedProjectId, hideAssignee, statusOrder = STATUS_ORDER, statusMeta = STATUS_META, customFields = [] }) {
-  const activeFilterCount = (hideAssignee ? 0 : filters.assigneeIds.length) + (filters.collaboratorIds || []).length + filters.statuses.length + filters.priorities.length + (filters.fromTicket ? 1 : 0) + (filters.fromCubby ? 1 : 0) + (lockedProjectId ? 0 : filters.projectIds.length)
-    + (filters.teamIds || []).length + (filters.tags || []).length
-    + Object.values(filters.customFields || {}).reduce((n, v) => n + (v?.length || 0), 0);
+  const activeCount = activeFilterCount(filters, { lockedProjectId, hideAssignee });
   // Only select fields are filterable - a bounded option list is what makes a
   // checkbox list possible at all. Text and number fields would need operators.
   // Multiselect filters the same way a select does - the value is a list, and
@@ -182,6 +183,16 @@ function FiltersBody({ filters, setFilters, people, projects, teams = [], locked
             ))}
             {shownPeople.length === 0 && <div style={{ padding: 8, fontSize: 12, color: NX.faint }}>{people.length === 0 ? 'No people' : 'No matches'}</div>}
           </div>
+        </div>
+      )}
+      {/* Set from a Dashboard bar, taken off here. */}
+      {filters.sharedWithIds?.length > 0 && (
+        <div>
+          <div style={groupHead}>Shared With</div>
+          <SelectedChips
+            items={filters.sharedWithIds.map((id) => ({ id, label: people.find((u) => u.email === id)?.name || emailToName(id) }))}
+            onRemove={(id) => setFilters({ ...filters, sharedWithIds: toggle(filters.sharedWithIds, id) })}
+          />
         </div>
       )}
       {/* Collaborator = follower list. Shown on My Tasks too (where Assignee is
@@ -271,8 +282,8 @@ function FiltersBody({ filters, setFilters, people, projects, teams = [], locked
         </div>
       ))}
 
-      {activeFilterCount > 0 && (
-        <button onClick={() => setFilters({ ...filters, assigneeIds: [], collaboratorIds: [], statuses: [], priorities: [], projectIds: [], teamIds: [], tags: [], customFields: {}, fromTicket: false, fromCubby: false })} style={{ ...btn('outline'), justifyContent: 'center' }}>Clear Filters</button>
+      {activeCount > 0 && (
+        <button onClick={() => setFilters({ ...filters, assigneeIds: [], sharedWithIds: [], collaboratorIds: [], statuses: [], priorities: [], projectIds: [], teamIds: [], tags: [], customFields: {}, fromTicket: false, fromCubby: false })} style={{ ...btn('outline'), justifyContent: 'center' }}>Clear Filters</button>
       )}
     </div>
   );
@@ -396,8 +407,7 @@ export function ProductivityBar({ filters, setFilters, sort, setSort, lockedProj
   const people = usePeople();
   const isMobile = useIsMobile();
 
-  const activeFilterCount = (hideAssignee ? 0 : filters.assigneeIds.length) + (filters.collaboratorIds || []).length + filters.statuses.length + filters.priorities.length + (filters.fromTicket ? 1 : 0) + (filters.fromCubby ? 1 : 0)
-    + (lockedProjectId ? 0 : filters.projectIds.length) + (filters.teamIds || []).length + (filters.tags || []).length;
+  const activeCount = activeFilterCount(filters, { lockedProjectId, hideAssignee });
   const dateActive = (filters.due && filters.due !== 'any') || filters.dueFrom || filters.dueTo;
 
   const [templatesOpen, setTemplatesOpen] = useState(false);
@@ -406,7 +416,7 @@ export function ProductivityBar({ filters, setFilters, sort, setSort, lockedProj
   return (
     <div style={{ display: 'flex', flexDirection: sheet ? 'column' : 'row', alignItems: sheet ? 'stretch' : 'center', gap: sheet ? 6 : (isMobile ? 6 : 8), flexWrap: (sheet || !isMobile) ? 'wrap' : 'nowrap', fontFamily: FONT }}>
       {/* Filters */}
-      <Popover sheet={sheet} label={activeFilterCount ? `Filters · ${activeFilterCount}` : 'Filters'} icon={SlidersHorizontal} active={activeFilterCount > 0} width={260}>
+      <Popover sheet={sheet} label={activeCount ? `Filters · ${activeCount}` : 'Filters'} icon={SlidersHorizontal} active={activeCount > 0} width={260}>
         {() => <FiltersBody teams={teams} filters={filters} setFilters={setFilters} people={people} projects={projects} lockedProjectId={lockedProjectId} hideAssignee={hideAssignee} statusOrder={store.statusOrderFor ? store.statusOrderFor(lockedProjectId) : store.statusOrder} statusMeta={store.statusMeta} customFields={customFields} />}
       </Popover>
 
@@ -463,14 +473,12 @@ export function MobileFilters({ filters, setFilters, sort, setSort, group, setGr
   const people = usePeople();
   const [cat, setCat] = useState(null);
 
-  const activeFilterCount = (hideAssignee ? 0 : filters.assigneeIds.length) + (filters.collaboratorIds || []).length + filters.statuses.length + filters.priorities.length + (filters.fromTicket ? 1 : 0) + (filters.fromCubby ? 1 : 0) + (lockedProjectId ? 0 : filters.projectIds.length)
-    + (filters.teamIds || []).length + (filters.tags || []).length
-    + Object.values(filters.customFields || {}).reduce((n, v) => n + (v?.length || 0), 0);
+  const activeCount = activeFilterCount(filters, { lockedProjectId, hideAssignee });
   const dateActive = (filters.due && filters.due !== 'any') || filters.dueFrom || filters.dueTo;
   const hasGroup = groupOptions && setGroup;
 
   const cats = [
-    { key: 'filters', label: 'Filters', icon: SlidersHorizontal, badge: activeFilterCount || null },
+    { key: 'filters', label: 'Filters', icon: SlidersHorizontal, badge: activeCount || null },
     { key: 'date', label: 'Date', icon: CalendarRange, badge: dateActive ? '•' : null },
     { key: 'sort', label: 'Sort', icon: ArrowUpDown },
     ...(hasGroup ? [{ key: 'group', label: 'Group', icon: LayoutGrid }] : []),
@@ -533,11 +541,23 @@ export function MobileFilters({ filters, setFilters, sort, setSort, group, setGr
 function SavedViews({ savedViews, createSavedView, deleteSavedView, current, filters, sort, onApplyView, close }) {
   const [naming, setNaming] = useState(false);
   const [name, setName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  // A view that did not save keeps its name in the box and says so.
   const save = async () => {
-    const n = name.trim(); if (!n) return;
+    const n = name.trim(); if (!n || busy) return;
+    setBusy(true); setError('');
     // A Board view keeps its columns too (Oct 22 2026); `group` is its swimlanes then.
-    await createSavedView({ name: n, view: current.view, group: current.group, ...(current.boardColumns ? { boardColumns: current.boardColumns } : {}), filters, sort }).catch(() => {});
-    setName(''); setNaming(false); close();
+    try {
+      await createSavedView({ name: n, view: current.view, group: current.group, ...(current.boardColumns ? { boardColumns: current.boardColumns } : {}), filters, sort });
+      setName(''); setNaming(false); close();
+    } catch (e) {
+      setError(`Not saved. ${e?.message || 'Try again.'}`);
+    } finally { setBusy(false); }
+  };
+  const remove = async (v) => {
+    if (!await dialog.confirm(`Delete view "${v.name}"?`, { title: 'Delete View', confirmText: 'Delete', danger: true })) return;
+    try { await deleteSavedView(v.id); } catch (e) { dialog.alert(`"${v.name}" was not deleted. ${e?.message || 'Try again.'}`); }
   };
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
@@ -545,12 +565,15 @@ function SavedViews({ savedViews, createSavedView, deleteSavedView, current, fil
       {savedViews.map((v) => (
         <div key={v.id} style={{ display: 'flex', alignItems: 'center' }}>
           <button onClick={() => { onApplyView(v); close(); }} style={{ ...btn('ghost'), justifyContent: 'flex-start', flex: 1 }}>{v.name}</button>
-          <button onClick={async () => { if (await dialog.confirm(`Delete view "${v.name}"?`, { title: 'Delete View', confirmText: 'Delete', danger: true })) deleteSavedView(v.id); }} title="Delete View" style={{ ...btn('ghost'), padding: 5, color: NX.faint }}><Trash2 size={13} /></button>
+          <button onClick={() => remove(v)} title="Delete View" aria-label={`Delete View ${v.name}`} style={{ ...btn('ghost'), padding: 5, color: NX.faint }}><Trash2 size={13} /></button>
         </div>
       ))}
       <div style={{ borderTop: `1px solid ${NX.border2}`, margin: '4px 0' }} />
       {naming ? (
-        <input autoFocus value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') save(); }} placeholder="View name…" style={{ ...inputStyle, fontSize: 13 }} />
+        <>
+          <input autoFocus value={name} onChange={(e) => { setName(e.target.value); setError(''); }} onKeyDown={(e) => { if (e.key === 'Enter') save(); }} placeholder="View name…" aria-label="View name" style={{ ...inputStyle, fontSize: 13 }} />
+          {error && <div role="alert" style={{ fontSize: 12, color: NX.redInk, padding: '4px 6px' }}>{error}</div>}
+        </>
       ) : (
         <button onClick={() => setNaming(true)} style={{ ...btn('ghost'), justifyContent: 'flex-start' }}><Plus size={15} />Save Current View</button>
       )}

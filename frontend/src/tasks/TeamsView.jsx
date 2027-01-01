@@ -15,6 +15,7 @@ import { Avatar, EmptyState, Modal, usePeople, PersonSelect, ChipMultiSelect, us
 import { useTasks } from './TasksContext';
 import { useTrailCrumbs } from '../components/PageTrail';
 import { useRole } from '../contexts/RoleContext';
+import { useCanRunTeam } from './canEditTask';
 import { useTableColumns, TableHead, ResetColumnsButton, useTableValue } from './tableCols';
 import { topLevel, teamProjectIds, taskInProject } from './lib';
 import { CalendarView } from './views/extras';
@@ -48,7 +49,11 @@ export const DEPT_COLORS = [
 ];
 
 export default function TeamsView({ onNavigate, actions }) {
-  const { teams, projects, memberRequests, tasks, nameOf, teamName, deleteTeam, decideMemberRequest } = useTasks();
+  const store = useTasks();
+  const { teams, projects, memberRequests, tasks, nameOf, teamName, deleteTeam, decideMemberRequest } = store;
+  const canRun = useCanRunTeam(store);
+  const { can } = useRole();
+  const mayDecide = !!can?.('administrator');   // member requests (the server's level 4)
   const [editing, setEditing] = useState(null); // team object, or {} for new, or null
   const [detailId, setDetailId] = useState(null);
   const isMobile = useIsMobile();
@@ -86,7 +91,7 @@ export default function TeamsView({ onNavigate, actions }) {
     <TeamModal
       team={editing.id ? editing : null}
       onClose={() => setEditing(null)}
-      onDelete={editing.id ? () => dialog.confirm(`Delete "${editing.name}"? This can't be undone.`, { title: 'Delete Team?', hold: true, holdMs: HOLD_MAJOR_MS, confirmText: 'Delete Team', doneText: 'Deleted', onConfirm: async () => { await deleteTeam(editing.id); setEditing(null); } }) : null}
+      onDelete={editing.id ? () => dialog.confirm(`Delete "${editing.name}"? It goes to the Recycle Bin and can be restored from there. Its tasks and projects stay.`, { title: 'Delete Team?', hold: true, holdMs: HOLD_MAJOR_MS, confirmText: 'Delete Team', doneText: 'Deleted', onConfirm: async () => { await deleteTeam(editing.id); setEditing(null); } }) : null}
     />
   );
 
@@ -98,7 +103,7 @@ export default function TeamsView({ onNavigate, actions }) {
         <TeamDetail
           team={team} teamProjects={projectsOf(team)}
           onBack={() => setDetailId(null)}
-          onEdit={() => setEditing(team)} onNavigate={onNavigate} actions={actions}
+          onEdit={canRun(team) ? () => setEditing(team) : null} onNavigate={onNavigate} actions={actions}
         />
         {teamModal}
       </>
@@ -162,16 +167,17 @@ export default function TeamsView({ onNavigate, actions }) {
                         {r.requestedById ? ` · requested by ${nameOf(r.requestedById)}` : ''}
                       </div>
                     </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexShrink: 0 }}>
-                      <button onClick={() => decideMemberRequest(r.id, 'approved').catch(() => dialog.alert('You do not have permission to decide member requests.'))}
+                    {!mayDecide && <span style={{ flexShrink: 0, fontSize: 12, color: NX.faint }}>Waiting for an Administrator</span>}
+                    {mayDecide && <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexShrink: 0 }}>
+                      <button onClick={() => decideMemberRequest(r.id, 'approved').catch((e) => dialog.alert(e?.message || 'The request could not be decided.'))}
                         style={{ ...btn('ghost'), color: NX.green, background: 'rgba(22,163,74,0.15)', padding: '6px 10px' }}>
                         <Check size={14} />Approve
                       </button>
-                      <button onClick={() => decideMemberRequest(r.id, 'rejected').catch(() => dialog.alert('You do not have permission to decide member requests.'))}
+                      <button onClick={() => decideMemberRequest(r.id, 'rejected').catch((e) => dialog.alert(e?.message || 'The request could not be decided.'))}
                         style={{ ...btn('ghost'), color: NX.dim, padding: '6px 10px' }}>
                         <X size={14} />Deny
                       </button>
-                    </div>
+                    </div>}
                   </div>
                 );
               })}
@@ -691,9 +697,11 @@ function TeamDetail({ team, teamProjects, onBack, onEdit, onNavigate, actions })
           <Icon size={22} />
         </span>
         <div style={{ minWidth: 0, flex: 1 }}>
-          <button onClick={onEdit} style={{ ...btn('ghost'), padding: 0, display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 24, fontWeight: 700, color: NX.ink }} title="Edit Team">
-            {team.name}
-          </button>
+          {onEdit ? (
+            <button onClick={onEdit} style={{ ...btn('ghost'), padding: 0, display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 24, fontWeight: 700, color: NX.ink }} title="Edit Team">
+              {team.name}
+            </button>
+          ) : <div style={{ fontSize: 24, fontWeight: 700, color: NX.ink }}>{team.name}</div>}
           {/* Matches TeamCard's count line exactly - the single-project case used
               to name the project here instead of counting, so the same team read
               differently depending on which screen you were on. The names are on
@@ -753,7 +761,9 @@ function MemberStack({ members, nameOf }) {
 
 function TeamOverviewTab({ team, teamProjects, onSeeMembers, onNavigate }) {
   const isMobile = useIsMobile();
-  const { tasks, nameOf } = useTasks();
+  const store = useTasks();
+  const { tasks, nameOf } = store;
+  const canRun = useCanRunTeam(store);
   const members = team.memberIds || [];
   const shown = members.slice(0, 8);
   const [addOpen, setAddOpen] = useState(false);
@@ -801,7 +811,7 @@ function TeamOverviewTab({ team, teamProjects, onSeeMembers, onNavigate }) {
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, position: 'relative' }}>
             {shown.map((email) => <Avatar key={email} email={email} name={nameOf(email)} size={40} />)}
-            <span ref={addRef}>
+            {canRun(team) && <span ref={addRef}>
               <button onClick={() => setAddOpen((o) => !o)} title="Add Member" aria-haspopup="dialog" aria-expanded={addOpen} style={{
                 width: 40, height: 40, borderRadius: '50%', border: `1px dashed ${NX.border}`, background: 'transparent',
                 color: NX.dim, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer',
@@ -811,7 +821,7 @@ function TeamOverviewTab({ team, teamProjects, onSeeMembers, onNavigate }) {
                 style={{ width: 220, background: NX.surface, border: `1px solid ${NX.border}`, borderRadius: 10, boxShadow: '0 12px 32px rgba(0,0,0,0.16)', padding: 8 }}>
                 <AddMemberInline team={team} people={people.filter((p) => !members.includes(p.email))} onDone={() => setAddOpen(false)} />
               </AnchoredMenu>
-            </span>
+            </span>}
           </div>
           {members.length === 0 && <p style={{ marginTop: 8, fontSize: 12, color: NX.faint }}>No members yet.</p>}
         </div>
@@ -835,7 +845,9 @@ function AddMemberInline({ team, people, onDone, addButton = false }) {
 }
 
 function TeamMembersTab({ team }) {
-  const { nameOf, updateTeam } = useTasks();
+  const store = useTasks();
+  const { nameOf, updateTeam } = store;
+  const canRun = useCanRunTeam(store);
   const people = usePeople();
   const members = team.memberIds || [];
   const remove = async (email) => { if (await dialog.confirm(`Remove ${nameOf(email)} from ${team.name}?`, { title: 'Remove Member', confirmText: 'Remove', danger: true })) updateTeam(team.id, { memberIds: members.filter((e) => e !== email) }).catch(sayRefused); };
@@ -844,7 +856,7 @@ function TeamMembersTab({ team }) {
     <div style={{ maxWidth: 640, margin: '0 auto' }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
         <div style={{ fontSize: 15, fontWeight: 700 }}>{members.length} member{members.length === 1 ? '' : 's'}</div>
-        <div style={{ width: 220 }}><AddMemberInline team={team} people={people.filter((p) => !members.includes(p.email))} onDone={() => {}} addButton /></div>
+        {canRun(team) && <div style={{ width: 220 }}><AddMemberInline team={team} people={people.filter((p) => !members.includes(p.email))} onDone={() => {}} addButton /></div>}
       </div>
       <div style={{ border: `1px solid ${NX.border}`, borderRadius: 16, background: NX.surface, overflow: 'hidden' }}>
         {members.map((email) => (
@@ -854,7 +866,7 @@ function TeamMembersTab({ team }) {
               <div style={{ fontSize: 14, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{nameOf(email)}</div>
               <div style={{ fontSize: 12, color: NX.faint, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{email}</div>
             </div>
-            <button onClick={() => remove(email)} title="Remove From Team" style={{ ...btn('ghost'), padding: '5px 8px', color: NX.dim, fontSize: 12 }}><X size={13} />Remove</button>
+            {canRun(team) && <button onClick={() => remove(email)} title="Remove From Team" style={{ ...btn('ghost'), padding: '5px 8px', color: NX.dim, fontSize: 12 }}><X size={13} />Remove</button>}
           </div>
         ))}
         {members.length === 0 && <div style={{ padding: 24, textAlign: 'center', fontSize: 13, color: NX.faint }}>No members yet. Add teammates to give them access to this team.</div>}
@@ -879,6 +891,7 @@ function TeamWorkTab({ teamProjects, tasks, onNavigate }) {
 }
 
 function ProjectWorkSection({ project, tasks, onNavigate }) {
+  const { statusMeta } = useTasks();   // the company's own statuses too, by name
   const projectTasks = useMemo(() => topLevel(tasks.filter((t) => taskInProject(t, project.id))), [project, tasks]);
   const [open, setOpen] = useState(true);
   // Add straight into the section you are looking at. Creating a task from here
@@ -910,7 +923,7 @@ function ProjectWorkSection({ project, tasks, onNavigate }) {
         ) : (
           <div>
             {projectTasks.map((t) => {
-              const meta = STATUS_META[t.status] || { label: t.status, color: NX.dim, tint: NX.border2 };
+              const meta = (statusMeta || STATUS_META)[t.status] || { label: t.status, color: NX.dim, tint: NX.border2 };
               return (
                 <div key={t.id} onClick={() => onNavigate && onNavigate({ projectId: project.id })} className="nx-row-hover" style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 14px', borderBottom: `1px solid ${NX.border2}`, cursor: 'pointer' }}>
                   <ListChecks size={14} style={{ color: NX.faint, flexShrink: 0 }} />

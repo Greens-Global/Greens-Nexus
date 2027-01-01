@@ -5,6 +5,9 @@ import BoardView from './board';
 import { wipStorageKey } from '../lib';
 import { dialog } from '../../ui/dialog';
 
+// A manager: Add Column and Delete Column are theirs (01/01/2027).
+vi.mock('../../contexts/RoleContext', () => ({ useRole: () => ({ canAccessModule: () => true }) }));
+
 // Render-smoke for the Board view (the crash's sibling - it also caps/renders
 // tasks per column). Mounting it with real data shape catches render crashes
 // that build + lint miss.

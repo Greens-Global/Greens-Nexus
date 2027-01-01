@@ -2,7 +2,7 @@
 // Dashboard (KPIs, status/dept/assignee bars, completion donut, time tracking,
 // custom charts). Ported 1:1 from the export's NexusCalendarView / NexusDashboard.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Diamond, Sliders, Check, CalendarDays, CalendarOff, Video, Rocket, PartyPopper, Plus, CheckCircle2, Clock, AlertTriangle, ListTodo } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Diamond, Sliders, Check, CalendarDays, CalendarOff, Video, Rocket, PartyPopper, Plus, CheckCircle2, Clock, AlertTriangle, ListTodo, ListTree, CornerDownRight } from 'lucide-react';
 import { NX, FONT, btn, input as inputStyle, STATUS_META } from '../theme';
 import { taskAssignees, taskStats } from '../lib';
 import { Card, LightBar, Donut, TrendArea, CustomChartsPanel } from './charts';
@@ -13,6 +13,7 @@ import { useCanEditTask } from '../canEditTask';
 import { awaitingFirstDate, clearingStopsSeries, moveTaskToDay, readPaneOpen, unscheduledTasks, writePaneOpen } from '../calendarMove';
 import UnscheduledPane from './UnscheduledPane';
 import { formatHoursWords } from '../../lib/hoursText';
+import { formatDate } from '../../lib/datetime';
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -72,7 +73,7 @@ function holidaysForYear(y, region) {
 // `dueFiltered` (lib dueFilterHidesUndated) lets the pane say a due-date
 // filter is why it is empty. The Teams calendar (no store) stays read-only,
 // without the pane.
-export function CalendarView({ tasks, onOpen, onCreate, store = null, lockedProjectId = null, dueFiltered = false }) {
+export function CalendarView({ tasks, onOpen, onCreate, store = null, lockedProjectId = null, dueFiltered = false, showSubtasks = false, onToggleSubtasks = null }) {
   // Conditional row colors (Oct 22 2026): a task chip carries its rule's
   // color as a thin bar on its left edge.
   const rowColors = useRowColorMap();
@@ -85,6 +86,7 @@ export function CalendarView({ tasks, onOpen, onCreate, store = null, lockedProj
   const moveAnchor = useMemo(() => ({ current: moveAt?.el || null }), [moveAt]);
   // Editor or better on the task (taskRoleFor, as the Board), and open.
   const canEditTask = useCanEditTask(store);
+  const statusMeta = store?.statusMeta || STATUS_META;   // the company's own statuses too
   const taskMap = useMemo(() => Object.fromEntries(tasks.map((t) => [t.id, t])), [tasks]);
   // Stable callbacks (useCallback): the memoized pane and its rows take
   // them, and a new identity on every hover would redraw them all. A first
@@ -102,6 +104,14 @@ export function CalendarView({ tasks, onOpen, onCreate, store = null, lockedProj
     // approval, anything else an Undo toast.
     await moveTaskToDay(store, t, iso);
   }, [taskMap, store, canSchedule]);
+  // "+4 more": the day's whole list, opened from it - { iso, el }.
+  const [dayAt, setDayAt] = useState(null);
+  const dayAnchor = useMemo(() => ({ current: dayAt?.el || null }), [dayAt]);
+  // With Show Subtasks on, a chip says whose subtask it is.
+  const parentTitle = (id) => {
+    const up = taskMap[id]?.parentTaskId;
+    return up ? (store?.taskById?.[up] || taskMap[up])?.title || '' : '';
+  };
   const openMove = (e, id) => setMoveAt({ id, el: e.currentTarget });
   const endDrag = useCallback(() => { setDragId(null); setOverIso(null); }, []);
   const [cursor, setCursor] = useState(() => new Date());
@@ -182,7 +192,7 @@ export function CalendarView({ tasks, onOpen, onCreate, store = null, lockedProj
       } else if (isMeeting) {
         if (show.meeting) push(t.dueOn, { kind: 'meeting', label: t.title, color: KIND_META.meeting.color, tint: `${KIND_META.meeting.color}1a`, taskId: t.id, completed: t.completed });
       } else if (show.due) {
-        const meta = STATUS_META[t.status];
+        const meta = statusMeta[t.status];
         push(t.dueOn, { kind: 'due', label: t.title, color: meta?.color ?? KIND_META.due.color, tint: meta?.tint ?? `${KIND_META.due.color}1a`, taskId: t.id, completed: t.completed });
       }
     }
@@ -190,7 +200,7 @@ export function CalendarView({ tasks, onOpen, onCreate, store = null, lockedProj
     const rank = { holiday: 0, release: 1, meeting: 2, due: 3 };
     for (const k of Object.keys(map)) map[k].sort((a, b) => rank[a.kind] - rank[b.kind]);
     return map;
-  }, [tasks, show, holidayMap]);
+  }, [tasks, show, holidayMap, statusMeta]);
 
   const todayIso = toISO(new Date());
   const step = (dir) => setCursor((c) => (weekly ? new Date(c.getFullYear(), c.getMonth(), c.getDate() + dir * 7) : new Date(c.getFullYear(), c.getMonth() + dir, 1)));
@@ -212,6 +222,13 @@ export function CalendarView({ tasks, onOpen, onCreate, store = null, lockedProj
         <button onClick={() => step(1)} aria-label="Next" title="Next" style={{ ...btn('ghost'), padding: 4 }}><ChevronRight size={18} /></button>
         <button onClick={() => setCursor(new Date())} style={{ ...btn('outline'), fontSize: 12 }}>Today</button>
         <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          {onToggleSubtasks && (
+            <button type="button" onClick={onToggleSubtasks} aria-pressed={!!showSubtasks}
+              title={showSubtasks ? 'Hide the subtasks' : 'Show each subtask on its own due date'}
+              style={{ ...btn('outline'), fontSize: 12, color: showSubtasks ? NX.blueInk : NX.ink }}>
+              <ListTree size={13} />Show Subtasks {showSubtasks && <Check size={12} />}
+            </button>
+          )}
           {withPane && (isMobile || !paneOpen) && (
             <button type="button" onClick={() => (isMobile ? setSheetOpen(true) : togglePane())}
               title={isMobile ? 'Tasks with no due date' : 'Show the tasks with no due date'}
@@ -279,9 +296,10 @@ export function CalendarView({ tasks, onOpen, onCreate, store = null, lockedProj
                 {events.slice(0, cap).map((ev, i) => ev.taskId ? (() => {
                   const movable = canMove(taskMap[ev.taskId]);
                   const rc = rowColors?.get(ev.taskId) || null;
+                  const under = parentTitle(ev.taskId);
                   return (
                     <button key={i} onClick={() => onOpen(ev.taskId)} data-row-color={rc?.id}
-                      title={`${KIND_META[ev.kind].label}: ${ev.label}${rc ? ` (${rc.name})` : ''}${movable ? ' - drag to another day, or right-click to move it' : ''}`}
+                      title={`${KIND_META[ev.kind].label}: ${ev.label}${under ? ` (subtask of "${under}")` : ''}${rc ? ` (${rc.name})` : ''}${movable ? ' - drag to another day, or right-click to move it' : ''}`}
                       draggable={movable || undefined}
                       onDragStart={movable ? (e) => { setDragId(ev.taskId); try { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', ev.taskId); } catch { /* no dataTransfer (tests) */ } } : undefined}
                       onDragEnd={movable ? endDrag : undefined}
@@ -289,6 +307,7 @@ export function CalendarView({ tasks, onOpen, onCreate, store = null, lockedProj
                       onKeyDown={movable ? (e) => { if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) { e.preventDefault(); openMove(e, ev.taskId); } } : undefined}
                       aria-keyshortcuts={movable ? 'Shift+F10' : undefined}
                       style={{ display: 'flex', alignItems: 'center', gap: 4, borderRadius: 6, padding: rc ? '2px 6px 2px 8px' : '2px 6px', textAlign: 'left', fontSize: 11, fontWeight: 500, border: 'none', cursor: movable ? 'grab' : 'pointer', background: ev.tint, color: ev.color, overflow: 'hidden', opacity: dragId === ev.taskId ? 0.45 : 1, boxShadow: rc ? `inset 3px 0 0 ${rc.hex}` : undefined }}>
+                      {under && <CornerDownRight size={9} aria-hidden="true" style={{ flexShrink: 0 }} />}
                       {ev.isMilestone && <Diamond size={9} style={{ flexShrink: 0 }} />}
                       <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textDecoration: ev.completed ? 'line-through' : 'none' }}>{ev.label}</span>
                     </button>
@@ -298,12 +317,39 @@ export function CalendarView({ tasks, onOpen, onCreate, store = null, lockedProj
                     <PartyPopper size={9} style={{ flexShrink: 0 }} /><span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{ev.label}</span>
                   </span>
                 ))}
-                {events.length > cap && <span style={{ padding: '0 4px', fontSize: 11, color: NX.faint }}>+{events.length - cap} more</span>}
+                {events.length > cap && (
+                  <button type="button" onClick={(e) => setDayAt({ iso, el: e.currentTarget })} aria-haspopup="dialog" aria-expanded={dayAt?.iso === iso}
+                    aria-label={`${events.length - cap} more on ${formatDate(iso)}`}
+                    style={{ ...btn('ghost'), padding: '1px 4px', justifyContent: 'flex-start', fontSize: 11, fontWeight: 500, color: NX.dim }}>+{events.length - cap} more</button>
+                )}
               </div>
             </div>
           );
         })}
       </div>
+      {/* The whole day, from "+N more": every task on it opens from here. */}
+      <AnchoredMenu anchorRef={dayAnchor} open={!!dayAt} onClose={() => setDayAt(null)} role="dialog" aria-label={dayAt ? `Everything on ${formatDate(dayAt.iso)}` : undefined}
+        style={{ width: 300, maxHeight: 420, background: NX.surface, border: `1px solid ${NX.border}`, borderRadius: 10, boxShadow: '0 12px 32px rgba(0,0,0,0.16)', padding: '10px 6px 6px', fontFamily: FONT }}>
+        {dayAt && (
+          <>
+            <div style={{ padding: '0 8px 6px', fontSize: 13, fontWeight: 700, color: NX.ink }}>{WEEKDAYS[days.find((d) => toISO(d) === dayAt.iso)?.getDay()]} {formatDate(dayAt.iso)}</div>
+            {(byDate[dayAt.iso] || []).map((ev, i, all) => {
+              if (!ev.taskId) return <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '7px 8px', fontSize: 13, color: NX.dim }}><PartyPopper size={13} style={{ flexShrink: 0, color: ev.color }} />{ev.label}</div>;
+              const under = parentTitle(ev.taskId);
+              return (
+                <button key={i} type="button" className="nx-menu-row" autoFocus={i === all.findIndex((x) => x.taskId)}
+                  onClick={() => { setDayAt(null); onOpen(ev.taskId); }}
+                  style={{ display: 'flex', width: '100%', alignItems: 'center', gap: 8, padding: '7px 8px', borderRadius: 6, border: 'none', background: 'transparent', cursor: 'pointer', textAlign: 'left', fontFamily: FONT, fontSize: 13, color: NX.ink }}>
+                  <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: '50%', background: ev.color, flexShrink: 0 }} />
+                  <span style={{ minWidth: 0, textDecoration: ev.completed ? 'line-through' : 'none' }}>{ev.label}
+                    {under && <span style={{ display: 'block', fontSize: 12, color: NX.faint }}>Subtask of {under}</span>}
+                  </span>
+                </button>
+              );
+            })}
+          </>
+        )}
+      </AnchoredMenu>
       {/* Move To Date - the drag's keyboard / menu twin. */}
       <AnchoredMenu anchorRef={moveAnchor} open={!!moveFor && !!taskMap[moveFor]} onClose={() => setMoveAt(null)} role="dialog" aria-label="Move To Date"
         style={{ width: 250, background: NX.surface, border: `1px solid ${NX.border}`, borderRadius: 10, boxShadow: '0 12px 32px rgba(0,0,0,0.16)', padding: 12, fontFamily: FONT }}>

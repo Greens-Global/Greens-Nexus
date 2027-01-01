@@ -841,6 +841,32 @@ export function TasksProvider({ children }) {
     }
   }, [announceHeld, sayNotSaved]);
 
+  // New places in the manual order for the rows a drop pushed along
+  // (lib.placedPositions), in one call. The dropped task itself is an
+  // ordinary update beside it.
+  const orderTasks = useCallback(async (positions) => {
+    const at = new Map(positions.map((p) => [p.id, p.position]));
+    const before = new Map(tasksRef.current.filter((t) => at.has(t.id)).map((t) => [t.id, t.position]));
+    setTasks((prev) => prev.map((t) => (at.has(t.id) ? { ...t, position: at.get(t.id) } : t)));   // optimistic
+    try {
+      return await api.orderTasks(positions);
+    } catch (e) {
+      setTasks((prev) => prev.map((t) => (at.has(t.id) && t.position === at.get(t.id) ? { ...t, position: before.get(t.id) } : t)));
+      sayNotSaved(e, 'Could not save the new order.');
+      throw e;
+    }
+  }, [sayNotSaved]);
+
+  // Duplicate in the batch bar (01/01/2027): the server copies the tasks in
+  // one call (the import engine, source "copy") and the copies come in with
+  // the next delta. `importId` makes a second send of the same press safe.
+  const duplicateTasks = useCallback(async (ids, importId) => {
+    const r = await api.importTasks({ source: 'copy', copy_ids: ids, dry_run: false, notify_assignees: true, import_id: importId });
+    noteDropped(r?.droppedPeople);
+    await refetchTasks().catch(() => {});
+    return r;
+  }, [noteDropped, refetchTasks]);
+
   // Undo of a due-date move (the Calendar drag, Oct 22 2026): the server
   // takes the move out - no extension for the trip back, no second bell.
   const undoDueChange = useCallback(async (id, at) => {
@@ -1020,7 +1046,14 @@ export function TasksProvider({ children }) {
     },
     createPortfolio: mk(api.createTaskPortfolio, setPortfolios),
     updatePortfolio,
-    deletePortfolio: mkDel(api.deleteTaskPortfolio, setPortfolios),
+    // Its projects read as on no portfolio from then on (the server keeps the
+    // link for a restore and stops sending it) - here at once, so they stand
+    // under No Portfolio and not nowhere until the next load.
+    deletePortfolio: async (id) => {
+      await api.deleteTaskPortfolio(id);
+      setPortfolios((p) => p.filter((x) => x.id !== id));
+      setProjects((p) => p.map((x) => (x.portfolioId === id ? { ...x, portfolioId: null } : x)));
+    },
     moveProjectsToPortfolio,
     createTeam: mk(api.createTaskTeam, setTeams),
     updateTeam: mkUpd(api.updateTaskTeam, setTeams),
@@ -1154,7 +1187,14 @@ export function TasksProvider({ children }) {
     },
     createCustomStatus: mk(api.createTaskCustomStatus, setCustomStatuses),
     updateCustomStatus: mkUpd(api.updateTaskCustomStatus, setCustomStatuses),
-    deleteCustomStatus: mkDel(api.deleteTaskCustomStatus, setCustomStatuses),
+    // The server moves every task in it to Not Started, in the same step
+    // (routers/tasks.delete_custom_status); the rows follow once it said yes.
+    deleteCustomStatus: async (id) => {
+      await api.deleteTaskCustomStatus(id);
+      setTasks((p) => p.map((t) => (t.status === id ? { ...t, status: 'not_started' } : t)));
+      setCustomStatuses((p) => p.filter((x) => x.id !== id));
+      refetchTasks().catch(() => {});
+    },
     raiseMemberRequest: mk(api.createTaskMemberRequest, setMemberRequests),
     decideMemberRequest: async (id, status) => {
       const r = await api.decideTaskMemberRequest(id, status);
@@ -1199,7 +1239,7 @@ export function TasksProvider({ children }) {
     sections,
     taskById, projectById, portfolioById, teamById, projectName, teamName,
     getComments, addComment, commentCache: commentCache.current,
-    createTask, updateTask, deleteTask, deleteTasks, restoreTasks, bulkUpdate, toggleComplete, setStatus,
+    createTask, updateTask, deleteTask, deleteTasks, restoreTasks, bulkUpdate, orderTasks, duplicateTasks, toggleComplete, setStatus,
     moveTask,
     bulkDates, undoDueChange, bulkLabels,
     // Puts a task the server just returned into the store as-is (the due-date

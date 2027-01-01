@@ -275,7 +275,7 @@ export default function PortfoliosView({ onNavigate, actions }) {
     return (
       <>
         <PortfolioDetail
-          pf={pf} store={store} rollup={rollupDeep} people={people}
+          pf={pf} store={store} rollup={rollupDeep} statsFor={statsFor} people={people}
           onBack={() => setDetailId(null)} onNavigate={onNavigate}
           onEdit={mayEdit(pf) ? () => setEditing(pf) : undefined} actions={actions}
         />
@@ -878,7 +878,7 @@ export function PortfolioCreateModal({ onClose, onCreated }) {
 }
 
 // ── Detail view: member projects + add/remove/reorder ─────────────────────────
-function PortfolioDetail({ pf, store, rollup, people, onBack, onNavigate, onEdit, actions }) {
+function PortfolioDetail({ pf, store, rollup, statsFor, people, onBack, onNavigate, onEdit, actions }) {
   // The page trail names the list above this portfolio (TASKS / PORTFOLIOS).
   useTrailCrumbs([{ label: 'Portfolios', onClick: onBack }], onBack);
   const { projectById, updatePortfolio } = store;
@@ -952,7 +952,7 @@ function PortfolioDetail({ pf, store, rollup, people, onBack, onNavigate, onEdit
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             {rows.map((p) => {
               const idx = ids.indexOf(p.id);
-              const pr = rollup([p.id]);
+              const pr = statsFor(p.id);
               const deptColor = projectLook(p).color;
               return (
                 <div key={p.id} style={{ ...card, padding: 13, display: 'flex', alignItems: 'center', gap: 12 }}>

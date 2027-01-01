@@ -627,7 +627,8 @@ export default function HomeView({ onNavigate, actions, ownsBar = false, onManag
             const i = TABS.indexOf(pick ? '' : tab);
             const next = TABS[(Math.max(0, i) + (e.key === 'ArrowRight' ? 1 : TABS.length - 1)) % TABS.length];
             setPick(null); setTab(next);
-            setTimeout(() => e.currentTarget?.querySelector?.(`[data-tab="${next}"]`)?.focus(), 0);
+            const strip = e.currentTarget;   // React clears it once this handler is done
+            setTimeout(() => strip.querySelector(`[data-tab="${next}"]`)?.focus(), 0);
           }}
           style={{ display: 'flex', alignItems: 'center', gap: 16, borderBottom: SECTION_RULE, marginBottom: 10, fontSize: 13, fontWeight: 600, flexWrap: 'wrap' }}>
           {TABS.map((t) => {

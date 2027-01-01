@@ -203,6 +203,7 @@ export default function QuickCreateTask({ defaults = {}, onClose, onFullDetails,
         title: taskName, description: description(), type: 'task', status: defaults.status || 'not_started',
         priority: taskPriority, assigneeIds: taskWho, ownerId: defaults.ownerId ?? myEmail ?? '', projectId, teamId: defaults.teamId || '', dueOn: taskDue || '',
         customFieldValues: cfValues,
+        ...(defaults.sectionId && projectId && projectId === defaults.projectId ? { sectionId: defaults.sectionId } : {}),   // the section it was added under
         ...(defaults.originRef ? { originRef: defaults.originRef } : {}),   // its From line
       });
       const notAttached = await uploadFilesToTask(t.id, files.map((it) => it.file));
@@ -300,7 +301,7 @@ export default function QuickCreateTask({ defaults = {}, onClose, onFullDetails,
       layered={addMenu ? () => { setAddMenu(false); addBtnRef.current?.focus(); } : null}>
       {several && (
         <AddSeveralModal defaults={{ text: title.trim() ? `${title.trim()}\n${several}` : several, dueOn: taskDue, assigneeIds: taskWho, priority: taskPriority, customFieldValues: cfValues, source: 'paste',
-          projectId, lockedProjectId: lockedProject ? projectId : '', status: defaults.status || '', teamId: defaults.teamId || '' }}
+          projectId, lockedProjectId: lockedProject ? projectId : '', status: defaults.status || '', teamId: defaults.teamId || '', sectionId: projectId === defaults.projectId ? defaults.sectionId : '' }}
           onClose={(added) => { setSeveral(''); if (added) onClose(); }} />
       )}
       <div onPaste={onPaste} style={{ display: 'flex', flexDirection: 'column', gap: 12, fontFamily: FONT }}>

@@ -20,10 +20,33 @@ export const EMPTY_FILTER = {
   fromTicket: false,
   // Only tasks that came in from Cubby - Task.cubbyTaskId (12/09/2026).
   fromCubby: false,
+  // Also on the task, with the person `assigneeIds` already names (01/01/2027):
+  // My Tasks' "Tasks by Assignee" opens what I share with Bob, not all of mine.
+  sharedWithIds: [],
   // {fieldId: [selectedOptionId, ...]} - only select-type fields are filterable;
   // a free-text or number field has no bounded option list to offer.
   customFields: {},
 };
+
+/** How many choices the Filters menu holds: its button's count, its Clear
+ *  button and the phone's badge, all from here. A locked project and a hidden
+ *  Assignee are not choices made there. */
+export function activeFilterCount(f, { lockedProjectId = null, hideAssignee = false } = {}) {
+  const n = (v) => (Array.isArray(v) ? v.length : 0);
+  return (hideAssignee ? 0 : n(f.assigneeIds)) + n(f.sharedWithIds) + n(f.collaboratorIds) + n(f.statuses) + n(f.priorities)
+    + (lockedProjectId ? 0 : n(f.projectIds)) + n(f.teamIds) + n(f.tags) + (f.fromTicket ? 1 : 0) + (f.fromCubby ? 1 : 0)
+    + Object.values(f.customFields || {}).reduce((sum, v) => sum + n(v), 0);
+}
+
+/** The filters a Dashboard tile or bar opens the list with: the screen's own
+ *  scope (`base` - a person's tasks, or nothing) and the slice clicked. On one
+ *  person's tasks a bar for somebody else is the work the two share. */
+export function drillFilters(base, patch = {}) {
+  const own = base.assigneeIds || [];
+  if (!own.length || !patch.assigneeIds?.length) return { ...base, ...patch };
+  const { assigneeIds, ...rest } = patch;
+  return { ...base, ...rest, sharedWithIds: assigneeIds.filter((e) => !own.includes(e)) };
+}
 
 /** Is a search or a filter narrowing this list (12/16/2026)? What an empty
  *  list says depends on it: "No Tasks Yet - create your first" is for a list
@@ -212,6 +235,7 @@ export function matchesFilter(task, f = EMPTY_FILTER, taskById = null, formulaMa
   // what "show me Ana's work" means once a task can have several assignees,
   // and it is what makes My Tasks list work you share rather than only lead.
   if (f.assigneeIds?.length && !taskAssignees(task).some((e) => f.assigneeIds.includes(e))) return false;
+  if (f.sharedWithIds?.length && !taskAssignees(task).some((e) => f.sharedWithIds.includes(e))) return false;
   if (f.collaboratorIds?.length && !f.collaboratorIds.some((em) => (task.followerIds || []).includes(em))) return false;
   if (f.statuses?.length && !f.statuses.includes(task.status)) return false;
   if (f.priorities?.length && !f.priorities.includes(task.priority)) return false;
@@ -598,8 +622,35 @@ export function reorderedPositions(ordered, id, toIndex) {
     .filter((p) => Number(ordered.find((t) => t.id === p.id).position) !== p.position);
 }
 
+/** Where a task dropped into a manually sorted list goes: [{ id, position }]
+ *  for it and for any row beside it that has to move to make room. `ordered`
+ *  is the list as shown, smallest position first, without the dropped task;
+ *  `at` is the place it lands. Usually that is the one row, halfway between
+ *  its neighbors. Rows that share a position (older tasks all hold 0) leave
+ *  nothing halfway, so the fewest rows on one side are spaced out with it. */
+export function placedPositions(ordered, id, at) {
+  const pos = (t) => Number(t?.position) || 0;
+  const row = [...ordered.slice(0, at), { id }, ...ordered.slice(at)];
+  const fit = (lo, hi) => {
+    const before = lo > 0 ? pos(row[lo - 1]) : null;
+    const after = hi < row.length - 1 ? pos(row[hi + 1]) : null;
+    const n = hi - lo + 1;
+    const step = before !== null && after !== null ? (after - before) / (n + 1) : 1;
+    const first = before !== null ? before + step : after !== null ? after - n : 0;
+    const out = row.slice(lo, hi + 1).map((t, i) => ({ id: t.id, position: first + i * step }));
+    const all = [before, ...out.map((p) => p.position), after].filter((v) => v !== null);
+    return all.every((v, i) => i === 0 || v > all[i - 1]) ? out : null;
+  };
+  for (let k = 0; ; k++) {
+    const up = Math.max(0, at - k), down = Math.min(row.length - 1, at + k);
+    const hit = fit(up, at) || fit(at, down) || (k >= row.length ? fit(0, row.length - 1) : null);
+    if (hit) return hit;
+  }
+}
+
 /** The create body for a copy of task `t` - Duplicate in the task drawer's
- *  menu and in the batch bar (Oct 13 2026). Copies what the task IS: title
+ *  menu (Oct 13 2026). The batch bar's copies are made by the server, which
+ *  keeps the same things (task_import._copy_rows) - change both together. Copies what the task IS: title
  *  ("(copy)" added), description, project/also-in/team/section, assignees,
  *  collaborators, dates, priority, labels, estimate, milestone, custom
  *  fields. Not its history - comments, attachments, activity, time logged -
