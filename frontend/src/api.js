@@ -1408,6 +1408,7 @@ export const api = {
     req(`/accounting/dashboard/recon-accounts?scope=${encodeURIComponent(scope)}&asof=${asof}&book=${book}${fresh ? "&fresh=1" : ""}`),
   getAccountingDashNoi: (from, to, book, fresh) => req(`/accounting/dashboard/noi?from=${from}&to=${to}&book=${book}${fresh ? "&fresh=1" : ""}`),
   getAccountingDashEntities: (fresh) => req(`/accounting/dashboard/entities${fresh ? "?fresh=1" : ""}`),
+  getAccountingIntercompany: (asof) => req(`/accounting/dashboard/intercompany?asof=${asof}`),
   getAccountingDashTables: (period, fresh) => req(`/accounting/dashboard/tables?period=${period}${fresh ? "&fresh=1" : ""}`),
   // Read Intacct now, and how it is going (lib/ledgerSync.js).
   startLedgerSync: () => req("/accounting/ledger-sync", { method: "POST" }),
