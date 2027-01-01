@@ -386,7 +386,7 @@ export default function TopHeader({ title, activeView, theme, onThemeToggle, sid
 
       <div className="header-right">
         {searchBar}
-        {/* + Journal Entry (Neil, 12/30/2026): in Accounting, for the people who may write to
+        {/* + Entry (Neil, 12/30/2026): in Accounting, for the people who may write to
             Intacct and nobody else. Everywhere else the bolt starts one. */}
         {canPostEntries && <NewEntryShortcut inBar={activeView === 'accounting'} tight={sidebarPinned} />}
         {/* Quick Actions (Neil, 11/12/2026): the green bolt beside the search bar

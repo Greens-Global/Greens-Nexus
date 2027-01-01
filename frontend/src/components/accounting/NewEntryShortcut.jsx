@@ -38,7 +38,7 @@ export default function NewEntryShortcut({ inBar = false, tight = false }) {
     <>
       {inBar && !phone && (
         <button type="button" className={`icon-btn je-short${tight ? ' is-tight' : ''}`} onClick={start} aria-label="New Journal Entry" title="New Journal Entry (C then J)">
-          <Plus size={16} className="je-plus" aria-hidden="true" /><BookPlus size={18} className="je-book" aria-hidden="true" /><span>Journal Entry</span>
+          <Plus size={16} className="je-plus" aria-hidden="true" /><BookPlus size={18} className="je-book" aria-hidden="true" /><span>Entry</span>
         </button>
       )}
       {on && (
