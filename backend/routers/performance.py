@@ -977,7 +977,7 @@ def _task_done(db: Session, a: models.PerfActionItem) -> bool:
     return bool(a.done)
 
 
-def _meeting_out(db: Session, s: models.PerfOneOnOne, m: models.PerfMeeting, side: str, names: dict, *, full: bool) -> dict:
+def _meeting_out(db: Session, user: dict, s: models.PerfOneOnOne, m: models.PerfMeeting, side: str, names: dict, *, full: bool) -> dict:
     out = {"id": m.id, "at": m.at, "label": perf.local_label(m.at, s.time_zone), "status": m.status,
            "doneAt": m.done_at or "", "movedFrom": m.moved_from or ""}
     if not full:
@@ -1004,13 +1004,14 @@ def _meeting_out(db: Session, s: models.PerfOneOnOne, m: models.PerfMeeting, sid
                     for a in actions],
     })
     # The manager's private notes go to the manager only - never in the
-    # report's response at all, not even as an empty key.
-    if side == "manager":
+    # report's response at all, not even as an empty key, nor to someone
+    # acting as the manager (Neil, 12/31/2026).
+    if side == "manager" and not user.get("acting_as"):
         out["privateNotes"] = m.private_notes or ""
     return out
 
 
-def _series_out(db: Session, s: models.PerfOneOnOne, side: str, *, meetings: bool = False) -> dict:
+def _series_out(db: Session, user: dict, s: models.PerfOneOnOne, side: str, *, meetings: bool = False) -> dict:
     names = {s.manager_email: perf.name_of(db, s.manager_email), s.report_email: perf.name_of(db, s.report_email)}
     rows = (db.query(models.PerfMeeting).filter(models.PerfMeeting.series_id == s.id)
             .order_by(models.PerfMeeting.at.desc()).all())
@@ -1026,10 +1027,10 @@ def _series_out(db: Session, s: models.PerfOneOnOne, side: str, *, meetings: boo
            "joinUrl": s.join_url or "", "teamsMeeting": bool(s.event_id), "graphError": s.graph_error or "",
            "status": s.status, "timeZone": s.time_zone, "durationMin": s.duration_min or 30,
            "current": s.status == "active" and perf.pair_current(db, s),
-           "next": _meeting_out(db, s, nxt, side, names, full=False) if nxt else None,
-           "last": _meeting_out(db, s, past[0], side, names, full=False) if past else None}
+           "next": _meeting_out(db, user, s, nxt, side, names, full=False) if nxt else None,
+           "last": _meeting_out(db, user, s, past[0], side, names, full=False) if past else None}
     if meetings:
-        out["meetings"] = [_meeting_out(db, s, m, side, names, full=True) for m in rows]
+        out["meetings"] = [_meeting_out(db, user, s, m, side, names, full=True) for m in rows]
     return out
 
 
@@ -1044,7 +1045,7 @@ def list_one_on_ones(user: dict = Depends(get_current_user), db: Session = Depen
             changed = True
     if changed:
         db.commit()
-    out = [_series_out(db, s, perf.series_side(s, me)) for s in rows]
+    out = [_series_out(db, user, s, perf.series_side(s, me)) for s in rows]
     out.sort(key=lambda r: (r["status"] != "active", (r["next"] or {}).get("at") or "9999"))
     return out
 
@@ -1091,7 +1092,7 @@ def create_one_on_one(body: OneOnOneIn, user: dict = Depends(get_current_user), 
               f"first on {perf.local_label(perf.utc_str(first), tz)}. Add what you want to talk about to the agenda."),
         action={"view": "myhr", "sub": f"performance:1on1:{s.id}"}, company=s.company_id or "", replace=True)
     db.commit()
-    return _series_out(db, s, "manager", meetings=True)
+    return _series_out(db, user, s, "manager", meetings=True)
 
 
 def _teams_invite(db: Session, s: models.PerfOneOnOne) -> str:
@@ -1143,7 +1144,7 @@ def get_one_on_one(sid: str, user: dict = Depends(get_current_user), db: Session
     s, side = _series_or_404(db, user, sid)
     if perf.ensure_upcoming(db, s):
         db.commit()
-    return _series_out(db, s, side, meetings=True)
+    return _series_out(db, user, s, side, meetings=True)
 
 
 def _graph_end_series(s: models.PerfOneOnOne, last_day: Optional[date] = None) -> str:
@@ -1185,7 +1186,7 @@ def end_one_on_one(sid: str, user: dict = Depends(get_current_user), db: Session
     if side != "manager":
         raise HTTPException(403, "Only the manager can end a 1:1.")
     if s.status != "active":
-        return _series_out(db, s, side, meetings=True)
+        return _series_out(db, user, s, side, meetings=True)
     err = _graph_end_series(s)
     now = perf.now_iso()
     s.status, s.ended_at, s.ended_by, s.updated_at = "ended", now, me, now
@@ -1202,7 +1203,7 @@ def end_one_on_one(sid: str, user: dict = Depends(get_current_user), db: Session
         line=f"{perf.name_of(db, me)} ended the 1:1 \"{s.title}\". Its past notes stay in Workday > Performance.",
         action={"view": "myhr", "sub": f"performance:1on1:{s.id}"}, company=s.company_id or "", replace=True)
     db.commit()
-    return _series_out(db, s, side, meetings=True)
+    return _series_out(db, user, s, side, meetings=True)
 
 
 def _graph_occurrence(s: models.PerfOneOnOne, m: models.PerfMeeting) -> tuple:
@@ -1315,7 +1316,7 @@ def reschedule_one_on_one(sid: str, body: RescheduleIn, user: dict = Depends(get
         if before is not None and new <= before:
             raise HTTPException(400, "That is before the last one you had.")
         if perf.utc_str(new) == m.at:
-            return _series_out(db, s, side, meetings=True)
+            return _series_out(db, user, s, side, meetings=True)
         event, err = _graph_occurrence(s, m)
         if not err and event:
             err = _graph_change(s.manager_email, event, _graph_when(new, s.duration_min or 30, "UTC"))
@@ -1335,7 +1336,7 @@ def reschedule_one_on_one(sid: str, body: RescheduleIn, user: dict = Depends(get
         slot, first = perf.meeting_slot(m), local.strftime("%Y-%m-%dT%H:%M")
         same_days = cadence == s.cadence and tz == s.time_zone and new == slot and not m.moved_from
         if same_days and duration == (s.duration_min or 30) and title == (s.title or ""):
-            return _series_out(db, s, side, meetings=True)
+            return _series_out(db, user, s, side, meetings=True)
         if s.event_id and (same_days or (cadence == "once" and s.cadence == "once")):
             # The same event: its words, its length, or a one-off's new time.
             starts = perf.parse_local(s.first_local) if same_days else local
@@ -1368,7 +1369,7 @@ def reschedule_one_on_one(sid: str, body: RescheduleIn, user: dict = Depends(get
         line=f"{perf.name_of(db, me)} {what}. The agenda and notes came along.",
         action={"view": "myhr", "sub": f"performance:1on1:{s.id}"}, company=s.company_id or "")
     db.commit()
-    return _series_out(db, s, side, meetings=True)
+    return _series_out(db, user, s, side, meetings=True)
 
 
 @router.patch("/meetings/{mid}")
@@ -1385,6 +1386,8 @@ def update_meeting(mid: str, body: MeetingPatch, user: dict = Depends(get_curren
     if "private_notes" in data:
         if side != "manager":
             raise HTTPException(403, "Private notes are the manager's.")
+        if user.get("acting_as"):
+            raise HTTPException(403, "Private notes are not open through Act As.")
         m.private_notes = (data["private_notes"] or "")[:20000]
     if "shared_notes" in data:
         m.shared_notes = (data["shared_notes"] or "")[:20000]
@@ -1405,7 +1408,7 @@ def update_meeting(mid: str, body: MeetingPatch, user: dict = Depends(get_curren
         perf.ensure_upcoming(db, s)
     s.updated_at = perf.now_iso()
     db.commit()
-    return _series_out(db, s, side, meetings=True)
+    return _series_out(db, user, s, side, meetings=True)
 
 
 @router.post("/meetings/{mid}/agenda", status_code=201)
@@ -1422,7 +1425,7 @@ def add_agenda(mid: str, body: AgendaIn, user: dict = Depends(get_current_user),
     db.add(models.PerfAgendaItem(id=perf.new_id(), meeting_id=m.id, text=text[:2000], by_email=me, done=False,
                                  position=float(n + 1), created_at=perf.now_iso()))
     db.commit()
-    return _series_out(db, s, side, meetings=True)
+    return _series_out(db, user, s, side, meetings=True)
 
 
 @router.patch("/agenda/{aid}")
@@ -1443,7 +1446,7 @@ def update_agenda(aid: str, body: AgendaPatch, user: dict = Depends(get_current_
             raise HTTPException(400, "Type the talking point.")
         a.text = t[:2000]
     db.commit()
-    return _series_out(db, s, side, meetings=True)
+    return _series_out(db, user, s, side, meetings=True)
 
 
 @router.delete("/agenda/{aid}")
@@ -1460,7 +1463,7 @@ def remove_agenda(aid: str, user: dict = Depends(get_current_user), db: Session 
         raise HTTPException(409, "The meeting is over - its agenda is kept as it was.")
     db.delete(a)
     db.commit()
-    return _series_out(db, s, side, meetings=True)
+    return _series_out(db, user, s, side, meetings=True)
 
 
 @router.post("/meetings/{mid}/actions", status_code=201)
@@ -1485,7 +1488,7 @@ def add_action(mid: str, body: ActionIn, background_tasks: BackgroundTasks,
     db.add(a)
     if not body.make_task:
         db.commit()
-        return _series_out(db, s, side, meetings=True)
+        return _series_out(db, user, s, side, meetings=True)
     from routers import tasks as tasks_router
     other = s.report_email if owner == s.manager_email else s.manager_email
     payload = tasks_router.TaskCreate(
@@ -1499,7 +1502,7 @@ def add_action(mid: str, body: ActionIn, background_tasks: BackgroundTasks,
         a.task_id = t.id
 
     tasks_router._create_task(payload, background_tasks, user, db, before_commit=link)
-    return _series_out(db, s, side, meetings=True)
+    return _series_out(db, user, s, side, meetings=True)
 
 
 @router.patch("/actions/{aid}")
@@ -1540,7 +1543,7 @@ def update_action(aid: str, body: ActionPatch, background_tasks: BackgroundTasks
         new["done"] = bool(data["done"])
         task["status"] = "completed" if new["done"] else "not_started"
     if not new:
-        return _series_out(db, s, side, meetings=True)
+        return _series_out(db, user, s, side, meetings=True)
     t = db.get(models.Task, a.task_id) if a.task_id else None
     if t is not None and not t.deleted_at:
         from routers import tasks as tasks_router
@@ -1549,7 +1552,7 @@ def update_action(aid: str, body: ActionPatch, background_tasks: BackgroundTasks
     for k, v in new.items():
         setattr(a, k, v)
     db.commit()
-    return _series_out(db, s, side, meetings=True)
+    return _series_out(db, user, s, side, meetings=True)
 
 
 @router.delete("/actions/{aid}")
@@ -1566,7 +1569,7 @@ def remove_action(aid: str, user: dict = Depends(get_current_user), db: Session 
         raise HTTPException(403, "Only whoever added it, whoever it is for, or the manager can take an action item off.")
     db.delete(a)
     db.commit()
-    return _series_out(db, s, side, meetings=True)
+    return _series_out(db, user, s, side, meetings=True)
 
 
 # ── Settings (Settings > Performance) ────────────────────────────────────────

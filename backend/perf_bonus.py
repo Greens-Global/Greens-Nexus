@@ -411,7 +411,7 @@ def mark_reviewed(db, user: dict, run, emails=None) -> int:
     for ln in lines_of(db, run):
         if want and ln.email not in want:
             continue
-        if ln.email == me or not perf.is_above(db, me, ln.email):
+        if perf.is_self(user, ln.email) or not perf.is_above(db, me, ln.email):
             continue
         ln.reviewed_by, ln.reviewed_at = me, _now()
         n += 1
@@ -442,7 +442,7 @@ def adjust(db, user: dict, line, adjust_pct, reason: str, excluded=None):
     hr = perf.hr_for(db, user, run.company_id)
     if not (hr or perf.is_above(db, me, line.email)):
         raise HTTPException(403, "Only the person's manager chain or HR adjusts a bonus line")
-    if line.email == me:
+    if perf.is_self(user, line.email):
         raise HTTPException(403, "Nobody adjusts their own bonus")
     if not (reason or "").strip():
         raise HTTPException(400, "Say why - the reason stays on the line")
@@ -469,8 +469,21 @@ def adjust(db, user: dict, line, adjust_pct, reason: str, excluded=None):
     return line
 
 
+def own_bonus(db, user: dict, run) -> bool:
+    """The caller's own bonus is on this run, as themselves or behind Act As.
+    A line HR excluded pays nothing, so it does not count."""
+    return any(not ln.excluded and perf.is_self(user, ln.email) for ln in lines_of(db, run))
+
+
+def _refuse_own(db, user: dict, run) -> None:
+    """Nobody signs off on their own money, HR included (Neil, 12/31/2026)."""
+    if own_bonus(db, user, run):
+        raise HTTPException(403, "Your own bonus is on this run - someone else in HR has to approve and pay it.")
+
+
 def approve(db, user: dict, run) -> None:
     run = _hold(db, run)
+    _refuse_own(db, user, run)
     if run.status != "review":
         raise HTTPException(409, "Only a run in review is approved")
     run.status, run.approved_by, run.approved_at = "approved", (user.get("email") or "").lower(), _now()
@@ -495,6 +508,7 @@ def pay(db, user: dict, run, today: date | None = None) -> int:
     run = _hold(db, run)
     if run.status != "approved":
         raise HTTPException(409, "Approve the run before paying it")
+    _refuse_own(db, user, run)
     from routers.timeclock import _bonus_told
     me = (user.get("email") or "").lower()
     n = 0

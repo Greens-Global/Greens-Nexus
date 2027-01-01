@@ -545,6 +545,16 @@ class OneOnOneTests(PerfCase):
         self.assertNotIn("Watch the deadlines", repr(theirs))
         self.assertEqual(theirs["meetings"][0]["sharedNotes"], "Talked roadmap")
         self.assertEqual(api.get_one_on_one(s["id"], U(MGR), self.db)["meetings"][0]["privateNotes"], "Watch the deadlines")
+        acting = {**U(MGR), "acting_as": True, "real_email": BOSS}     # Act As: everything but the private notes
+        seen = api.get_one_on_one(s["id"], acting, self.db)
+        self.assertEqual((seen["side"], seen["meetings"][0]["sharedNotes"]), ("manager", "Talked roadmap"))
+        self.assertNotIn("privateNotes", seen["meetings"][0])
+        self.assertNotIn("Watch the deadlines", repr(seen))
+        with self.assertRaises(HTTPException) as e:
+            api.update_meeting(mid, api.MeetingPatch(private_notes=""), acting, self.db)
+        self.assertEqual(e.exception.status_code, 403)
+        self.assertNotIn("privateNotes", api.update_meeting(mid, api.MeetingPatch(shared_notes="More"), acting, self.db)["meetings"][0])
+        self.assertEqual(api.get_one_on_one(s["id"], U(MGR), self.db)["meetings"][0]["privateNotes"], "Watch the deadlines")
         with self.assertRaises(HTTPException) as e:
             api.update_meeting(mid, api.MeetingPatch(private_notes="x"), U(EMP), self.db)
         self.assertEqual(e.exception.status_code, 403)
