@@ -675,12 +675,12 @@ export function TasksProvider({ children }) {
     else offerRef.current?.(`Not saved. ${e?.message || 'Try again.'}`, null);
   }, []);
 
-  // `quiet`: the caller says what went wrong itself (Move To's dialog), so
-  // no alert here as well.
   // One task's saves go out one at a time, in the order they were made: sent
   // together, the server could take the older of two changes to one field last.
   const lanes = useRef(new Map());   // task id -> the save everything after it waits for
   const editSeq = useRef(0);
+  // `quiet`: the caller says what went wrong itself (Move To's dialog), so
+  // no alert here as well.
   const updateTask = useCallback(async (id, patch, { quiet = false } = {}) => {
     const n = editSeq.current += 1;
     setTasks({ edit: { n, id, patch } });          // optimistic
