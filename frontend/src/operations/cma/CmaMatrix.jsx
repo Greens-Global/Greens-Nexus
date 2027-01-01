@@ -9,7 +9,7 @@
 // promotion (POST /facility-ops/cma/specials) leaves the rate as it is.
 // Compact on purpose (B18): one line per unit type, the header row and the
 // unit type column stay put while the rest scrolls (B6).
-import { PageFilters } from '../OpsFilterBar';
+import { PageFilters, usePageFilters } from '../OpsFilterBar';
 import { Fragment, useMemo, useRef, useState } from 'react';
 import { RefreshCw, Search } from 'lucide-react';
 import { api } from '../../api';
@@ -63,9 +63,11 @@ function EditCell({ label, value, display, disabled, title, onSave, numeric }) {
   );
 }
 
+const NO_GROUP = [];
 export default function CmaMatrix({ view: v, onReload }) {
   const role = useRole();
-  const [group, setGroup] = useState([]);
+  const [picks, setPicks] = usePageFilters();
+  const group = picks.group || NO_GROUP;
   const [q, setQ] = useState('');
   const [method, setMethod] = useState('phone');
   const [by, setBy] = useState(() => (role?.myEmail || '').split('@')[0].replace(/\./g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()));
@@ -144,7 +146,7 @@ export default function CmaMatrix({ view: v, onReload }) {
             <Search size={13} aria-hidden="true" />
             <input type="search" value={q} placeholder="Find a unit type" aria-label="Find a unit type" onChange={(e) => setQ(e.target.value)} />
           </label>
-          <PageFilters value={{ group }} onChange={(f) => setGroup(f.group || [])} defs={[{ key: 'group', label: 'Group', options: () => CATS.map((c) => [c, c]) }]} />
+          <PageFilters value={picks} onChange={setPicks} defs={[{ key: 'group', label: 'Group', options: () => CATS.map((c) => [c, c]) }]} />
           {v.canEdit && (
             <>
               <select className="form-input cma-matrix-select" aria-label="How the rates were surveyed" value={method} onChange={(e) => setMethod(e.target.value)}>

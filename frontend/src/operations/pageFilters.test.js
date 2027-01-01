@@ -25,6 +25,12 @@ describe('Operations page filters', () => {
     expect([pastDue.buckets.d30_60, pastDue.buckets.d0_30, pastDue.buckets.d120_plus]).toEqual([250, 50, 0]);
     expect(Object.values(pastDue.buckets).reduce((a, b) => a + b, 0)).toBe(pastDue.total);
   });
+  it('Collections: an age lists everyone who owes something that old, as the chart bar counts it', () => {
+    const { pastDue } = narrow('collections', DATA, { age: ['d0_30'] });
+    expect(pastDue.rows.map((r) => r.unit)).toEqual(['A2']);          // oldest 31-60, with some under 30
+    expect(pastDue.chart).toMatchObject({ d0_30: 50, d30_60: 250, d120_plus: 150 });   // the chart keeps every age to pick from
+    expect(pastDue.buckets).toMatchObject({ d0_30: 50, d30_60: 150, d120_plus: 0 });
+  });
   it('Collections: a former tenant is neither on autopay nor off it', () => {
     expect(narrow('collections', DATA, { autopay: ['off'] }).pastDue.rows.map((r) => r.unit)).toEqual(['A1']);
     expect(narrow('collections', DATA, { who: ['former'] }).pastDue.rows.map((r) => r.unit)).toEqual(['A3']);

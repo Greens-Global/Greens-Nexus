@@ -36,7 +36,8 @@ a flyout may hold its own); an item may carry `pageLabel`, its full name
 where it stands alone, when its flyout name is short; a
 tab may name a `landing` item that a click on the group opens (Dashboard ->
 Overview); and `compactGroups` keeps the picked item's name OUT of the bar,
-so choosing a page never widens it.
+so choosing a page never widens it. `columns` (Operations' Revenue Management, 12/31/2026)
+draws a group's own groups side by side under plain headings instead of as flyouts.
 
 On desktop the strip renders in the module bar (ModuleBar below, drawn by the
 shell under the top header). Below 900px the bar's tabs are hidden, so
@@ -281,8 +282,8 @@ export default function ModuleTabs({ tabs, active, onChange, mobileInline = true
   return (
     <div ref={stripRef} className={`scroll-tabs module-tabs-inline${inline ? ' module-tabs-inline--always' : ''}`}>
       <TabInk key={signature} active={active} variant="line" />
-      {tabs.map(({ key, label, Icon, badge, items, landing, tone, count, countTone }) => (items ? (
-        <TabGroupButton key={key} tab={{ key, label, Icon, items, landing, count, countTone }} active={active} onSelect={(k) => onChange?.(k)} className="module-tab-inline-btn" iconSize={16} compact={compactGroups} />
+      {tabs.map(({ key, label, Icon, badge, items, landing, tone, count, countTone, columns }) => (items ? (
+        <TabGroupButton key={key} tab={{ key, label, Icon, items, landing, count, countTone, columns }} active={active} onSelect={(k) => onChange?.(k)} className="module-tab-inline-btn" iconSize={16} compact={compactGroups} />
       ) : (
         <button
           key={key}
@@ -407,7 +408,7 @@ export function TabGroupButton({ tab, active, onSelect, className, iconSize = 16
         id={menuId} onKeyDown={(e) => { if (e.key === 'Tab') { btn.current?.focus(); setOpen(false); } else rowKeys(e); }}>
         {tab.columns ? (
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 20, padding: 8 }}>
-            {items.map((g) => (g.items || [g]).length > 0 && (
+            {items.map((g) => (
               <div key={g.key} role="group" aria-label={g.items ? g.label : 'More'} style={{ minWidth: 200 }}>
                 <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)', padding: '4px 12px 6px' }}>{g.items ? g.label : 'More'}</div>
                 <div style={{ display: 'grid', gridTemplateRows: `repeat(${Math.min(6, (g.items || [g]).length)}, auto)`, gridAutoFlow: 'column', columnGap: 4 }}>

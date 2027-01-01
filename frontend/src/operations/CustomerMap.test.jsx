@@ -146,7 +146,7 @@ describe('CustomerMap', () => {
     expect(getOpsCustomerMap).toHaveBeenLastCalledWith({ facility: 'all', state: '', kind: 'vehicle', since: 'all', band: '3' });
     tickFilter('Customers', 'New in Last 90 Days');
     expect(getOpsCustomerMap).toHaveBeenLastCalledWith({ facility: 'all', state: '', kind: 'vehicle', since: '90', band: '3' });
-    expect(JSON.parse(localStorage.getItem('nexus.ops.customerMap.prefs'))).toMatchObject({ kind: 'vehicle', since: '90', band: '3' });
+    expect(localStorage.getItem('nexus.ops.customerMap.prefs')).toBeNull();   // filters start fresh each visit (Neil, 12/31/2026)
     fireEvent.click(screen.getByRole('button', { name: 'Clear Filters' }));
     expect(getOpsCustomerMap).toHaveBeenLastCalledWith({ facility: 'all', state: '', kind: 'all', since: 'all', band: 'all' });
   });

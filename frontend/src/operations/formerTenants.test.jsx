@@ -1,6 +1,7 @@
 // What someone who moved out still owes is shown under their own name, and
 // never with the new tenant's autopay, lock or paid-through date; a unit
 // leased from a later day is Moving In, not Off Market (12/27/2026).
+import { narrow } from './pageFilters';
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import { combine, periodRange } from './model';
@@ -39,7 +40,7 @@ describe('a former tenant who still owes', () => {
   });
 
   it('is not on the list of tenants to put on autopay', () => {
-    render(<Collections data={data} scope={[facility]} trend={[]} range={range} focus={{ section: 'past-due', filter: 'no-autopay' }} go={vi.fn()} />);
+    render(<Collections data={narrow('collections', data, { autopay: ['off'] })} scope={[facility]} trend={[]} range={range} focus={null} go={vi.fn()} />);
     expect(screen.queryByText('Otto Oldman')).toBeNull();
     expect(screen.getByText('Tenant One')).toBeTruthy();
   });

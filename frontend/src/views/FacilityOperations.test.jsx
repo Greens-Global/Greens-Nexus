@@ -74,6 +74,7 @@ vi.mock('../components/ModuleTabs', () => ({
 
 const FacilityOperations = (await import('./FacilityOperations')).default;
 const { __setTablePrefsCache } = await import('../tasks/tableCols');
+const { dialog: nxDialog } = await import('../ui/dialog');
 
 // Rate Management is Miranda's CMA (Oct 21 2026): four Pricing menu items
 // (market, market-comps, market-history, market-review). Its facility is the
@@ -233,7 +234,7 @@ describe('Operations module', () => {
     getOpsPricingReviewStatus.mockRejectedValue(new Error('down'));
     render(<FacilityOperations activeSub="rate-review" onSubChange={vi.fn()} />);
     await screen.findByText('Facility Scorecard');
-    expect(revenueItems()).toEqual(['Rate Management']);
+    expect(revenueItems()).toEqual(['Rate Management', 'ECRI Management']);   // below a manager it holds ECRI alone
     expect(screen.queryByText(/Pricing Review for/)).toBeNull();
   });
 
@@ -449,9 +450,53 @@ describe('Operations module', () => {
     await screen.findByText('Tenants Past Due', { selector: '.ops-sec-title' });
     expect(table().querySelectorAll('tbody tr')).toHaveLength(2);          // one per facility
     fireEvent.click(screen.getByRole('button', { name: /is older than 30 days\./ }));
-    expect(screen.getByText(/Older Than 30 Days - 2 of 2/)).toBeTruthy();
-    fireEvent.click(screen.getByText(/Older Than 30 Days - 2 of 2/));
-    expect(screen.queryByText(/Older Than 30 Days - /)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Filters, 1 set' })).toBeTruthy();   // the page's own Filters, not a second narrowing
+    fireEvent.click(screen.getByRole('button', { name: 'Clear Filters' }));
+    expect(screen.getByRole('button', { name: 'Filters' })).toBeTruthy();
+    expect(table().querySelectorAll('tbody tr')).toHaveLength(2);
+  });
+
+  it('saves what the bar says as a view and puts it back in one click, on its own page', async () => {
+    const onSubChange = vi.fn();
+    const ask = vi.spyOn(nxDialog, 'prompt').mockResolvedValue('  Old Balances ');
+    const { rerender } = render(<FacilityOperations activeSub="collections" onSubChange={onSubChange} />);
+    fireEvent.click(await screen.findByRole('button', { name: /is older than 30 days\./ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Views' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save This View...' }));
+    await waitFor(() => expect(ask).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole('button', { name: 'Clear Filters' }));
+    rerender(<FacilityOperations activeSub="units" onSubChange={onSubChange} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Views' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Old Balances\s*Collections$/ }));
+    expect(onSubChange).toHaveBeenLastCalledWith('collections');
+    rerender(<FacilityOperations activeSub="collections" onSubChange={onSubChange} />);
+    expect(screen.getByRole('button', { name: 'Filters, 1 set' })).toBeTruthy();
+    ask.mockRestore();
+  });
+
+  it('opens a list from another page with just what the figure counted, never an older filter', async () => {
+    const onSubChange = vi.fn();
+    const { rerender } = render(<FacilityOperations activeSub="collections" onSubChange={onSubChange} />);
+    fireEvent.click(await screen.findByRole('button', { name: /is older than 30 days\./ }));
+    rerender(<FacilityOperations activeSub="overview" onSubChange={onSubChange} />);
+    fireEvent.click(await screen.findByRole('button', { name: /past due\. Show tenants past due$/ }));
+    rerender(<FacilityOperations activeSub="collections" onSubChange={onSubChange} />);
+    expect(screen.getByRole('button', { name: 'Filters' })).toBeTruthy();
+  });
+
+  it('opens every old Rate Management page as a view of one of the five', async () => {
+    const onSubChange = vi.fn();
+    const at = { 'market-cma': 'CMA', 'pricing-competitive': 'Competitive Pricing', 'market-comps': 'Comp Set & Manual Entry', market: 'CMA Overview',
+      'pricing-standard': 'Standard Rates', 'market-history': 'Rate History', 'pricing-trends': 'Trends', pricing: 'Pricing Insights',
+      'pricing-risk': 'Revenue at Risk', 'pricing-discounts': 'Discounts' };
+    const { rerender } = render(<FacilityOperations activeSub="market" onSubChange={onSubChange} />);
+    for (const [key, name] of Object.entries(at)) {
+      rerender(<FacilityOperations activeSub={key} onSubChange={onSubChange} />);
+      const views = await screen.findByRole('group', { name: 'Show' });
+      expect(within(views).getByRole('button', { pressed: true }).textContent).toBe(name);
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Revenue at Risk' }));
+    expect(onSubChange).toHaveBeenLastCalledWith('pricing-risk');
   });
 
   it('makes a tenant name the way into Cubby', async () => {

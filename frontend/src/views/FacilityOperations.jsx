@@ -8,7 +8,7 @@
 // Cubby, and each tenant row links there. Full Screen (Neil, 10/31/2026)
 // folds the left navigation away for the wide tables and maps.
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { LayoutDashboard, HandCoins, Warehouse, ListChecks, Scale, FileSpreadsheet, RefreshCw, TrendingUp, Gauge, Map as MapIcon, Lightbulb, Users, LineChart, Tags, ArrowUpRight, ShieldAlert, Percent, Target, CalendarClock, Wrench, Download, MapPinned, Contact } from 'lucide-react';
+import { LayoutDashboard, HandCoins, Warehouse, ListChecks, Scale, FileSpreadsheet, RefreshCw, TrendingUp, Gauge, Map as MapIcon, Lightbulb, Users, LineChart, Tags, ArrowUpRight, Target, CalendarClock, Wrench, Download, MapPinned, Contact } from 'lucide-react';
 import ModuleTabs from '../components/ModuleTabs';
 import { ErrorBanner, LoadingState } from '../components/AsyncState';
 import { api } from '../api';
@@ -25,8 +25,9 @@ import Tenants from '../operations/Tenants';
 import ThirdPartyPanel from '../operations/ThirdPartyPanel';
 import { isThirdParty } from '../operations/thirdParty';
 import { CUSTOM, CustomizeDashboard } from '../operations/DashFilterBar';
-import OpsFilterBar, { OpsBarSlot } from '../operations/OpsFilterBar';
-import { narrow, PAGE_DEFAULTS } from '../operations/pageFilters';
+import OpsFilterBar, { OpsBarSlot, Seg } from '../operations/OpsFilterBar';
+import SavedViews from '../operations/SavedViews';
+import { activeCount, narrow, PAGE_DEFAULTS } from '../operations/pageFilters';
 import { DEFAULT_CARDS } from '../operations/OpsTabs';
 import { useOpsDashboard } from '../operations/opsPrefs';
 import { readFacility, rememberFacility, takeHandoff } from '../operations/facilityChoice';
@@ -80,7 +81,7 @@ const TABS = [
   ] },
   // Revenue Management (Oct 28 2026 call with Neil, B15): one menu where
   // "Pricing" and "ECRI Management" were two. Rate Management holds every
-  // page that was under Pricing (none removed yet - which stay is P9) and ECRI
+  // page that was under Pricing, as five pages since 12/31/2026 (PAGE_VIEWS), and ECRI
   // Management the rent changes for existing tenants. The item keys did not
   // change, so bookmarks and notification links still land; the old menu keys
   // open their first page (MENU_ALIASES).
@@ -90,17 +91,10 @@ const TABS = [
     { key: 'pricing-menu', label: 'Rate Management', Icon: Scale, items: [
       // The CMA as one input page (B17): every unit type, every competitor's rate and promotion.
       { key: 'market-cma',          label: 'CMA',                 Icon: Scale },
-      { key: 'market',              label: 'CMA Overview',        Icon: Scale },
-      { key: 'market-comps',        label: 'Comp Set & Manual Entry', Icon: Users },
-      { key: 'market-history',      label: 'Rate History',        Icon: LineChart },
+      { key: 'market',              label: 'Rates',               Icon: Tags },
+      { key: 'market-history',      label: 'History',             Icon: LineChart },
       { key: 'market-review',       label: 'Review & Push',       Icon: ArrowUpRight },
-      { key: 'pricing',             label: 'Pricing Insights',    Icon: Lightbulb },
-      { key: 'pricing-competitive', label: 'Competitive Pricing', Icon: Users },
-      { key: 'pricing-trends',      label: 'Trends',              Icon: LineChart },
-      { key: 'pricing-standard',    label: 'Standard Rates',      Icon: Tags },
-      { key: 'pricing-ecri',        label: 'ECRI',                Icon: ArrowUpRight },
-      { key: 'pricing-risk',        label: 'Revenue at Risk',     Icon: ShieldAlert },
-      { key: 'pricing-discounts',   label: 'Discounts',           Icon: Percent },
+      { key: 'pricing',             label: 'Insights',            Icon: Lightbulb },
     ] },
     // Rent changes for existing tenants (Neil, Oct 20) - managers and admins, or an Operations Full grant.
     // "ECRI Management", Cubby's word for it (Miranda, Oct 21: "0 confusion"); the keys stay.
@@ -108,6 +102,8 @@ const TABS = [
       { key: 'revenue',            label: 'Tenants',      Icon: Users },
       { key: 'revenue-strategies', label: 'Strategies',   Icon: Target },
       { key: 'revenue-batches',    label: 'Rent Changes', Icon: TrendingUp },
+      // About existing tenants, so it stands here; everyone in Operations reads it, as before.
+      { key: 'pricing-ecri',       label: 'ECRI',         Icon: ArrowUpRight },
     ] },
   ] },
   { key: 'reports-menu', label: 'Reports', Icon: FileSpreadsheet, items: [
@@ -117,6 +113,15 @@ const TABS = [
     { key: 'reports-exports',   label: 'Quick Exports',  Icon: Download },
   ] },
 ];
+// Rate Management's 12 pages as five (Neil, 12/31/2026, docs/reviews/Rate-Management-Pages.md):
+// a page's views stand side by side in the filter bar. Every old key still opens its own view.
+const PAGE_VIEWS = {
+  'market-cma': [['market-cma', 'CMA'], ['pricing-competitive', 'Competitive Pricing'], ['market-comps', 'Comp Set & Manual Entry']],
+  market: [['market', 'CMA Overview'], ['pricing-standard', 'Standard Rates']],
+  'market-history': [['market-history', 'Rate History'], ['pricing-trends', 'Trends']],
+  pricing: [['pricing', 'Pricing Insights'], ['pricing-risk', 'Revenue at Risk'], ['pricing-discounts', 'Discounts']],
+};
+const PAGE_OF = Object.fromEntries(Object.entries(PAGE_VIEWS).flatMap(([page, views]) => views.map(([k]) => [k, page])));
 // A bar key -> the screen it opens and the view inside it.
 const SCREEN_VIEWS = {
   pricing: { prefix: 'pricing', first: 'overview' },
@@ -132,12 +137,12 @@ const screenOf = (key) => {
   return { screen: key, view: '' };
 };
 // Menu items only managers (and the Operations Full grant) see.
-const MANAGER_ITEMS = new Set(['customer-map']);
+const MANAGER_ITEMS = new Set(['customer-map', 'revenue', 'revenue-strategies', 'revenue-batches']);
 // Leaves out the keys at any depth (a section inside Revenue Management too);
 // a menu left with nothing in it goes as well.
 const without = (tabs, keys) => tabs.filter((t) => !keys.has(t.key)).map((t) => (t.items ? { ...t, items: without(t.items, keys) } : t))
   .filter((t) => !t.items || t.items.length);
-const STAFF_TABS = without(TABS, new Set([...MANAGER_ITEMS, 'revenue-menu']));
+const STAFF_TABS = without(TABS, MANAGER_ITEMS);
 // Tenants is in the bar only once /facility-ops/access/me says Tenant Details.
 const TENANT_ITEMS = new Set(['tenants']);
 const TABS_NO_TENANTS = without(TABS, TENANT_ITEMS);
@@ -153,6 +158,13 @@ const REVIEW_ITEM = { key: 'rate-review', label: 'Pricing Review', Icon: Scale }
 const withReview = (tabs) => tabs.map((t) => (t.key === 'revenue-management' ? { ...t, items: [...t.items, REVIEW_ITEM] } : t));
 const NO_PERIOD = new Set([...ONE_FACILITY, 'pricing', 'customer-map', 'tenants']);
 const leafKeys = (tabs) => tabs.flatMap((t) => (t.items ? leafKeys(t.items) : [t.key]));
+/** What a page is called: its view's own name, else its name in the menu. */
+const pageNameOf = (tabs, key) => {
+  const view = PAGE_VIEWS[PAGE_OF[key]]?.find(([k]) => k === key);
+  if (view) return view[1];
+  const find = (items) => items.reduce((hit, t) => hit || (t.key === key ? t.label : find(t.items || [])), '');
+  return find(tabs);
+};
 // A menu's own key (any depth) -> the first page in it.
 const firstLeaf = (t) => (t.items ? firstLeaf(t.items[0]) : t.key);
 const findMenu = (tabs, key) => {
@@ -264,7 +276,7 @@ export default function FacilityOperations({ activeSub, onSubChange }) {
   const tabs = useMemo(() => (reviewOn ? withReview(baseTabs) : baseTabs), [reviewOn, baseTabs]);
   // A menu's own key opens its first item; the old mock tab ids (fms,
   // reputation, site-staff) and anything else unknown open the Overview.
-  const leaves = leafKeys(tabs);
+  const leaves = useMemo(() => leafKeys(tabs).flatMap((k) => PAGE_VIEWS[k]?.map(([v]) => v) || [k]), [tabs]);
   const group = findMenu(tabs, activeSub);
   const wanted = group ? firstLeaf(group) : activeSub;
   // A link straight to Tenants (the phone menu, search, a bookmark) lands on
@@ -370,8 +382,18 @@ export default function FacilityOperations({ activeSub, onSubChange }) {
   // Each page's own filters, kept while you move between the tabs and cleared when Operations closes.
   const [barSlot, setBarSlot] = useState(null);
   const [pageFilters, setPageFilters] = useState(PAGE_DEFAULTS);
-  const filters = pageFilters[screen] || {};
-  const data = useMemo(() => narrow(screen, whole, pageFilters[screen]), [screen, whole, pageFilters]);
+  const filters = pageFilters[sub] || {};
+  const setFilters = useCallback((page, picks) => setPageFilters((s) => ({ ...s, [page]: picks })), []);
+  const data = useMemo(() => narrow(screen, whole, pageFilters[sub]), [screen, sub, whole, pageFilters]);
+  const bar = useMemo(() => ({ slot: barSlot, page: sub, all: pageFilters, set: setFilters }), [barSlot, sub, pageFilters, setFilters]);
+  const views = useMemo(() => (Array.isArray(dash.views) ? dash.views.filter((v) => leaves.includes(v?.sub)) : []), [dash.views, leaves]);
+  const openView = (v) => {
+    setFocus(null);
+    if (v.one) keepPicked(v.one);
+    patchDash({ ids: v.ids || [], period: v.period, from: v.from, to: v.to });
+    setFilters(v.sub, v.filters || {});
+    if (v.sub !== sub) onSubChange?.(v.sub);
+  };
   const many = shownScope.length > 1;
   // The same places in the rest of Nexus (One Place, merge 3): one read for the
   // facilities on screen - the line under the filters and Needs Attention's extra rows.
@@ -384,8 +406,14 @@ export default function FacilityOperations({ activeSub, onSubChange }) {
     return periodRange(dashPeriod === CUSTOM ? 'this-month' : dashPeriod, asOf);
   }, [everyFacility, customOk, dash.from, dash.to, dashPeriod]);
 
-  const go = (tab, section, filter = null) => {
-    setFocus({ section, filter, n: Date.now() });
+  // A figure or a chart's bar that opens a list. `picks` go into the page's own Filters, so the
+  // bar says what is narrowed. Coming from another page the list covers just what the figure
+  // counted; on the same page the other filters stay.
+  const go = (tab, section, picks = null) => {
+    setFocus({ section, n: Date.now() });
+    setPageFilters((s) => ({ ...s, [tab]: tab !== sub ? picks || PAGE_DEFAULTS[tab] || {}
+      // A Facility Tasks list that the List filter hides is asked for by name: show it.
+      : { ...s[tab], ...(tab === 'worklist' ? { list: [] } : null), ...picks } }));
     if (tab !== sub) onSubChange?.(tab);
   };
   const jump = (tab, shortName, section) => {
@@ -412,7 +440,7 @@ export default function FacilityOperations({ activeSub, onSubChange }) {
 
   return (
     <div style={{ animation: 'fadeIn var(--transition-normal) ease-in-out' }}>
-      <ModuleTabs tabs={tabs} active={sub} onChange={onSubChange} />
+      <ModuleTabs tabs={tabs} active={PAGE_OF[sub] || sub} onChange={onSubChange} />
 
       {notice && <p className="ops-note" role="status" style={{ margin: '0 0 12px' }}>{notice}</p>}
 
@@ -447,15 +475,19 @@ export default function FacilityOperations({ activeSub, onSubChange }) {
       {state.status === 'ready' && everyFacility.length > 0 && screen !== 'portfolio' && screen !== 'budget' && (
         <div className="ops-root">
           {/* One line: what the page covers on the left; finding, Customize, when it was read and the view on the right. */}
-          <OpsFilterBar page={screen} data={whole} filters={filters} onFilters={(f) => setPageFilters((s) => ({ ...s, [screen]: f }))}
+          <OpsFilterBar page={screen} data={whole} filters={filters} onFilters={(f) => setFilters(sub, f)}
             facilities={everyFacility} ids={dashIds} onIds={(ids) => patchDash({ ids })} one={oneTab ? shown : null} onOne={pickShown}
             showPeriod={!NO_PERIOD.has(screen)} range={range} period={dashPeriod} from={dash.from} to={dash.to} onPeriod={patchDash}
             slotRef={setBarSlot}
+            own={PAGE_VIEWS[PAGE_OF[sub]] && <Seg label="Show" options={PAGE_VIEWS[PAGE_OF[sub]]} value={sub} onChange={(k) => onSubChange?.(k)} />}
             trailing={<>
+              <SavedViews views={views} pageName={(k) => pageNameOf(tabs, k)} onOpen={openView}
+                now={() => ({ sub, filters, ids: dashIds, one: oneTab ? shown : '', period: dashPeriod, from: dash.from || '', to: dash.to || '' })}
+                onChange={(next) => patchDash((cur) => ({ views: next(Array.isArray(cur.views) ? cur.views : []) }))} />
               {(screen !== 'site-map' || !mapSearch) && screen !== 'tenants' && <Lookup />}
               {barEnd(isDash && <CustomizeDashboard cards={dashCards} onCards={(cards) => patchDash({ cards })} />)}
             </>} />
-          <OpsBarSlot.Provider value={barSlot}>
+          <OpsBarSlot.Provider value={bar}>
           {!NO_PERIOD.has(screen) && dashPeriod === CUSTOM && !customOk && (
             <p className="ops-note" role="status">Pick both days of the custom range; until then the figures cover this month.</p>
           )}
@@ -466,7 +498,8 @@ export default function FacilityOperations({ activeSub, onSubChange }) {
               onPick={pickOne}
               tpm={dashScope.some(isThirdParty) ? <ThirdPartyPanel facilities={dashScope.filter(isThirdParty)} canUpload={canSeeKeyHint} onSaved={loadThirdParty} /> : null} />
           )}
-          {screen === 'collections' && <Collections data={data} scope={dashScope} trend={state.data.trend} many={many} range={range} focus={focus} go={go} />}
+          {screen === 'collections' && <Collections data={data} scope={dashScope} trend={state.data.trend} many={many} range={range} focus={focus} go={go}
+            ages={filters.age} filtered={activeCount(filters) > 0} />}
           {screen === 'units' && <Units data={data} many={many} focus={focus} go={go}
             />}
           {screen === 'worklist' && <Worklist data={data} many={many} focus={focus} go={go} lists={filters.list} />}

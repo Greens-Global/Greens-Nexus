@@ -12,7 +12,7 @@
 // then ONE section at a time picked from a dropdown: Overview, Competitive
 // Pricing, Trends, Standard Rates, ECRI, Revenue at Risk, Discounts. The
 // facility is the page's one Facility dropdown.
-import { PageFilters } from './OpsFilterBar';
+import { PageFilters, usePageFilters } from './OpsFilterBar';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { api } from '../api';
@@ -85,7 +85,7 @@ function Empty({ children }) {
 // ── Insight cards ────────────────────────────────────────────────────────────
 
 function InsightList({ items, kinds, many, onOpen }) {
-  const [picked, setPicked] = useState({});
+  const [picked, setPicked] = usePageFilters();
   const [showAll, setShowAll] = useState(false);
   const present = useMemo(() => {
     const n = {};
@@ -254,13 +254,14 @@ function Trends({ b, connectNote }) {
   );
 }
 
-function StandardRates({ b, filter, setFilter, focusGroup }) {
+function StandardRates({ b, picks, setPicks, focusGroup }) {
+  const filter = picks.show?.[0] || 'all';
   const rows = b.standardRates.filter((r) => filter === 'all' || r.flags.includes(filter));
   const counts = {};
   b.standardRates.forEach((r) => r.flags.forEach((f) => { counts[f] = (counts[f] || 0) + 1; }));
   return (
     <Card title="Standard Rates" sub="Cubby's pricing groups. Suggested = the market rule (10% step); Market Target is where the market points with no step limit."
-      right={<PageFilters value={{ show: filter === 'all' ? [] : [filter] }} onChange={(f) => setFilter(f.show?.[0] || 'all')}
+      right={<PageFilters value={picks} onChange={setPicks}
         defs={[{ key: 'show', label: 'Show', one: true, options: () => RATE_FILTERS.filter(([k]) => k !== 'all').map(([k, l]) => [k, `${l} (${counts[k] || 0})`]) }]} />}>
       {!b.standardRates.length ? <Empty>Cubby&apos;s pricing groups for this facility have not been synced yet. They arrive with the next Cubby sync.</Empty> : (
         <div className="req-table-wrapper" style={{ overflowX: 'auto' }}>
@@ -453,7 +454,7 @@ export default function PricingInsights({ facility, onPick, onGo, section: secti
   const [state, setState] = useState({ status: 'loading', data: null });
   const [ownSection, setOwnSection] = useState('overview');
   const section = sectionProp || ownSection;
-  const [rateFilter, setRateFilter] = useState('all');
+  const [ratePicks, setRatePicks] = usePageFilters('pricing-standard');   // set from an insight's link, on another page
   const [focus, setFocus] = useState({});
   // An insight's link sets the focus and the section together; any other
   // section change (the bar, the dropdown) starts the new section unfocused.
@@ -481,7 +482,7 @@ export default function PricingInsights({ facility, onPick, onGo, section: secti
       return;
     }
     if (link.facilityId && link.facilityId !== facilityId) onPick?.(link.facilityId);
-    setRateFilter(link.filters?.insight || 'all');
+    if (link.section === 'standard') setRatePicks(link.filters?.insight ? { show: [link.filters.insight] } : {});
     setFocus({ group: link.filters?.group, column: link.filters?.column });
     fromLink.current = true;
     setSection(link.section || 'overview');
@@ -515,7 +516,7 @@ export default function PricingInsights({ facility, onPick, onGo, section: secti
       {section === 'overview' && <Overview overview={d.overview} onPick={(id) => onPick?.(id)} />}
       {section === 'competitive' && b && <Competitive b={b} connectNote={connectNote} focusColumn={focus.column} />}
       {section === 'trends' && b && <Trends b={b} connectNote={connectNote} />}
-      {section === 'standard' && b && <StandardRates b={b} filter={rateFilter} setFilter={setRateFilter} focusGroup={focus.group} />}
+      {section === 'standard' && b && <StandardRates b={b} picks={ratePicks} setPicks={setRatePicks} focusGroup={focus.group} />}
       {section === 'ecri' && b && <Ecri b={b} />}
       {section === 'risk' && b && <Risk b={b} />}
       {section === 'discounts' && <Discounts discounts={d.discounts || []} b={b} />}

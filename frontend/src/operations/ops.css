@@ -790,9 +790,26 @@ th.num .ops-hf-pop { left: auto; right: 0; }
 .ops-fbar .ops-synced { font-size: var(--fs-label); white-space: nowrap; }
 /* Held to the room the row has, so ticking a filter never pushes the row onto a second line under the open panel. */
 .ops-fbar .acct-bar-summary { max-width: clamp(90px, calc(100vw - 1290px), 480px); }
+.ob-seg { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; padding: 3px; background: var(--card); }
+.ob-seg button { border: none; background: none; border-radius: 999px; padding: 6px 14px; font: 500 13px/1 'Inter', sans-serif; color: var(--muted); cursor: pointer; white-space: nowrap; }
+.ob-seg button[aria-pressed="true"] { background: var(--ink); color: var(--card); font-weight: 600; }
+.ob-seg button:focus-visible { outline: 2px solid var(--ops-s1); outline-offset: 2px; }
 .ops-fbar-slot { display: contents; }
+/* A bar clicked with the mouse is not a keyboard stop: no ring around the whole chart. */
+.ops-root .recharts-wrapper [tabindex="-1"]:focus { outline: none; }
+.ops-views { position: relative; }
+.ops-views-panel { width: min(340px, calc(100vw - 24px)); max-height: 420px; overflow-y: auto; padding: 6px; display: grid; gap: 1px; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 10px; box-shadow: var(--shadow-md); }
+.ops-views-row { display: flex; align-items: center; }
+.ops-views-open { flex: 1; min-width: 0; min-height: 40px; display: flex; align-items: center; gap: 10px; padding: 6px 8px; border: none; border-radius: 6px; background: none; font: inherit; font-size: var(--fs-body); color: var(--text-primary); text-align: left; cursor: pointer; }
+.ops-views-open > span:first-child { overflow-wrap: anywhere; }
+.ops-views-page { margin-left: auto; flex-shrink: 0; font-size: var(--fs-label); color: var(--text-muted); }
+.ops-views-x { width: 36px; height: 36px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; border: none; border-radius: 6px; background: none; color: var(--text-muted); cursor: pointer; }
+.ops-views-open:hover, .ops-views-x:hover { background: var(--wk-brand-tint, #e8ecfd); }
+.ops-views-save { border-top: 1px solid var(--border-color); border-radius: 0 0 6px 6px; font-weight: 600; }
 @media (max-width: 640px) {
-  .ops-fbar .acct-bar-end { flex: 1 1 100%; display: flex; align-items: center; gap: 8px; margin-left: 0; }
-  .ops-fbar .acct-bar-end > .ops-lookup { flex: 1; min-width: 0; margin: 0; }
+  /* Filters, Views, Synced and Refresh share a row; the search has the last one to itself. */
+  .ops-fbar .acct-bar-end { display: contents; }
+  .ops-fbar .acct-bar-end > .ops-lookup { flex: 1 1 100%; order: 2; min-width: 0; margin: 0; }
   .ops-fbar .ops-lookup-box { width: 100%; }
+  .ops-fbar .ob-seg { max-width: 100%; overflow-x: auto; }
 }

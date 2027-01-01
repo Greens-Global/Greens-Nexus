@@ -5,7 +5,7 @@
 //                  added preset columns (columnControls.js), by table key
 //   ops-reports  - the Reports Center: memorized reports (B11) and the reports
 //                  pinned under Monthly Required (B12)
-//   ops-dash     - the Dashboard: the person's cards and filter bar (B1, B2)
+//   ops-dash     - the person's cards (B2), the bar's properties and period, and Saved Views
 // Three table keys in all: the profile document allows 40 tables per person,
 // so a table key per report would crowd out the rest of Nexus.
 import { useCallback, useMemo } from 'react';
@@ -77,7 +77,8 @@ export function useReportsCenter() {
 /** The Dashboard's own document (B1 / B2). */
 export function useOpsDashboard() {
   const [doc, setDoc] = useTableValue('ops-dash', 'data', EMPTY);
-  const patch = useCallback((changes) => setDoc((cur) => ({ ...(cur || {}), ...changes })), [setDoc]);
+  // `changes` may read what is stored now (a saved view put back from Undo).
+  const patch = useCallback((changes) => setDoc((cur) => ({ ...(cur || {}), ...(typeof changes === 'function' ? changes(cur || {}) : changes) })), [setDoc]);
   return [doc || EMPTY, patch];
 }
 

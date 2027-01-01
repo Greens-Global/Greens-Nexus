@@ -11,7 +11,7 @@
 //                       schedule or pin
 // Sections are titled lists with hairline rows - no cards per section, no
 // pills (Neil, 11/17/2026).
-import { PageFilters } from './OpsFilterBar';
+import { PageFilters, usePageFilters } from './OpsFilterBar';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, CalendarClock, Download, Pencil, Pin, Search, Star } from 'lucide-react';
 import HoldButton, { HOLD_RECORD_MS } from '../ui/HoldButton';
@@ -61,9 +61,11 @@ function MoveButtons({ label, onMove, first, last }) {
   );
 }
 
+const NO_CAT = [];
 export default function ReportLibrary({ reports, categories, favorites, recent, onFavorite, onOpen, onDownload, onSchedule, canSchedule, center, onOpenMemorized }) {
   const [q, setQ] = useState('');
-  const [cat, setCat] = useState([]);
+  const [picks, setPicks] = usePageFilters();
+  const cat = picks.cat || NO_CAT;
   const [desc, setDesc] = useState(false);
   const search = useRef(null);
   const pinned = center?.pinned || [];
@@ -188,7 +190,7 @@ export default function ReportLibrary({ reports, categories, favorites, recent, 
             <input ref={search} type="search" value={q} placeholder="Search reports" aria-label="Search Reports" onChange={(e) => setQ(e.target.value)} />
             {!q && <kbd className="ops-kbd" aria-hidden="true">Ctrl+F</kbd>}
           </label>
-          <PageFilters defs={[{ key: 'cat', label: 'Category', options: () => categories.map((c) => [c, c]) }]} value={{ cat }} onChange={(f) => setCat(f.cat || [])} />
+          <PageFilters defs={[{ key: 'cat', label: 'Category', options: () => categories.map((c) => [c, c]) }]} value={picks} onChange={setPicks} />
           <span className="ops-lib-count">{shown.length} {shown.length === 1 ? 'report' : 'reports'}</span>
         </div>
 

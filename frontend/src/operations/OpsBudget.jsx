@@ -19,7 +19,7 @@ import { Head } from './Headline';
 import { DASH, byKey, fmtValue, monthOptions, monthText, pill } from './opsBudgetFormat';
 import OpsBudgetUpload from './OpsBudgetUpload';
 import HbHistoryPanel from './HbHistoryPanel';
-import OpsFilterBar, { MonthStepper } from './OpsFilterBar';
+import OpsFilterBar, { MonthStepper, Seg } from './OpsFilterBar';
 import './opsBudget.css';
 
 const PREFS_KEY = 'nexus.ops.budget';
@@ -46,16 +46,6 @@ export function VarPill({ unit, variance, suffix = '' }) {
     <span className={`ob-pill ob-pill-${p.tone}`} title={word ? `${p.text}${suffix} (${word})` : undefined}>
       <Arrow dir={p.arrow} />{p.text}{suffix}
     </span>
-  );
-}
-
-function Seg({ options, value, onChange, label }) {
-  return (
-    <div className="ob-seg" role="group" aria-label={label}>
-      {options.map(([k, text]) => (
-        <button key={k} type="button" aria-pressed={value === k} onClick={() => onChange(k)}>{text}</button>
-      ))}
-    </div>
   );
 }
 

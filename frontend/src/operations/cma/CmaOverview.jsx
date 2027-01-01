@@ -8,7 +8,7 @@
 // Words are Cubby's (Miranda): "Current Standard Rate" (standardRate), "Web
 // Rate" (webRate - what we sell at; Miranda's rate algorithm fills it in once
 // it is connected, ops_cma.algorithm_web_rate), "Walk-In Rate".
-import { PageFilters } from '../OpsFilterBar';
+import { PageFilters, usePageFilters } from '../OpsFilterBar';
 import { Fragment, useMemo, useState } from 'react';
 import { Download, History, Plus, RefreshCw, Send } from 'lucide-react';
 import { api } from '../../api';
@@ -198,12 +198,12 @@ function CompetitorPanel({ r, canEdit, onAdd }) {
 }
 
 export default function CmaOverview({ view: v, facility, onView, onSection, onReload }) {
-  const [filter, setFilter] = useState([]);
+  const [picks, setPicks] = usePageFilters();
   const [picked, setPicked] = useState('');
   const [adding, setAdding] = useState(null);
   const [error, setError] = useState('');
   const [note, setNote] = useState('');
-  const shown = useMemo(() => v.rows.filter((r) => !filter.length || filter.includes(r.category)), [v, filter]);
+  const shown = useMemo(() => v.rows.filter((r) => !picks.type?.length || picks.type.includes(r.category)), [v, picks]);
   const sel = v.rows.find((r) => r.name === picked) || v.rows.find((r) => r.ready) || v.rows.find((r) => r.competitors) || v.rows[0];
   const k = v.kpis;
   const cs = v.compSet;
@@ -291,7 +291,7 @@ export default function CmaOverview({ view: v, facility, onView, onSection, onRe
 
       <div className="ops-sec">
         <div className="cma-tablebar">
-          <PageFilters value={{ type: filter }} onChange={(f) => setFilter(f.type || [])} defs={[{ key: 'type', label: 'Unit Type', options: () => CATS.map((c) => [c, c]) }]} />
+          <PageFilters value={picks} onChange={setPicks} defs={[{ key: 'type', label: 'Unit Type', options: () => CATS.map((c) => [c, c]) }]} />
           <div className="cma-hint">Variance = our Web Rate vs market avg excluding us · click a unit type to see each competitor</div>
         </div>
         <div className="req-table-wrapper">
@@ -309,7 +309,7 @@ export default function CmaOverview({ view: v, facility, onView, onSection, onRe
               <Th label="Rev. Change / Mo" tip={TIPS.delta} num />
             </tr></thead>
             <tbody>
-              {CATS.filter((c) => !filter.length || filter.includes(c)).map((c) => {
+              {CATS.filter((c) => !picks.type?.length || picks.type.includes(c)).map((c) => {
                 const rows = shown.filter((r) => r.category === c);
                 if (!rows.length) return null;
                 return (

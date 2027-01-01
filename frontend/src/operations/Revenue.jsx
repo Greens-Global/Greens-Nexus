@@ -18,7 +18,7 @@
 // holds (Confirmed, Held, Not Sure It Landed...), read back by the server. Cubby's
 // "Tenant rates" import file works with the switch off, on the production API only.
 // Street rates for new renters are Market Rates' job, not this tab's.
-import { PageFilters } from './OpsFilterBar';
+import { PageFilters, usePageFilters } from './OpsFilterBar';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Plus, Pencil, Trash2, FileText, Download, Send, Check, X, RotateCcw, MinusCircle } from 'lucide-react';
 import { api } from '../api';
@@ -735,7 +735,9 @@ export default function Revenue({ facility, section: sectionProp, onSection }) {
   const [batchErr, setBatchErr] = useState('');
   const at = useRef('');            // the facility on screen: an answer for another one is dropped
   at.current = facilityId;
-  const [filters, setFilters] = useState({ unitType: '', q: '', underPct: '', stayed: '', noIncrease: '' });
+  const [q, setQ] = useState('');
+  const [picks, setPicks] = usePageFilters('revenue');
+  const filters = useMemo(() => ({ q, ...Object.fromEntries(TENANT_FILTERS.map(({ key }) => [key, picks[key]?.[0] || ''])) }), [q, picks]);
   const [picked, setPicked] = useState(() => new Set());
   const [modal, setModal] = useState(null);   // {kind: 'apply' | 'strategy' | 'batch', ...}
   const [history, setHistory] = useState(null);   // { key, name } - one tenant's rents (B16)
@@ -766,14 +768,12 @@ export default function Revenue({ facility, section: sectionProp, onSection }) {
   useEffect(() => {
     // Another facility: nothing of the last one stays on screen or picked.
     setPicked(new Set()); setBatches([]); setBatchErr(''); setModal(null); setHistory(null);
-    setFilters((f) => ({ ...f, unitType: '' }));
     load(); loadBatches();
   }, [load, loadBatches]);
   useEffect(() => { loadStrategies(); }, [loadStrategies]);
 
   const data = state.data;
   const rows = useMemo(() => filterTenants(data?.tenants || [], filters), [data, filters]);
-  const setF = (k) => (e) => setFilters((f) => ({ ...f, [k]: e.target.value }));
   const toggle = (key) => setPicked((s) => { const n = new Set(s); if (n.has(key)) n.delete(key); else n.add(key); return n; });
   const allPicked = rows.length > 0 && rows.every((t) => picked.has(t.key));
 
@@ -809,9 +809,8 @@ export default function Revenue({ facility, section: sectionProp, onSection }) {
             {applyBtn}
           </div>
           <div className="ops-first-line">
-            <input className="form-input" placeholder="Search tenant or unit" value={filters.q} onChange={setF('q')} aria-label="Search tenants" style={{ maxWidth: 220 }} />
-            <PageFilters value={Object.fromEntries(TENANT_FILTERS.map(({ key }) => [key, filters[key] ? [filters[key]] : []]))}
-              onChange={(v) => setFilters((f) => ({ ...f, ...Object.fromEntries(TENANT_FILTERS.map(({ key }) => [key, v[key]?.[0] || ''])) }))} data={data} defs={TENANT_FILTERS} />
+            <input className="form-input" placeholder="Search tenant or unit" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search tenants" style={{ maxWidth: 220 }} />
+            <PageFilters value={picks} onChange={setPicks} data={data} defs={TENANT_FILTERS} />
           </div>
           {/* The same column controls as every Operations table (Oct 28 2026, B5); a name opens the rate history (B16). */}
           <OpsGrid tableKey="revenue:tenants" title={`ECRI Tenants - ${data.facility || ''}`.trim()} where={data.facility} asOf={data.asOf}

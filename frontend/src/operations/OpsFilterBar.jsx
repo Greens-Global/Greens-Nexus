@@ -21,17 +21,40 @@ const arrow = { ...control, width: 26, padding: 0, display: 'inline-flex', align
 const INK = 'var(--wk-brand-ink, #2b45e1)';
 const line = (on) => ({ display: 'flex', alignItems: 'center', gap: 8, width: '100%', textAlign: 'left', border: 'none', borderRadius: 6, background: on ? 'var(--wk-brand-tint, #e8ecfd)' : 'none', padding: '6px 8px', font: 'inherit', fontSize: 13, color: 'var(--text-primary)', cursor: 'pointer' });
 
-// Where a page that keeps its own filters (a map, a report list) draws them: the
-// bar's place for Filters. FacilityOperations holds it; a page rendered alone
-// (a test) draws them where it stands.
+// What the bar lends the page under it: `slot` (where a page draws its own
+// Filters), and every page's picks (`all`, by page key) with `set(page, picks)`,
+// so a saved view can hold any page's filters. A page rendered alone (a test)
+// has no bar: it keeps its own picks and draws Filters where it stands.
 export const OpsBarSlot = createContext(null);
+const NONE = Object.freeze({});
+
+/** [picks, setPicks] for the page on screen, or for the page named. */
+export function usePageFilters(page) {
+  const bar = useContext(OpsBarSlot);
+  const [own, setOwn] = useState(NONE);
+  const key = page || bar?.page;
+  return bar ? [bar.all[key] || NONE, (v) => bar.set(key, v)] : [own, setOwn];
+}
+
+/** Two or three views of one page, side by side. */
+export function Seg({ options, value, onChange, label }) {
+  return (
+    <div className="ob-seg" role="group" aria-label={label}>
+      {options.map(([k, text]) => (
+        <button key={k} type="button" aria-pressed={value === k} onClick={() => onChange(k)}>{text}</button>
+      ))}
+    </div>
+  );
+}
 
 /** A page's own filters, in the bar: `defs` as in pageFilters.js, `value` { key: [choices] }. */
 export function PageFilters({ defs, data, value, onChange }) {
-  const slot = useContext(OpsBarSlot);
-  const words = defs.flatMap((d) => (d.number
-    ? (value[d.key] || []).map((v) => `${d.label} ${v}${d.unit}`)
-    : d.options(data).filter(([k]) => value[d.key]?.includes(k)).map(([, l]) => l))).join(', ');
+  const slot = useContext(OpsBarSlot)?.slot;
+  // A pick this property does not have (a unit type) still says its name, so an empty list explains itself.
+  const words = defs.flatMap((d) => {
+    const name = d.number ? null : new Map(d.options(data));
+    return (value[d.key] || []).map((v) => (d.number ? `${d.label} ${v}${d.unit}` : name.get(v) || v));
+  }).join(', ');
   const drawn = (
     <>
       <Filters defs={defs} data={data} value={value} onChange={onChange} />

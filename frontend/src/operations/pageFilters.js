@@ -32,6 +32,8 @@ export const PAGE_DEFAULTS = { tenants: { which: ['current'] } };
 export const activeCount = (picked) => Object.values(picked || {}).filter((v) => v?.length).length;
 const has = (list, v) => !list?.length || list.includes(v);
 const onOff = (v) => (v ? 'on' : 'off');
+// Owes something that old: what a bar of Past Due by Age counts, so a click on one lists exactly its tenants.
+const owes = (r, ages) => !ages?.length || ages.some((k) => (r.buckets?.[k] || 0) > 0);
 
 const sum = (rows, pick) => rows.reduce((a, r) => a + (pick(r) || 0), 0);
 
@@ -40,12 +42,14 @@ export function narrow(page, data, picked) {
   if (!activeCount(picked)) return data;
   if (page === 'collections') {
     // Autopay and the lock belong to whoever rents the unit now, so a former tenant has neither.
-    const rows = data.pastDue.rows.filter((r) => has(picked.age, r.oldest)
-      && (!picked.autopay?.length || (!r.movedOut && has(picked.autopay, onOff(r.autoPay))))
+    const anyAge = data.pastDue.rows.filter((r) => (!picked.autopay?.length || (!r.movedOut && has(picked.autopay, onOff(r.autoPay))))
       && (!picked.lock?.length || (!r.movedOut && has(picked.lock, onOff(r.overlocked))))
       && has(picked.who, r.movedOut ? 'former' : 'current'));
+    const rows = anyAge.filter((r) => owes(r, picked.age));
+    const byAge = (list) => Object.fromEntries(AGING.map((a) => [a.key, sum(list, (r) => r.buckets?.[a.key])]));
+    // The chart keeps every age (`chart`), so the next bar can be picked from it.
     return { ...data, pastDue: { ...data.pastDue, rows, total: sum(rows, (r) => r.amount), tenants: rows.length,
-      buckets: Object.fromEntries(AGING.map((a) => [a.key, sum(rows, (r) => r.buckets?.[a.key])])) } };
+      buckets: byAge(rows), chart: byAge(anyAge) } };
   }
   if (page === 'units') {
     const ofType = (rows, pick) => (picked.type?.length ? rows.filter((r) => picked.type.includes(pick(r))) : rows);
