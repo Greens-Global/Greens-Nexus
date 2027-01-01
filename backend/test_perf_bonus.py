@@ -192,6 +192,34 @@ class BonusTests(unittest.TestCase):
         with self.assertRaises(HTTPException):
             pb.cancel(self.db, run)                      # paid runs are not cancelled
 
+    def test_nobody_approves_or_pays_their_own(self):
+        """HR included, and not through Act As (Neil, 12/31/2026)."""
+        other = "hr2.pb@greensglobal.com"
+        acting = {**U(HR), "acting_as": True, "real_email": EMP}
+        mine = {**U(EMP)}
+        run = self._run()
+        self.db.commit()
+        for who in (mine, acting):
+            self.assertTrue(pb.own_bonus(self.db, who, run))
+            with self.assertRaises(HTTPException) as e:
+                pb.approve(self.db, who, run)
+            self.assertEqual((e.exception.status_code, run.status), (403, "review"))
+        erin = next(ln for ln in pb.lines_of(self.db, run) if ln.email == EMP)
+        with self.assertRaises(HTTPException) as e:
+            pb.adjust(self.db, acting, erin, 10, "Mine")
+        self.assertEqual(e.exception.status_code, 403)
+        self.assertFalse(api.get_run(run.id, U(HR), self.db)["ownBonus"])
+        self.assertTrue(api.get_run(run.id, acting, self.db)["ownBonus"])
+        pb.approve(self.db, U(other), run)
+        for who in (mine, acting):
+            with self.assertRaises(HTTPException) as e:
+                pb.pay(self.db, who, run, TODAY)
+            self.assertEqual(e.exception.status_code, 403)
+        self.assertEqual((run.status, self.db.query(models.TimecardBonus).count()), ("approved", 0))
+        erin.excluded = 1                                # off the run: nothing of theirs is on it
+        self.db.flush()
+        self.assertFalse(pb.own_bonus(self.db, mine, run))
+
     def _bells(self, who, key_prefix):
         self.db.flush()                                                     # autoflush is off: see what this request wrote
         return [n for n in self.db.query(models.NexusNotification).filter(models.NexusNotification.recipient == who).all() if n.ref_id.startswith(key_prefix)]
