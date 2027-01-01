@@ -295,7 +295,7 @@ export default function CreateTaskModal({ onClose, defaults = {}, lockedProjectI
       customFieldValues: form.customFieldValues,
       // Opened from a section's "Add task..." row: filed there, unless the
       // task went to another project (a section belongs to one).
-      ...(!isEdit && defaults.sectionId && form.projectId && form.projectId === (defaults.projectId || lockedProjectId) ? { sectionId: defaults.sectionId } : {}),
+      ...(defaults.sectionId && form.projectId && form.projectId === (defaults.projectId || lockedProjectId) ? { sectionId: defaults.sectionId } : {}),
     };
     try {
       // Made from another record (a form entry, a recurring expense): its From line.

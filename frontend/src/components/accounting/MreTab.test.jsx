@@ -61,6 +61,11 @@ import { resetAccountingPrefs } from './prefs';
 
 const css = fs.readFileSync(path.join(__dirname, '..', '..', 'style.css'), 'utf8').replace(/\r\n/g, '\n');
 
+// The sample is 2026's, and "this year" is read off the clock: on 01/01/2027
+// these went red by themselves. Only the date is pinned, never the timers.
+vi.useFakeTimers({ toFake: ['Date'] });
+vi.setSystemTime(new Date(2026, 11, 15, 12));
+
 beforeEach(() => {
   vi.clearAllMocks();
   resetAccountingPrefs();
