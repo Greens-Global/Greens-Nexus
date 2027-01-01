@@ -11,6 +11,7 @@ import calendar
 import logging
 import io
 import json
+import math
 import re
 import time
 from datetime import date, datetime, timedelta, timezone
@@ -18,7 +19,7 @@ from urllib.parse import parse_qsl, quote, unquote, urlparse, urlsplit, urlunspl
 
 from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks, Query
 from fastapi.responses import StreamingResponse
-from sqlalchemy import String, and_, cast, false, func, or_
+from sqlalchemy import String, and_, cast, event, false, func, inspect as sa_inspect, or_
 from sqlalchemy.exc import IntegrityError, InvalidRequestError
 from sqlalchemy.orm import Session
 from pydantic import BaseModel, ValidationError
@@ -33,7 +34,7 @@ from routers.task_util import (
     task_assignees, set_task_assignees,
     purge_task_permanently, assert_person_on_task, COMMENT_REACTIONS,
     extract_mentions,
-    assert_task_wall, require_project_access, wall_rows, wall_teams,
+    assert_task_wall, require_project_access, wall_rows,
     config_admits, config_company_for_new, assert_config_editable,
     task_visible_to, assert_person_assignable, project_role_for, PROJECT_ROLE_RANK, row_company, ParentSight,
     inherits_privacy,
@@ -520,6 +521,56 @@ def _check_iso_date(value, field: str):
         raise HTTPException(422, f"{field} must be a date in YYYY-MM-DD format (got {value!r}).")
 
 
+_REPEAT_FREQS = {"daily", "weekly", "monthly", "yearly", "custom", "periodic"}
+# The numbers a repeat rule may hold: what it is called, the least and the most.
+_REPEAT_NUMBERS = {
+    "interval": ("The repeat interval", 1, 365), "dayOfWeek": ("The day of the week", 0, 6),
+    "weekday": ("The day of the week", 0, 6), "weekOfMonth": ("The week of the month", -1, 5),
+    "dayOfMonth": ("The day of the month", -1, 31), "monthOfYear": ("The month", 1, 12),
+    "daysAfterCompletion": ("The days after completion", 1, 3650), "count": ("The number of occurrences", 1, 9999),
+}
+
+
+def _whole_number(v, name: str, lo: int, hi: int) -> None:
+    try:
+        ok = not isinstance(v, bool) and float(v) == int(v) and lo <= int(v) <= hi
+    except (TypeError, ValueError, OverflowError):
+        ok = False
+    if not ok:
+        raise HTTPException(422, f"{name} must be a whole number from {lo} to {hi}.")
+
+
+def _check_recurrence(rec: dict) -> dict:
+    """A repeat rule as sent, refused when the schedule could not work its
+    next date out (12/31/2026): a rule nobody could read failed when the task
+    was completed, and stopped the hourly scan for every series after it. A
+    blank part is no part, and a key this does not know is kept. The
+    schedule's own keys (_MOVE_KEYS) are never the sender's."""
+    rec = {k: v for k, v in rec.items() if k not in _MOVE_KEYS}
+    freq = rec.get("freq")
+    if freq not in (None, "") and (not isinstance(freq, str) or freq not in _REPEAT_FREQS):
+        raise HTTPException(422, f"Unknown repeat {freq!r}.")
+    if rec.get("unit") not in (None, "", "day", "week", "month", "year"):
+        raise HTTPException(422, f"Unknown repeat unit {rec['unit']!r}.")
+    for key, (name, lo, hi) in _REPEAT_NUMBERS.items():
+        if rec.get(key) not in (None, ""):
+            _whole_number(rec[key], name, lo, hi)
+    days = rec.get("daysOfWeek")
+    if days is not None and not isinstance(days, list):
+        raise HTTPException(422, "The days of the week must be a list.")
+    for d in days or []:
+        _whole_number(d, "The day of the week", 0, 6)
+    until = rec.get("until")
+    if until not in (None, ""):
+        try:
+            ok = date.fromisoformat(str(until)[:10]).isoformat() == str(until)[:10]
+        except ValueError:
+            ok = False
+        if not ok:
+            raise HTTPException(422, f"The repeat's end date must be in YYYY-MM-DD format (got {until!r}).")
+    return rec
+
+
 def _walk_reaches(db: Session, start_ids: list, target_id: str, column) -> bool:
     """True if following `column` (a list-of-ids field) from any of start_ids
     reaches target_id. Used for both the parent chain and the dependency graph;
@@ -567,13 +618,23 @@ def validate_task_payload(db: Session, data: dict, task_id: str = "") -> dict:
 
     # Negative hours silently REDUCE a person's apparent load in the Workload
     # rollup, which sums estimate/actual per assignee.
-    for field in ("estimate_hours", "actual_hours"):
+    # Infinity and NaN are numbers to Python and not to JSON: one stored made
+    # every list that holds the task fail for whoever could see it.
+    for field in ("estimate_hours", "actual_hours", "position"):
         if field in data and data[field] is not None:
             try:
-                if float(data[field]) < 0:
-                    raise HTTPException(422, f"{field} cannot be negative.")
-            except (TypeError, ValueError):
+                n = float(data[field])
+            except (TypeError, ValueError, OverflowError):
                 raise HTTPException(422, f"{field} must be a number.")
+            if not math.isfinite(n):
+                raise HTTPException(422, f"{field} must be a number.")
+            if n < 0 and field != "position":
+                raise HTTPException(422, f"{field} cannot be negative.")
+
+    if data.get("recurrence") is not None:
+        if not isinstance(data["recurrence"], dict):
+            raise HTTPException(422, "The repeat rule is not valid.")
+        data["recurrence"] = _check_recurrence(data["recurrence"])
 
     # Automatic scheduling (11/08/2026): the mode is one of two words; a lag
     # is a whole number of working days per predecessor, a year at most, and
@@ -668,6 +729,14 @@ def validate_task_payload(db: Session, data: dict, task_id: str = "") -> dict:
         before = [i for i in (data.get("blocked_by_ids") or []) if i]
         if before and any(_walk_reaches(db, before, i, models.Task.blocked_by_ids) for i in ids):
             raise HTTPException(422, "That dependency would create a circular chain.")
+
+    # Both lists in one edit: each was checked against what is stored, where
+    # neither is yet. What this task waits on must not wait on what it blocks.
+    if task_id and data.get("blocked_by_ids") and data.get("blocking_ids"):
+        waits_on = [i for i in data["blocked_by_ids"] if i]
+        if any(_walk_reaches(db, waits_on, i, models.Task.blocked_by_ids) for i in data["blocking_ids"] if i):
+            raise HTTPException(422, "That dependency would create a circular chain, "
+                                     "leaving both tasks permanently uncompletable.")
 
     return data
 
@@ -1750,6 +1819,12 @@ def _after_completed(db: Session, t: models.Task, user: dict, prev_completed: bo
 # until/count are the end condition. `count` on an instance means "occurrences
 # remaining, this one inclusive" - decremented each time the next occurrence is
 # spawned, so a series with count=N produces exactly N tasks.
+# Two more keys are the server's own (_MOVE_KEYS, 12/31/2026), never the
+# sender's, and go when the rule itself changes (_same_rule):
+#   scheduledOn: the date this occurrence had before somebody moved it
+#               (_keep_schedule). The next one is counted from it.
+#   anchorDay:  the day a month or year rule that names none began on, when a
+#               short month may cut it off (02/29, the 31st).
 def _add_months(d: date, n: int) -> date:
     m = d.month - 1 + n
     y = d.year + m // 12
@@ -1796,7 +1871,7 @@ def _next_monthly_due(base: date, rec: dict, interval: int) -> date:
         m = _add_months(base.replace(day=1), interval)
         return _nth_weekday(m.year, m.month, *rule)
     nxt = _add_months(base, interval)
-    dom = rec.get("dayOfMonth")
+    dom = rec.get("dayOfMonth") or rec.get("anchorDay")
     if dom:
         last = calendar.monthrange(nxt.year, nxt.month)[1]
         day = last if int(dom) < 0 else min(int(dom), last)
@@ -1812,7 +1887,9 @@ def _next_yearly_due(base: date, rec: dict, interval: int) -> date:
         if here > base:
             return here
         return _nth_weekday(base.year + interval, month, *rule)
-    return _add_months(base, 12 * interval)
+    nxt = _add_months(base, 12 * interval)
+    day = rec.get("anchorDay")
+    return nxt.replace(day=min(int(day), calendar.monthrange(nxt.year, nxt.month)[1])) if day else nxt
 
 
 def _next_weekly_due(base: date, rec: dict, interval: int) -> date:
@@ -1842,11 +1919,14 @@ def _next_weekly_due(base: date, rec: dict, interval: int) -> date:
 def _next_due(base_iso: str, rec: dict) -> str:
     """Next due date (YYYY-MM-DD) after `base_iso`, per the recurrence rule.
     Never called for freq='periodic' - that one has no calendar cadence to
-    compute here (see _spawn_next_occurrence)."""
+    compute here (see _spawn_next_occurrence). "" at the end of the calendar:
+    a task due 12/31/9999 has no next date."""
     try:
         base = datetime.strptime((base_iso or "")[:10], "%Y-%m-%d").date()
     except ValueError:
         base = date.today()
+    if base.year >= 9000:
+        return ""
     freq = rec.get("freq")
     interval = max(1, int(rec.get("interval") or 1))
     # Custom borrows day/week/month/year cadence from `unit` instead of `freq`.
@@ -1859,6 +1939,88 @@ def _next_due(base_iso: str, rec: dict) -> str:
         return _next_yearly_due(base, rec, interval).isoformat()
     # daily/day (and any unknown cadence) → advance whole days
     return (base + timedelta(days=interval)).isoformat()
+
+
+# ── Moving one date never moves the schedule (Neil, 12/31/2026) ──────────────
+# "The series keeps its original schedule": a Friday task moved up to Thursday
+# is next due the Friday of the week after, and the 15th's task pushed to
+# 11/02 is next due 11/15. The date an occurrence had before its first move is
+# kept on its rule (scheduledOn) by ONE listener on the due date, whichever
+# path moves it (the drawer, a drag, a batch, a rule, an approval); a row with
+# none has not been moved. A new rule starts from the date the task has.
+_MOVE_KEYS = ("scheduledOn", "anchorDay")
+_MAX_STEPS = 20_000   # a daily rule moved 50 years on; then it restarts from the new date
+
+
+@event.listens_for(models.Task.due_on, "set", active_history=True)
+def _keep_schedule(t, new, old, _initiator):
+    rec = t.recurrence
+    if (not isinstance(rec, dict) or rec.get("freq") not in _SCHEDULED_FREQS or not isinstance(old, str)
+            or not sa_inspect(t).persistent):
+        return   # no calendar rule, or a task still being made: its first date, not a move
+    was, now = old[:10], (new or "")[:10]
+    if not now:
+        if rec.get("scheduledOn"):
+            t.recurrence = {k: v for k, v in rec.items() if k != "scheduledOn"}
+    elif was and now != was and not rec.get("scheduledOn"):
+        t.recurrence = {**rec, "scheduledOn": was}
+
+
+def _scheduled_on(t: models.Task) -> str:
+    """The date the schedule gave this occurrence: its due date unless moved."""
+    rec = t.recurrence if isinstance(t.recurrence, dict) else {}
+    return str(rec.get("scheduledOn") or t.due_on or "")[:10]
+
+
+def _rule_from(at: str, rec: dict) -> dict:
+    """`rec` as it is counted on from `at`: a month or year rule that names no
+    day keeps the day it is on, where a short month could cut it off."""
+    cadence = (rec.get("unit") or "day") if rec.get("freq") == "custom" else rec.get("freq")
+    if (cadence not in ("monthly", "month", "yearly", "year") or rec.get("anchorDay") or _weekday_rule(rec)
+            or (cadence in ("monthly", "month") and rec.get("dayOfMonth")) or not at[8:10].isdigit()
+            or int(at[8:10]) <= 28):
+        return rec
+    return {**rec, "anchorDay": int(at[8:10])}
+
+
+def _next_scheduled(due: str, rec: dict) -> tuple:
+    """(the date after an occurrence due on `due`, the rule from there on).
+    Counted from the date the schedule gave it, and always after the date it
+    was moved to - so never the same week's work again and never two copies on
+    one date. Brought forward by more than a whole round (a first date of
+    10/23 put on 10/05), the series starts from the new date instead."""
+    due = (due or "")[:10]
+    at = str(rec.get("scheduledOn") or "")[:10] or due
+    here = _rule_from(due, rec)
+    if due < at:
+        early = _next_due(due, here)
+        if early and early < at:
+            return early, here
+    rule, nd = _rule_from(at, rec), at
+    for _ in range(_MAX_STEPS):
+        nd = _next_due(nd, rule)
+        if not nd or nd > due:
+            return nd, rule
+    return _next_due(due, here), here
+
+
+def _same_rule(a, b) -> bool:
+    """Do two rules land on the same days? Ends and the server's own keys
+    aside, and read as _next_due reads them: no interval is 1, `dayOfWeek` is
+    a one-day `daysOfWeek`."""
+    def read(r):
+        r = r if isinstance(r, dict) else {}
+
+        def n(k):
+            return None if r.get(k) in (None, "") else int(r[k])
+        days = r.get("daysOfWeek") or ([r["dayOfWeek"]] if r.get("dayOfWeek") is not None else [])
+        unit = (r.get("unit") or "day") if r.get("freq") == "custom" else ""
+        return (r.get("freq"), unit, n("interval") or 1, sorted({int(d) % 7 for d in days}), n("dayOfMonth") or None,
+                _weekday_rule(r), n("monthOfYear") if _weekday_rule(r) else None)
+    try:
+        return read(a) == read(b)
+    except (TypeError, ValueError):
+        return False
 
 
 def _raised_by(t: models.Task, user: dict) -> str:
@@ -1898,6 +2060,7 @@ def _spawn_next_occurrence(db: Session, t: models.Task, user: dict,
     if count is not None and int(count) <= 1:
         return None  # this was the final occurrence
 
+    rule = rec
     if rec.get("freq") == "periodic":
         # Completion-relative by definition: the next occurrence is N days
         # after THIS one was finished, not N days after its (possibly much
@@ -1909,11 +2072,12 @@ def _spawn_next_occurrence(db: Session, t: models.Task, user: dict,
         # The day it was finished on the clock of whoever finished it.
         base = date.fromisoformat(_today_for(db, (user or {}).get("email"), t.completed_at))
         next_due = (base + timedelta(days=days)).isoformat()
-    elif next_due_override:
-        next_due = next_due_override
     else:
         base_iso = t.due_on or _today_for(db, (user or {}).get("email"), t.completed_at)
-        next_due = _next_due(base_iso, rec)
+        next_due, rule = _next_scheduled(base_iso, rec)
+        next_due = next_due_override or next_due
+    if not next_due:
+        return None  # the end of the calendar
     until = rec.get("until")
     if until and next_due > until:
         return None  # past the series end date
@@ -1939,7 +2103,7 @@ def _spawn_next_occurrence(db: Session, t: models.Task, user: dict,
         t.recurrence = {**rec, "nextOccurrenceId": stored_rec["nextOccurrenceId"]}
         return None
 
-    new_rec = {k: v for k, v in rec.items() if k not in ("nextOccurrenceId", "closedAsMissed")}
+    new_rec = {k: v for k, v in rule.items() if k not in ("nextOccurrenceId", "closedAsMissed", "scheduledOn")}
     if count is not None:
         new_rec["count"] = int(count) - 1
     # The series travels with every copy (see _series_key). A series that
@@ -1974,7 +2138,11 @@ def _spawn_next_occurrence(db: Session, t: models.Task, user: dict,
         section_id=t.section_id or "",
         team_id=t.team_id or "",
         parent_task_id=parent.id if parent is not None else "",
-        position=(t.position or 0.0) if parent is not None else 0.0,
+        # Right after the one it follows in a list ordered by hand (at 0 they
+        # all stood on one spot); one that never had a place goes last, like
+        # any new task.
+        position=((t.position or 0.0) if parent is not None
+                  else t.position + 0.001 if t.position else time.time()),
         subtask_ids=[], blocked_by_ids=[], blocking_ids=[], dependency_types={},
         tags=list(t.tags or []),
         custom_field_values=dict(t.custom_field_values or {}),
@@ -2122,7 +2290,6 @@ def _spawn_write_ids(db: Session, t: models.Task, pending: Optional[dict] = None
     Missed one) - see _travels. Ids only, so the rows themselves are first
     read after the lock.
     Rows only added in this request are not in the database to lock."""
-    from sqlalchemy import inspect as sa_inspect
     ids = []
     if t.parent_task_id:
         parent = _current_occurrence(db, t.parent_task_id, pending)
@@ -2178,7 +2345,7 @@ def _current_occurrence(db: Session, task_id: str, pending: Optional[dict] = Non
 
 def _carry_subtasks(db: Session, t: models.Task, nxt: models.Task, user: dict, carry_open=frozenset(),
                     pending: Optional[dict] = None, tree: Optional[dict] = None,
-                    shift: Optional[int] = None) -> list:
+                    shift: Optional[tuple] = None) -> list:
     """The subtasks of a recurring task come along to its next occurrence
     (Neil, Oct 14 2026: a yearly tax return is the same eleven steps every
     year - they had to be typed in again each time). Each one starts open
@@ -2186,7 +2353,10 @@ def _carry_subtasks(db: Session, t: models.Task, nxt: models.Task, user: dict, c
     moves by as much as the main task's did. A subtask switched off on its
     own Recurrence row ({"skip": true}) stays behind. One on a schedule of its
     own (`freq`) is not copied: while open it MOVES to the new occurrence, and
-    it makes its own next copies (_spawn_next_occurrence). `carry_open` are
+    it makes its own next copies (_spawn_next_occurrence). "As much as the main
+    task's" is measured from the main task's SCHEDULED date, so a main task
+    moved by itself leaves its steps where they belong; a step moved by the
+    same days along with it goes back with it. `carry_open` are
     subtasks completed in the SAME bulk call as the main task: they count as
     open, as they were when it rolled - the result matches completing the
     main task first and the subtask after. `pending`: the copies made here are
@@ -2199,8 +2369,9 @@ def _carry_subtasks(db: Session, t: models.Task, nxt: models.Task, user: dict, c
         tree = _travels(db, t)
         if t.due_on and nxt.due_on:
             try:
-                shift = (datetime.strptime(nxt.due_on[:10], "%Y-%m-%d")
-                         - datetime.strptime(t.due_on[:10], "%Y-%m-%d")).days
+                was, at, to = (datetime.strptime(x[:10], "%Y-%m-%d")
+                               for x in (t.due_on, _scheduled_on(t), nxt.due_on))
+                shift = ((to - at).days, (was - at).days)
             except ValueError:
                 shift = None
     subs = tree.get(t.id, [])
@@ -2222,7 +2393,12 @@ def _carry_subtasks(db: Session, t: models.Task, nxt: models.Task, user: dict, c
         due = ""
         if s.due_on and shift is not None:
             try:
-                due = (datetime.strptime(s.due_on[:10], "%Y-%m-%d") + timedelta(days=shift)).date().isoformat()
+                days, off = shift
+                here = datetime.strptime(s.due_on[:10], "%Y-%m-%d")
+                back = (here - timedelta(days=off)).date().isoformat()
+                if off and any(isinstance(h, dict) and (h.get("from") or "")[:10] == back for h in (s.due_history or [])):
+                    days -= off
+                due = (here + timedelta(days=days)).date().isoformat()
             except ValueError:
                 due = ""
         sid = gen_id()
@@ -2340,71 +2516,85 @@ def spawn_scheduled_occurrences(db: Session, today_iso: str) -> list[models.Task
     by_id = {t.id: t for t in rows}
     scheduled = [t for t in rows
                  if isinstance(t.recurrence, dict) and t.recurrence.get("freq") in _SCHEDULED_FREQS and t.due_on]
-    touched = False
-    closed: list[str] = []
-    for members in _series_groups(scheduled, by_id):
-        dates = {(m.due_on or "")[:10]: m for m in members}
-        # The series' newest occurrence carries it forward; among several on
-        # that date, an open one first, then the oldest-created (stable).
-        latest_due = max((m.due_on or "")[:10] for m in members)
-        heads = sorted((m for m in members if (m.due_on or "")[:10] == latest_due),
-                       key=lambda m: (bool(m.completed), m.created_at or "", m.id))
-        head = heads[0]
-        # Everyone else is history - or a duplicate - and must never spawn.
-        for m in members:
-            if m is not head and not (m.recurrence or {}).get("nextOccurrenceId"):
-                m.recurrence = {**m.recurrence, "nextOccurrenceId": head.id}
-                touched = True
-            # ONE open occurrence per series (Oct 2): an older copy still open -
-            # the stacks of overdue duplicates - closes as Missed. Once only: a
-            # copy someone reopened to finish late stays open.
-            if (m is not head and not m.completed and (m.due_on or "")[:10] < latest_due
-                    and not (m.recurrence or {}).get("closedAsMissed")):
-                _close_as_missed(db, m, f"a newer occurrence of this task is due {_us(latest_due)}")
-                closed.append(m.id)
-                touched = True
-        rec = head.recurrence
-        if rec.get("nextOccurrenceId"):
+    # Each series on its own (12/31/2026): one that fails is rolled back, named
+    # in the log, and never stops the others - nor takes what they did with it,
+    # as each commits before the next begins. The ids are read up front: after
+    # a commit or a rollback every row in hand is read again when it is used.
+    groups = [([m.id for m in members], members) for members in _series_groups(scheduled, by_id)]
+    for ids, members in groups:
+        try:
+            nxt, closed = _roll_series(db, members, today_iso)
+        except Exception as e:  # noqa: BLE001 - this series' own problem
+            db.rollback()
+            print(f"[recurrence] series skipped ({', '.join(ids[:5])}): {type(e).__name__}: {str(e)[:200]}")
             continue
-        nd = _next_due(head.due_on, rec)
-        if nd > today_iso:
-            continue
-        while True:
-            after = _next_due(nd, rec)
-            if after > today_iso or after == nd:
-                break
-            nd = after
-        if nd in dates:
-            # The series already has this date - link to it instead of copying it.
-            head.recurrence = {**rec, "nextOccurrenceId": dates[nd].id}
-            touched = True
-            continue
-        owner = head.owner_email or head.created_by or head.assignee_email or "system"
-        # ONE transaction per new occurrence (Oct 21 2026). A spawn locks the
-        # rows it writes (the head, its parent occurrence, its subtasks) and
-        # then takes the task-code counter - the order every other writer
-        # follows (_lock_task_rows). Committing what came before releases
-        # every earlier lock first, and committing right after releases these
-        # - so the schedule never sits on the counter while asking for another
-        # row. Rows somebody holds are skipped, never waited for (skip_locked).
-        if touched:
-            db.commit()
-            touched = False
-        nxt = _spawn_next_occurrence(db, head, {"email": owner}, next_due_override=nd, skip_locked=True)
         if nxt is not None:
             spawned.append(nxt)
-            # The next date arrived before this one was done: it closes as
-            # Missed and the series carries on from the new occurrence (Oct 2:
-            # "jump to the next date anyway", one open copy at a time).
-            if not head.completed and not (head.recurrence or {}).get("closedAsMissed"):
-                _close_as_missed(db, head, f"the next occurrence {nxt.code} is due {_us(nd)}")
-                closed.append(head.id)
-        db.commit()
-    if spawned or touched:
-        db.commit()
-    for tid in closed:
-        fire_task_event(tid, "updated")
+        for tid in closed:
+            fire_task_event(tid, "updated")
     return spawned
+
+
+def _roll_series(db: Session, members: list, today_iso: str) -> tuple:
+    """One series' turn in spawn_scheduled_occurrences: (the occurrence it
+    made or None, the ids it closed as Missed). Commits what it writes."""
+    touched = False
+    closed: list[str] = []
+    dates = {(m.due_on or "")[:10]: m for m in members}
+    # The series' newest occurrence carries it forward; among several on
+    # that date, an open one first, then the oldest-created (stable).
+    latest_due = max((m.due_on or "")[:10] for m in members)
+    heads = sorted((m for m in members if (m.due_on or "")[:10] == latest_due),
+                   key=lambda m: (bool(m.completed), m.created_at or "", m.id))
+    head = heads[0]
+    # Everyone else is history - or a duplicate - and must never spawn.
+    for m in members:
+        if m is not head and not (m.recurrence or {}).get("nextOccurrenceId"):
+            m.recurrence = {**m.recurrence, "nextOccurrenceId": head.id}
+            touched = True
+        # ONE open occurrence per series (Oct 2): an older copy still open -
+        # the stacks of overdue duplicates - closes as Missed. Once only: a
+        # copy someone reopened to finish late stays open.
+        if (m is not head and not m.completed and (m.due_on or "")[:10] < latest_due
+                and not (m.recurrence or {}).get("closedAsMissed")):
+            _close_as_missed(db, m, f"a newer occurrence of this task is due {_us(latest_due)}")
+            closed.append(m.id)
+            touched = True
+    # ONE transaction per new occurrence (Oct 21 2026). A spawn locks the
+    # rows it writes (the head, its parent occurrence, its subtasks) and
+    # then takes the task-code counter - the order every other writer
+    # follows (_lock_task_rows). Committing what came before releases
+    # every earlier lock first, and committing right after releases these
+    # - so the schedule never sits on the counter while asking for another
+    # row. Rows somebody holds are skipped, never waited for (skip_locked).
+    if touched:
+        db.commit()
+    rec = head.recurrence
+    if rec.get("nextOccurrenceId"):
+        return None, closed
+    nd, rule = _next_scheduled(head.due_on, rec)
+    if not nd or nd > today_iso:
+        return None, closed
+    while True:
+        after = _next_due(nd, rule)
+        if not after or after > today_iso or after == nd:
+            break
+        nd = after
+    if nd in dates:
+        # The series already has this date - link to it instead of copying it.
+        head.recurrence = {**rec, "nextOccurrenceId": dates[nd].id}
+        db.commit()
+        return None, closed
+    owner = head.owner_email or head.created_by or head.assignee_email or "system"
+    nxt = _spawn_next_occurrence(db, head, {"email": owner}, next_due_override=nd, skip_locked=True)
+    # The next date arrived before this one was done: it closes as
+    # Missed and the series carries on from the new occurrence (Oct 2:
+    # "jump to the next date anyway", one open copy at a time).
+    if nxt is not None and not head.completed and not (head.recurrence or {}).get("closedAsMissed"):
+        _close_as_missed(db, head, f"the next occurrence {nxt.code} is due {_us(nd)}")
+        closed.append(head.id)
+    db.commit()
+    return nxt, closed
 
 
 def _series_members(db: Session, t: models.Task, cache: Optional[dict] = None) -> list:
@@ -2492,9 +2682,9 @@ def _series_order_problem(db: Session, t: models.Task, new_due: str, cache: Opti
 
 
 # Server-side keys on a rule that are not part of WHAT the rule says: the
-# roll-forward and Missed markers, `count` (it counts down along the series)
-# and the series id itself.
-_SERIES_MARKERS = ("nextOccurrenceId", "count", "closedAsMissed", "seriesId")
+# roll-forward and Missed markers, `count` (it counts down along the series),
+# where a moved occurrence was scheduled and the series id itself.
+_SERIES_MARKERS = ("nextOccurrenceId", "count", "closedAsMissed", "seriesId", *_MOVE_KEYS)
 
 
 def _with_series_id(rec, task_id: str):
@@ -2503,7 +2693,7 @@ def _with_series_id(rec, task_id: str):
     duplicate or a template copy carries the original's rule, and keeping its
     id would make two separate tasks one series again."""
     if isinstance(rec, dict) and rec.get("freq"):
-        return {**rec, "seriesId": task_id}
+        return {**{k: v for k, v in rec.items() if k not in _MOVE_KEYS}, "seriesId": task_id}
     return rec
 
 
@@ -2792,7 +2982,7 @@ def export_tasks_excel(
             us_date(t.due_on),
             priority_label.get(t.priority or "medium", t.priority or ""),
             status_label.get(t.status or "not_started", t.status or ""),
-            "Yes" if t.completed else "No",
+            "Yes" if t.completed and t.status != MISSED else "No",
             us_date(t.created_at),
             us_date(t.modified_at),
         ]
@@ -2992,8 +3182,10 @@ def search_everything(q: str = "", limit: int = 6,
                 and (manager or p.id in visible)]
     portfolios = [p for p in wall_rows(db, user, db.query(models.TaskPortfolio).all(), scope=scope)
                   if term in (p.name or "").lower()]
-    teams = [t for t in wall_teams(db, user, db.query(models.TaskTeam).all(), scope=scope)
-             if term in (t.name or "").lower()]
+    from routers.task_projects import guest_portfolios, listed_teams
+    if user.get("external"):
+        portfolios = guest_portfolios(db, user, portfolios, visible)
+    teams = [t for t in listed_teams(db, user, scope=scope) if term in (t.name or "").lower()]
 
     people = []
     hide_externals = None   # asked for only when one matches
@@ -3168,8 +3360,8 @@ def person_profile(email: str, user: dict = Depends(get_current_user), db: Sessi
                 and (email in email_list(p.member_emails)
                      or (p.owner_email or "").lower() == email
                      or p.id in {t.project_id for t in assigned if t.project_id})]
-    teams = [t for t in wall_teams(db, user, db.query(models.TaskTeam).all())
-             if email in email_list(t.member_emails)]
+    from routers.task_projects import listed_teams
+    teams = [t for t in listed_teams(db, user) if email in email_list(t.member_emails)]
 
     return {
         "person": {
@@ -3186,7 +3378,8 @@ def person_profile(email: str, user: dict = Depends(get_current_user), db: Sessi
         },
         "stats": {
             "open": len(open_assigned),
-            "completed": len([t for t in own if t.completed]),
+            # A Missed occurrence is closed, not done (_close_as_missed).
+            "completed": len([t for t in own if t.completed and t.status != MISSED]),
             "overdue": len([t for t in open_assigned if t.due_on and t.due_on[:10] < today]),
         },
         "tasks": {"assigned": newest(assigned), "assignedByYou": newest(assigned_by_you),
@@ -3870,6 +4063,10 @@ def update_task(task_id: str, upd: TaskUpdate, background_tasks: BackgroundTasks
                 val["seriesId"] = old_rule["seriesId"]
             elif val.get("freq") and not old_rule.get("freq"):
                 val["seriesId"] = t.id
+            # Where a moved occurrence was scheduled stays while the rule
+            # does; a new rule starts from the date the task has now.
+            if _same_rule(old_rule, val):
+                val.update({k: old_rule[k] for k in _MOVE_KEYS if k in old_rule})
         setattr(t, field, val)
 
     # Assignment goes through the setter so the legacy mirror can never drift

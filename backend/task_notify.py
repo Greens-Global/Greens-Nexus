@@ -1014,8 +1014,9 @@ def _task_scan_once(do_due: bool, do_retry: bool = True) -> None:
         try:
             if not mail_off:
                 flush_batches(db)
-        except Exception:
+        except Exception as e:
             db.rollback()
+            print(f"[task-notify] batched emails failed: {type(e).__name__}: {str(e)[:200]}")
         if do_retry and not mail_off:
             _retry_failed_once(db)
         if do_due:
@@ -1023,15 +1024,17 @@ def _task_scan_once(do_due: bool, do_retry: bool = True) -> None:
             # the books - and already mailed - when the due-date scan looks.
             try:
                 _recurrence_once(db)
-            except Exception:
+            except Exception as e:
                 db.rollback()
+                print(f"[task-notify] repeating tasks failed: {type(e).__name__}: {str(e)[:200]}")
             # Automation rules on a clock ("due date arrives"): once per rule
             # per task per date, see task_automation.run_scheduled.
             try:
                 import task_automation
                 task_automation.run_scheduled(db, _business_today())
-            except Exception:
+            except Exception as e:
                 db.rollback()
+                print(f"[task-notify] dated automation rules failed: {type(e).__name__}: {str(e)[:200]}")
             if not mail_off:
                 _due_reminders_once(db)
     finally:

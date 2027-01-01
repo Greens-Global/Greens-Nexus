@@ -572,6 +572,12 @@ def _guest_portfolio(user: dict, pf: models.TaskPortfolio, project_ids: list, vi
             or any(i in visible for i in project_ids))
 
 
+def guest_portfolios(db: Session, user: dict, rows: list, visible: set) -> list:
+    """The ones of `rows` an outside guest sees - _guest_portfolio for many."""
+    owner_of = project_portfolio_map(db) if rows else {}
+    return [p for p in rows if _guest_portfolio(user, p, portfolio_project_ids(p, owner_of), visible)]
+
+
 def _require_projects_wall(db: Session, user: dict, project_ids) -> None:
     """Every project named must be on the caller's side of the company wall
     (managers included - they skip the role checks). Unknown ids are left to
@@ -1540,11 +1546,16 @@ def list_teams(user: dict = Depends(get_current_user), db: Session = Depends(get
     asked to approve. That is the whole of "visible to that person only":
     enforced here rather than filtered in the browser, since the unfiltered
     list is every team in the workspace."""
+    return [team_to_dict(d) for d in listed_teams(db, user)]
+
+
+def listed_teams(db: Session, user: dict, **wall) -> list:
+    """The teams list_teams shows `user`. The Tasks search and the person page
+    read it too: a team kept off the list is named nowhere."""
     me = (user.get("email") or "").lower()
     is_mgr = (user.get("level") or 0) >= 3
-    rows = [d for d in wall_teams(db, user, db.query(models.TaskTeam).all())   # company wall first
+    return [d for d in wall_teams(db, user, db.query(models.TaskTeam).all(), **wall)   # company wall first
             if team_is_approved(d) or is_mgr or (d.created_by or "").lower() == me]
-    return [team_to_dict(d) for d in rows]
 
 
 @router.post("/task-teams", status_code=201)
