@@ -8,6 +8,8 @@ import NewButton from '../../NewButton';
 import { DateField } from '../../../tasks/components';
 import HoldButton, { HOLD_RECORD_MS } from '../../../ui/HoldButton';
 import { fmtMDY } from '../../../accounting/dashboard/model/months';
+import { scheduleProblem } from '../../../accounting/dashboard/model/capital';
+import LoadingButton from '../../../ui/LoadingButton';
 import { loanLedgerLines } from './capitalExplanations';
 import { EdgeTable } from '../columnEdges';
 
@@ -28,6 +30,11 @@ const LinesPanel = lazy(() => import('../LinesPanel'));
 // Oct 7: no browser dialogs - a row that cannot save says why in a line under
 // it (a schedule that is not JSON, or the server's answer), and Delete is a
 // press and hold on the row (11/12/2026). Headers and buttons in Title Case.
+//
+// 01/01/2027 (the dashboards' code review): a NEW row saves with its own Save
+// button - it used to save on the first field left, so the rest of it was lost
+// and a quick second field made a second row. On a saved row one save runs at
+// a time, and what was typed meanwhile is kept and saved after it.
 //
 // 12/06/2026 (Accounting UI pass, step 1 - One Page Frame): the grids are
 // plain underlined tabs (the Loans look, `.acct-tabs`), with Seed Defaults,
@@ -84,7 +91,7 @@ export default function DataTab({ only = null, exclude = null }) {
   // What the grid is stays on the line; how it works is one link away (Neil,
   // 12/06/2026 plan, step 3 - it was one paragraph over every grid).
   const [what, more] = splitLead(def.desc);
-  const how = `${more ? `${more} ` : ''}Edits save when you leave a field.`;
+  const how = `${more ? `${more} ` : ''}Edits save when you leave a field; a new row saves with its Save button.`;
   const ready = !tablesLoading && !tablesDown;
   return (
     <div style={{ display: 'grid', gap: 12 }}>
@@ -140,30 +147,58 @@ function EditRow({ def, row, isNew, act, ix, onSaved, onDelete, onLines }) {
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState('');     // why the row did not save, shown under it
   const last = useRef(JSON.stringify(row));
-  useEffect(() => { setDraft(row); last.current = JSON.stringify(row); }, [row]);
+  const base = useRef(row);                       // the row as last read: what a field is "edited" against
+  const sent = useRef(null);                      // the row a running save carries
+  const waiting = useRef(null);                   // what to save once it is done
+  useEffect(() => {
+    const was = base.current, went = sent.current;
+    base.current = row;
+    last.current = JSON.stringify(row);
+    // A fresh row takes everything but the fields changed since (or since the running save began).
+    setDraft((d) => {
+      const next = { ...row };
+      for (const k of Object.keys(d)) {
+        const v = JSON.stringify(d[k]);
+        if (v !== JSON.stringify(was[k]) && !(went && v === JSON.stringify(went[k]))) next[k] = d[k];
+      }
+      return next;
+    });
+  }, [row]);
   // Top-level entities only (the dashboard rolls figures up to roots), in the
   // module's one entity picker (Oct 7): number order, searchable by number.
   const roots = useMemo(() => ix.roots.map((e) => ({ ...e, parent_code: '' })), [ix]);
 
   const save = async (next) => {
-    if (JSON.stringify(next) === last.current) return;
-    if (isNew && def.cols.some(([k, , t]) => t === 'text' && REQUIRED.includes(k) && !String(next[k] ?? '').trim())) return;
+    if (sent.current) { waiting.current = next; return false; }
+    if (!isNew && JSON.stringify(next) === last.current) return false;
+    const blank = isNew && def.cols.find(([k, , t]) => t === 'text' && REQUIRED.includes(k) && !String(next[k] ?? '').trim());
+    if (blank) { setProblem(`${blank[1]} is needed - not saved.`); return false; }
     const payload = { ...next };
     delete payload.ledger_balance;
     delete payload.ledger_asof;
     for (const [k, , t] of def.cols) {
       if (t === 'number' || t === 'balance') payload[k] = payload[k] === '' || payload[k] == null ? null : Number(payload[k]);
       if (t === 'date' && !payload[k]) payload[k] = null;
-      if (t === 'json' && typeof payload[k] === 'string') { try { payload[k] = JSON.parse(payload[k]); } catch { setProblem('The schedule must be JSON, e.g. [[4,15],[6,15]] - not saved.'); return; } }
+      if (t === 'json' && typeof payload[k] === 'string') { try { payload[k] = JSON.parse(payload[k]); } catch { setProblem('The schedule must be JSON, e.g. [[4,15],[6,15]] - not saved.'); return false; } }
     }
+    const wrong = def.id === 'deadlines' ? scheduleProblem(payload.kind, payload.schedule ?? []) : '';
+    if (wrong) { setProblem(`${wrong} Not saved.`); return false; }
+    sent.current = next;
     setSaving(true);
     setProblem('');
-    try { await act('row-save', { table: def.table, row: payload }); last.current = JSON.stringify(next); onSaved?.(); }
+    let ok = false;
+    try { await act('row-save', { table: def.table, row: payload }); ok = true; }
     catch (e) { setProblem(e?.message || 'Could not save the row.'); }
-    finally { setSaving(false); }
+    finally { setSaving(false); sent.current = null; }
+    const then = waiting.current;
+    waiting.current = null;
+    if (then && !isNew) save(then);
+    return ok;
   };
+  // Leaving a field saves a row that exists; a new one waits for its Save button.
+  const leave = () => { if (!isNew) save(draft); };
   const set = (k, v) => setDraft((d) => ({ ...d, [k]: v }));
-  const setAndSave = (k, v) => { const next = { ...draft, [k]: v }; setDraft(next); save(next); };
+  const setAndSave = (k, v) => { const next = { ...draft, [k]: v }; setDraft(next); if (!isNew) save(next); };
   const style = { ...input, width: '100%', boxSizing: 'border-box', opacity: saving ? 0.6 : 1 };
 
   const field = ([k, label, t, extra, names]) => {
@@ -186,13 +221,13 @@ function EditRow({ def, row, isNew, act, ix, onSaved, onDelete, onLines }) {
             </span>
           );
         }
-        return <input type="number" step="0.01" value={v == null ? '' : String(v)} onChange={(e) => set(k, e.target.value)} onBlur={() => save(draft)} aria-label={label} style={{ ...style, textAlign: 'right' }} />;
+        return <input type="number" step="0.01" value={v == null ? '' : String(v)} onChange={(e) => set(k, e.target.value)} onBlur={leave} aria-label={label} style={{ ...style, textAlign: 'right' }} />;
       }
-      case 'json': return <input value={typeof v === 'string' ? v : JSON.stringify(v ?? [])} onChange={(e) => set(k, e.target.value)} onBlur={() => save(draft)} placeholder="monthly: [1] · dates: [[4,15],[6,15]]" aria-label={label} style={{ ...style, fontFamily: 'monospace' }} />;
-      case 'number': return <input type="number" step={extra ?? '0.01'} value={v == null ? '' : String(v)} onChange={(e) => set(k, e.target.value)} onBlur={() => save(draft)} aria-label={label} style={{ ...style, textAlign: 'right' }} />;
+      case 'json': return <input value={typeof v === 'string' ? v : JSON.stringify(v ?? [])} onChange={(e) => set(k, e.target.value)} onBlur={leave} placeholder="monthly: [1] · dates: [[4,15],[6,15]]" aria-label={label} style={{ ...style, fontFamily: 'monospace' }} />;
+      case 'number': return <input type="number" step={extra ?? '0.01'} value={v == null ? '' : String(v)} onChange={(e) => set(k, e.target.value)} onBlur={leave} aria-label={label} style={{ ...style, textAlign: 'right' }} />;
       // The house date box (11/11/2026 Accounting pass, picture 11): a pick saves, as a select does.
       case 'date': return <span style={{ ...style, display: 'flex', alignItems: 'center' }}><DateField value={v ? String(v).slice(0, 10) : ''} onChange={(picked) => setAndSave(k, picked || null)} placeholder="MM/DD/YYYY" title={label} style={{ width: '100%' }} /></span>;
-      default: return <input value={v ?? ''} onChange={(e) => set(k, e.target.value)} onBlur={() => save(draft)} onKeyDown={(e) => { if (e.key === 'Enter') e.target.blur(); }} aria-label={label} style={style} />;
+      default: return <input value={v ?? ''} onChange={(e) => set(k, e.target.value)} onBlur={leave} onKeyDown={(e) => { if (e.key === 'Enter') e.target.blur(); }} aria-label={label} style={style} />;
     }
   };
   return (
@@ -201,7 +236,10 @@ function EditRow({ def, row, isNew, act, ix, onSaved, onDelete, onLines }) {
         {def.cols.map((c) => <td key={c[0]} style={{ padding: '4px 6px' }}>{field(c)}</td>)}
         <td style={{ padding: '4px 6px', whiteSpace: 'nowrap' }}>
           {isNew ? (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <LoadingButton className="primary-btn" style={{ fontSize: 12, padding: '4px 10px' }} onClick={async () => ((await save(draft)) ? () => onSaved?.() : false)}>Save</LoadingButton>
             <button type="button" className="icon-btn" aria-label="Delete row" onClick={onDelete} style={{ padding: 4, color: 'var(--text-muted)' }}><Trash2 size={13} /></button>
+            </div>
           ) : (
             // A saved row is deleted for everyone: press and hold (HoldButton says why a refusal failed).
             <HoldButton label="Delete" ariaLabel="Delete row" doneLabel="Deleted" size="sm" holdMs={HOLD_RECORD_MS} onConfirm={onDelete} fallbackMessage="Delete this row? This cannot be undone." />

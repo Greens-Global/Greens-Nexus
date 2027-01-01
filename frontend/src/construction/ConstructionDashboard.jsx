@@ -15,7 +15,7 @@
 // house ProgressTrack (red past the target finish); an open project is a URL
 // (/construction/project:<id>, Operations.jsx) so Back works and a bell or a
 // pasted link lands on it; Edit Job is a sheet with the team pickers.
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useRole } from '../contexts/RoleContext';
 import { Folder, ArrowLeft, Plus, ExternalLink } from 'lucide-react';
 import { api } from '../api';
@@ -25,10 +25,10 @@ import { readThrough } from '../lib/offline/store';
 // error idiom, and a fourth hand-rolled banner is a fourth thing to restyle.
 import { ErrorBanner, SkeletonBlocks } from '../components/AsyncState';
 import { useIsMobile } from '../lib/useIsMobile';
-import { formatDateTime } from '../lib/datetime';
+import { formatDate, formatDateTime } from '../lib/datetime';
 import LoadingButton from '../ui/LoadingButton';
 // Shared with SiteActivity, which draws the same cards and status chips.
-import { tagLabel } from './ui';
+import { LINE, PROJECT_STATUS, tagLabel } from './ui';
 import Empty from './Empty';
 import ReviewQueue from './ReviewQueue';
 import { useNexusPeople, useProperties } from './lib/jobForm';
@@ -217,6 +217,37 @@ function NewProjectModal({ onClose, onCreated, initialPropertyId = '' }) {
   );
 }
 
+// ── Finished jobs ───────────────────────────────────────────────────────────
+// Complete and archived jobs leave the list; this is the way back to them
+// (01/01/2027 - a job marked complete could only be found by searching). Read
+// when asked for, one quiet row each.
+function FinishedJobs({ count, openIds, onOpen }) {
+  const [rows, setRows] = useState(null);       // null = closed, 'loading', or the jobs
+  const [error, setError] = useState('');
+  const show = () => {
+    setError(''); setRows('loading');
+    api.getConstructionProjects()
+      .then((all) => setRows((all || []).filter((p) => !openIds.has(p.id))))
+      .catch((e) => { setRows(null); setError(e.message || 'Could not load the finished jobs.'); });
+  };
+  const words = `${count} finished job${count === 1 ? '' : 's'}`;
+  return (
+    <div style={{ marginTop: 20 }} data-finished-jobs="">
+      {error && <ErrorBanner message={error} onRetry={show} />}
+      <button type="button" className="cj-link" aria-expanded={Array.isArray(rows)} style={{ fontSize: 13 }} onClick={() => (Array.isArray(rows) ? setRows(null) : show())}>
+        {Array.isArray(rows) ? `Hide ${words}` : `Show ${words}`}
+      </button>
+      {rows === 'loading' && <div style={{ marginTop: 10 }}><SkeletonBlocks count={2} height={40} borderRadius={8} /></div>}
+      {Array.isArray(rows) && rows.map((p) => (
+        <div key={p.id} style={{ ...LINE, display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 16, padding: '10px 0' }}>
+          <button type="button" className="cj-link" style={{ color: 'inherit', fontWeight: 600, textAlign: 'left' }} onClick={() => onOpen(p.id)}>{p.name}</button>
+          <span className="cj-quiet" style={{ whiteSpace: 'nowrap' }}>{[p.archived ? 'Archived' : PROJECT_STATUS[p.status]?.label, p.targetFinishOn ? `due ${formatDate(p.targetFinishOn, p.targetFinishOn)}` : ''].filter(Boolean).join(' · ')}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 // ── Dashboard ───────────────────────────────────────────────────────────────
 export default function ConstructionDashboard({ projectId = '', jobTab = 'overview', onOpenProject, newJobAsk = null }) {
   const [data, setData] = useState(null);
@@ -234,7 +265,10 @@ export default function ConstructionDashboard({ projectId = '', jobTab = 'overvi
     if (newJobAsk.n > 0) { setNewForProperty(newJobAsk.propertyId || ''); setShowNew(true); }
   }
   const { can } = useRole();
-  const canReview = !!can?.('manager');
+  // Starting a job is a manager's (the server refuses anyone below). Reviewing is not a tier: a job's
+  // named manager may be anyone, and the server counts the logs they may decide (`pendingReview`).
+  const mayStart = !!can?.('manager');
+  const readsMoney = mayStart || (data?.projects || []).some((p) => p.canEdit);
   const isMobile = useIsMobile();
   // Cards or the Program table (Round Two, 11/05/2026) - a computer's choice,
   // kept per person; phones keep the cards.
@@ -268,13 +302,13 @@ export default function ConstructionDashboard({ projectId = '', jobTab = 'overvi
   // only - the server answers {} for anyone else, and a failed read shows no flag.
   const [moneyFlags, setMoneyFlags] = useState({});
   useEffect(() => {
-    if (!canReview) return undefined;
+    if (!readsMoney) return undefined;
     let live = true;
     Promise.resolve().then(() => api.getJobMoneyFlags?.())
       .then((r) => { if (live) setMoneyFlags(r?.flags || {}); })
       .catch(() => { if (live) setMoneyFlags({}); });
     return () => { live = false; };
-  }, [canReview, data]);
+  }, [readsMoney, data]);
 
   // Today's weather at each site, as words in the job's own row.
   const [weather, setWeather] = useState({});
@@ -288,11 +322,15 @@ export default function ConstructionDashboard({ projectId = '', jobTab = 'overvi
 
   // A project URL may name one the list does not carry (complete, archived,
   // or not loaded yet): read it on its own.
+  const asked = useRef('');
   const loadSingle = useCallback(() => {
+    asked.current = openId;
     if (!openId) { setSingle(null); return; }
+    // An answer (or a failure) for a job that is no longer the open one is dropped.
+    const mine = (v) => { if (asked.current === openId) setSingle(v); };
     readThrough(`construction:project:${openId}`, () => api.getConstructionProject(openId))
-      .then((p) => setSingle(p || null))
-      .catch((e) => { setSingle({ error: e.message || 'Could not open this project.' }); });
+      .then((p) => mine(p || null))
+      .catch((e) => mine({ id: openId, error: e.message || 'Could not open this project.' }));
   }, [openId]);
   useEffect(loadSingle, [loadSingle]);
 
@@ -311,7 +349,7 @@ export default function ConstructionDashboard({ projectId = '', jobTab = 'overvi
         </Suspense>
       );
     }
-    if (single?.error) {
+    if (single?.error && single.id === openId) {
       return (
         <div>
           <ErrorBanner message={single.error} onRetry={loadSingle} />
@@ -323,7 +361,10 @@ export default function ConstructionDashboard({ projectId = '', jobTab = 'overvi
   }
 
   const shaky = projects.filter((p) => ['late', 'at_risk'].includes(p.health?.state)).length;
-  const crew = new Set(projects.flatMap((p) => p.onSite?.people || [])).size;
+  // A job read only through its weekly report is not judged here, so it is never "on track".
+  const reports = projects.filter((p) => p.reportsOnly).length;
+  const crew = data?.onSiteCount ?? new Set(projects.flatMap((p) => p.onSite?.people || [])).size;
+  const finished = data?.finished || 0;
   const flagged = Object.entries(data?.tagCounts || {}).filter(([, n]) => n).map(([k, n]) => `${n} ${tagLabel(k)}`).join(', ');
   const start = () => { setNewForProperty(''); setShowNew(true); };
 
@@ -334,25 +375,28 @@ export default function ConstructionDashboard({ projectId = '', jobTab = 'overvi
       {(data === null || projects.length > 0) && (
         <div className="cj-line" data-jobs-line="">
           <div className="cj-say">
-            {data !== null && <><b>{projects.length} open job{projects.length === 1 ? '' : 's'}</b>{shaky ? <>, <span className="cj-bad" style={{ fontWeight: 600 }}>{shaky} late or at risk</span></> : ', all on track'}. {crew ? `${crew} ${crew === 1 ? 'person' : 'people'} on site in the last 7 days.` : ''}
+            {data !== null && <><b>{projects.length} open job{projects.length === 1 ? '' : 's'}</b>{shaky ? <>, <span className="cj-bad" style={{ fontWeight: 600 }}>{shaky} late or at risk</span></> : reports < projects.length ? `, ${reports ? 'the others' : 'all'} on track` : ''}.{reports ? ` You get the weekly report on ${reports === projects.length ? (reports === 1 ? 'it' : 'them') : `${reports} of them`}.` : ''} {crew ? `${crew} ${crew === 1 ? 'person' : 'people'} on site in the last 7 days.` : ''}
             {flagged ? ` The crew flagged ${flagged} this week.` : ''}</>}
           </div>
           {!isMobile && asTable && <ViewSizeButtons module="construction" trail="Construction · Jobs" />}
           {!isMobile && data !== null && <ChoicePills label="Jobs view" options={['List', 'Table']} value={asTable ? 'Table' : 'List'} onChange={(v) => setJobsView(v === 'Table' ? 'Table' : 'Cards')} />}
-          <NewButton items={[{ key: 'job', label: 'Job' }]} onPick={start} />
+          {mayStart && <NewButton items={[{ key: 'job', label: 'Job' }]} onPick={start} />}
         </div>
       )}
       {data === null ? (error ? null : <SkeletonBlocks count={3} height={90} borderRadius={8} />)
         : projects.length === 0 ? (
-          <Empty icon={Folder} title="No jobs yet"
-            hint="Create a job - a work order or a project - to schedule the crew and collect daily logs from the field."
-            action={<button className="primary-btn" onClick={start}><Plus size={16} />New Job</button>} />
+          <Empty icon={Folder} title={finished ? 'No open jobs' : 'No jobs yet'}
+            hint={mayStart ? 'Create a job - a work order or a project - to schedule the crew and collect daily logs from the field.'
+              : 'A job shows here once its manager puts you on it.'}
+            action={mayStart ? <button className="primary-btn" onClick={start}><Plus size={16} />New Job</button> : null} />
         ) : asTable ? <ProgramTable projects={projects} flags={moneyFlags} onOpen={open} />
           : <JobsList projects={projects} flags={moneyFlags} weather={weather} onOpen={open} />}
 
-      {canReview && data?.pendingReview > 0 && <div style={{ marginTop: 36 }}><ReviewQueue /></div>}
+      {finished > 0 && <FinishedJobs key={finished} count={finished} openIds={new Set(projects.map((p) => p.id))} onOpen={open} />}
 
-      {showNew && (
+      {data?.pendingReview > 0 && <div style={{ marginTop: 36 }}><ReviewQueue /></div>}
+
+      {showNew && mayStart && (
         <NewProjectModal
           initialPropertyId={newForProperty}
           onClose={() => setShowNew(false)}

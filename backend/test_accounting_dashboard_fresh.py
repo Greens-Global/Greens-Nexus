@@ -174,6 +174,36 @@ class DashboardProxyTests(unittest.TestCase):
         self.assertEqual(seen, [("grant", "editor", False), ("name", ME, False)])
         self.assertEqual(self.posts[0]["by"], "Test Person")
 
+    # ── The code review of 01/01/2027 ────────────────────────────────────────
+    def test_a_viewer_writes_nothing(self):
+        main.app.dependency_overrides[auth.get_current_user] = lambda: {"email": "viewer.dash.test@greensglobal.com", "role": "employee", "level": 1}
+        main.app.dependency_overrides[dash.router.dependencies[0].dependency] = lambda: {"email": "viewer.dash.test@greensglobal.com"}
+        for op in sorted(dash._WRITE_OPS | dash._EDIT_OPS):
+            r = self.client.post("/accounting/dashboard/action", json={"op": op, "payload": {}})
+            self.assertIn(r.status_code, (401, 403), op)
+        self.assertEqual(self.posts, [])
+
+    def test_the_budget_is_asked_for_the_scope(self):
+        for scope in ("12000", "ALL"):
+            self.client.get("/accounting/dashboard/budget", params={"scope": scope, "from": "2026-01-01", "to": "2026-09-30"})
+        self.assertEqual([g["scope"] for g in self.gets], ["12000", "ALL"])
+
+    def test_a_timeout_is_said_never_a_500(self):
+        import httpx
+
+        def gone(*a, **k):
+            raise httpx.ReadTimeout("slow")
+        real_get, real_post = dash.acct_get, dash.httpx.post
+        dash._get_sync, dash._post_sync = self._saved[0], self._saved[1]
+        dash.acct_get, dash.httpx.post = gone, gone
+        try:
+            r = self.client.get("/accounting/dashboard/tables", params={"period": "2026-09"})
+            w = self.client.post("/accounting/dashboard/action", json={"op": "close-task", "payload": {"period": "2026-09"}})
+        finally:
+            dash.acct_get, dash.httpx.post = real_get, real_post
+        self.assertEqual((r.status_code, w.status_code), (424, 424))
+        self.assertIn("did not answer", r.json()["detail"])
+        self.assertIn("may or may not have been saved", w.json()["detail"])
 
 if __name__ == "__main__":
     unittest.main()

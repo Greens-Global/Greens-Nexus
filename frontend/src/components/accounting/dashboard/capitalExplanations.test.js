@@ -88,11 +88,13 @@ describe('Partner capital and distributions', () => {
   it('the yield is its formula with the figures in it', () => {
     const ex = yieldExplain({ ...base, L }, s);
     expect(ex.result.text).toBe(`${(s.annualizedYield * 100).toFixed(1)}%`);
-    const [ytd, cap, mo] = ex.sections[0].rows;
-    expect(ytd.amount).toBe(s.ytd);
-    expect(cap.amount).toBe(s.capital);
-    expect(mo.text).toBe('10');
-    close((ytd.amount / cap.amount) * 12 / 10, s.annualizedYield);
+    // A year of the schedule (12 months or 4 quarters), never what was paid so far made a year (01/01/2027).
+    const [year, over] = ex.sections;
+    expect(year.rows[0].sub).toBe('$6000 a month × 12');
+    expect(year.rows[1].sub).toBe('$9000 a quarter × 4');
+    close(sum(year.rows), year.total.amount);
+    expect(over.rows[0].amount).toBe(s.capital);
+    close(year.total.amount / over.rows[0].amount, s.annualizedYield);
   });
 
   it('next quarterly is the quarterly classes', () => {

@@ -18,9 +18,12 @@ export function reconList(args) {
     const markOf = new Map(args.marks.map((m) => [m.recon_key, m]));
     const latestOf = new Map((args.latestMarks ?? []).map((m) => [m.recon_key, m]));
     const out = [];
+    // A bank_accounts record names no entity, so it stands only in the list of
+    // every entity - under one it would be somebody else's account.
+    const banks = scope === "ALL" ? args.banks : [];
     // Ledger bank / card accounts, one row per account and entity. A bank_accounts
     // row pointing at the same GL account is the richer record; skip the GL row then.
-    const covered = new Set(args.banks.map((b) => b.gl_account_id).filter((x) => !!x));
+    const covered = new Set(banks.map((b) => b.gl_account_id).filter((x) => !!x));
     for (const g of args.glAccounts ?? []) {
         if (covered.has(g.account_id))
             continue;
@@ -64,7 +67,7 @@ export function reconList(args) {
             intacctOther: g.intacct_other ?? "", intacctOtherEntity: g.intacct_other_entity ?? "", intacctOtherThru: g.intacct_other_thru ?? null,
         });
     }
-    for (const b of args.banks) {
+    for (const b of banks) {
         const key = `bank:${b.id}`;
         const rec = args.recons.find((r) => r.bank_account_id === b.id) ?? null;
         const mark = markOf.get(key) ?? null;
@@ -79,7 +82,8 @@ export function reconList(args) {
             entityCode: "", gl: b.gl_account_id ? args.glCode(b.gl_account_id) : "", thru, lag, openItems: 0, diff, mark, book, stmt, status: statusOf(lag, diff), nc: false,
         });
     }
-    for (const l of args.loans.filter((x) => x.is_active)) {
+    // A loan the company gave out is an asset, never a mortgage to reconcile.
+    for (const l of args.loans.filter((x) => x.is_active && x.kind !== "given")) {
         if (!inScope(ix, l.entity_code, scope))
             continue;
         const key = `loan:${l.id}`;

@@ -27,7 +27,10 @@ export function attentionItems(args) {
         items.push({ severity: 1, text: `${over} expense line${over > 1 ? "s" : ""} more than 5% over budget`, target: "variance" });
     if (args.feed && args.feed.total)
         items.push({ severity: 1, text: `${args.feed.total} bank transaction${args.feed.total > 1 ? "s" : ""} need coding`, target: "uncat" });
-    if (args.runway != null && args.runway > 0 && args.runway < 6)
+    // null = no fixed costs, or the cash is not in yet. At zero or below it is the worst case, never a quiet one.
+    if (args.runway != null && args.runway <= 0)
+        items.push({ severity: 0, text: "No cash or investments left to cover fixed costs", target: "kpiRunway" });
+    else if (args.runway != null && args.runway < 6)
         items.push({ severity: 0, text: `Liquidity runway under 6 months (${args.runway.toFixed(1)})`, target: "kpiRunway" });
     return items.sort((a, b) => a.severity - b.severity);
 }

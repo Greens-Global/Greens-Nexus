@@ -2761,6 +2761,8 @@ def overview(user: dict = Depends(get_current_user), db: Session = Depends(get_d
         need = needs.get(r["id"]) or {}
         r["attention"] = need.get("items", [])
         site = dict(need.get("onSite") or {"people": [], "last": ""})
+        # Counted before the names: two people not in People read as one.
+        site["count"] = len(site["people"])
         if not r["canEdit"]:
             # Names, not addresses, for everyone who does not manage the job.
             site["people"] = sorted({names.get(e) or "Someone not in People" for e in site["people"]})
@@ -2775,6 +2777,10 @@ def overview(user: dict = Depends(get_current_user), db: Session = Depends(get_d
         "tagCounts": tags,
         "pendingReview": int(pending),
         "logsThisWeek": len(recent),
+        "onSiteCount": len(on_site),
+        # Complete and archived jobs are not in `projects`; the screen offers
+        # them (GET /projects) instead of saying there are no jobs.
+        "finished": len(projects) - len(open_),
         "projects": rows,
     }
 

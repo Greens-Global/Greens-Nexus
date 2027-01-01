@@ -10,6 +10,7 @@ import { Toolbar } from './Filters';
 import { useCloseState, useFlux, useNotes } from './hooks';
 import { WidgetPanel, useDashNav } from './registry';
 import { peekReconFocus } from './reconFocus';
+import { useKeptState } from './keptState';
 import { TaskViewSwitch, useCloseViews } from './closeViews';
 import { fluxSpan } from './CloseWidgets';
 import { DrillFigure, useLineDrill } from './LineDrill';
@@ -22,11 +23,12 @@ import { EdgeTable } from '../columnEdges';
 // lines to code, activity, and days-to-close history. One section at a time.
 
 const SECTIONS = ['checklist', 'recon', 'flux', 'controls'];
+const quiet = { border: 'none', background: 'none', padding: 0, font: 'inherit', fontSize: 12, color: 'var(--wk-brand-ink, #2b45e1)', cursor: 'pointer', whiteSpace: 'nowrap' };
 // "09/01": the house MM/DD (11/11/2026 Accounting pass, picture 5).
 const md = (iso) => fmtMDY(iso).slice(0, 5);
 
 export default function CloseTab({ canEdit, meName = '' }) {
-  const { period, act, m, loading } = useDash();
+  const { period, scope, act, m, loading } = useDash();
   const nav = useDashNav();
   const { state, history, isLoading, failed } = useCloseState();
   const { view, setView, pickedRole, setRole, owners, showRow } = useCloseViews(state?.rows ?? [], meName);
@@ -35,9 +37,14 @@ export default function CloseTab({ canEdit, meName = '' }) {
   const [drill, lines] = useLineDrill();
   const fluxCols = useDashCols('flux-tab');
   const [busy, setBusy] = useState(null);
-  // Typed explanations by month AND account (11/12/2026): a draft never follows the account into another month.
-  const [drafts, setDrafts] = useState({});
-  const draftKey = (r) => `${period}|${r.gl}`;
+  // Typed explanations by month, scope AND account (11/12/2026): a draft never follows the account into
+  // another month. Kept while another tab is open (01/01/2027).
+  const [drafts, setDrafts] = useKeptState('flux', {});
+  // The change is this scope's, so its explanation is too: one entity's words never explain the whole company's.
+  const noteKey = (r) => (scope === 'ALL' ? r.gl : `${scope}|${r.gl}`);
+  const draftKey = (r) => `${period}|${noteKey(r)}`;
+  const type = (r, text) => setDrafts((d) => ({ ...d, [draftKey(r)]: text }));
+  const dropDraft = (r) => setDrafts((d) => { const next = { ...d }; delete next[draftKey(r)]; return next; });
   // The Overview's "N accounts behind" opens on Reconciliations (reconFocus.js).
   const [section, setSection] = useState(() => (peekReconFocus() ? 'recon' : 'checklist'));
 
@@ -50,20 +57,20 @@ export default function CloseTab({ canEdit, meName = '' }) {
     finally { setBusy(null); }
   };
   const explain = async (r) => {
-    const text = (drafts[draftKey(r)] ?? '').trim() || r.suggestion;
+    const text = (drafts[draftKey(r)] ?? '').trim();
     if (!text) return;
     setBusy(`flux:${r.gl}`);
-    try { await act('note', { period, kind: 'flux', key: r.gl, body: text, detail: `${r.gl} ${r.name} · ${monthLong(period)}` }); }
+    try { await act('note', { period, kind: 'flux', key: noteKey(r), body: text, detail: `${r.gl} ${r.name} · ${monthLong(period)}` }); dropDraft(r); }
     catch (e) { await tell('Balance Sheet Flux')(e); }
     finally { setBusy(null); }
   };
-  const recordDay = () => state && act('close-day', { period, day: state.dayN }).catch(tell('Record Close Day'));
+  const recordDay = () => state?.closedDay != null && act('close-day', { period, day: state.closedDay }).catch(tell('Record Close Day'));
 
   const prevKey = shiftKey(period, 1);
   const prevClosed = history.find((h) => h.period === prevKey)?.closed_day;
   const last6 = history.filter((h) => h.period <= period).slice(-6);
   const avg = last6.length ? last6.reduce((t, h) => t + h.closed_day, 0) / last6.length : null;
-  const explained = flux.filter((r) => fluxNotes.has(r.gl)).length;
+  const explained = flux.filter((r) => fluxNotes.has(noteKey(r))).length;
   const paceData = state ? Array.from({ length: 13 }, (_, d) => ({ label: String(d), planned: state.planned[d], actual: d === 0 ? 0 : (state.actual[d - 1] ?? null) })) : [];
   const grid = { display: 'grid', gridTemplateColumns: 'repeat(12, minmax(0, 1fr))', gap: 14 };
   // Follows the viewport (a phone turned sideways re-lays out), not a one-shot read.
@@ -98,7 +105,7 @@ export default function CloseTab({ canEdit, meName = '' }) {
       {section === 'checklist' ? (
         <div style={grid}>
           <Panel title="Close Pace" sub={state ? `${state.nDone} of ${state.n} tasks complete · ${state.expected} expected by today` : undefined} style={col(5)}
-            right={canEdit && state?.status === 'Closed' && !history.some((h) => h.period === period) ? <button type="button" className="secondary-btn" style={{ fontSize: 11, padding: '2px 8px' }} onClick={recordDay}>Record Close Day {state.dayN}</button> : null}>
+            right={canEdit && state?.status === 'Closed' && !history.some((h) => h.period === period) ? <button type="button" className="secondary-btn" style={{ fontSize: 11, padding: '2px 8px' }} onClick={recordDay}>Record Close Day {state.closedDay}</button> : null}>
             {isLoading || !state ? <LoadingBox failed={failed} /> : !state.n ? <EmptyBox title="No close plan yet" body="Add the checklist under Tools > Reference Data, Close Checklist. A default plan is seeded for new companies." setUp={['data', 'Tools > Reference Data']} /> : (
               <>
                 <Lines data={paceData} xKey="label" height={170} count series={[{ key: 'planned', label: 'Planned Pace', color: '#0998c3', dashed: true }, { key: 'actual', label: 'Completed', color: 'var(--wk-brand-ink, #2b45e1)' }]} />
@@ -151,7 +158,8 @@ export default function CloseTab({ canEdit, meName = '' }) {
               <thead><tr><RTh cols={fluxCols} id="account" label="Account" /><RTh cols={fluxCols} id="prior" label={mShort(prevKey)} style={num} /><RTh cols={fluxCols} id="balance" label={mShort(period)} style={num} /><RTh cols={fluxCols} id="change" label="Change" style={num} /><RTh cols={fluxCols} id="note" label="Explanation" style={{ width: '38%' }} /></tr></thead>
               <tbody>
                 {flux.map((r) => {
-                  const note = fluxNotes.get(r.gl);
+                  const note = fluxNotes.get(noteKey(r));
+                  const typed = drafts[draftKey(r)];
                   return (
                     <tr key={r.id}>
                       <td><span style={mono}>{r.gl}</span>{r.name}</td>
@@ -159,10 +167,15 @@ export default function CloseTab({ canEdit, meName = '' }) {
                       <td style={num}><DrillFigure onOpen={() => drill(r, fluxSpan(period, true))}>{m(r.balance, { report: true })}</DrillFigure></td>
                       <td style={{ ...num, color: toneColor(r.change >= 0) }}><DrillFigure onOpen={() => drill(r, fluxSpan(period))}>{m(r.change, { report: true })}</DrillFigure><div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{r.prior ? pctTxt(r.changePct, 0) : 'new'}</div></td>
                       <td>
-                        {note ? <div style={{ fontSize: 13 }}>{note.body}<div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{note.written_by} · {whenTxt(note.written_at)}</div></div> : canEdit ? (
+                        {note && (typed == null || !canEdit) ? (
+                          <div style={{ fontSize: 13 }}>{note.body}<div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{note.written_by} · {whenTxt(note.written_at)}{canEdit ? <>{' · '}<button type="button" style={quiet} aria-label={`Edit the explanation of ${r.name}`} onClick={() => type(r, note.body)}>Edit</button></> : null}</div></div>
+                        ) : canEdit ? (
                           <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                            <input value={drafts[draftKey(r)] ?? ''} onChange={(e) => setDrafts((d) => ({ ...d, [draftKey(r)]: e.target.value }))} placeholder={r.suggestion ? `Suggested: ${r.suggestion}` : 'Why did this move?'} style={{ ...input, flex: 1 }} />
-                            <button type="button" className="secondary-btn" style={{ fontSize: 12, padding: '3px 10px' }} disabled={busy === `flux:${r.gl}` || (!(drafts[draftKey(r)] ?? '').trim() && !r.suggestion)} onClick={() => explain(r)}>Save</button>
+                            <input value={typed ?? ''} onChange={(e) => type(r, e.target.value)} placeholder={r.suggestion ? `Suggested: ${r.suggestion}` : 'Why did this move?'} aria-label={`Explain ${r.name}`} style={{ ...input, flex: 1 }} />
+                            {/* A suggestion is saved as somebody's explanation only once they have taken it. */}
+                            {!note && r.suggestion && !(typed ?? '').trim() ? <button type="button" style={quiet} aria-label={`Use the suggestion for ${r.name}`} onClick={() => type(r, r.suggestion)}>Use It</button> : null}
+                            {note ? <button type="button" style={quiet} onClick={() => dropDraft(r)}>Cancel</button> : null}
+                            <button type="button" className="secondary-btn" style={{ fontSize: 12, padding: '3px 10px' }} disabled={busy === `flux:${r.gl}` || !(typed ?? '').trim()} onClick={() => explain(r)}>Save</button>
                           </div>
                         ) : <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>Not explained yet</span>}
                       </td>

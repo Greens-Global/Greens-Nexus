@@ -1402,7 +1402,7 @@ export const api = {
     req(`/accounting/dashboard/ledger?scope=${encodeURIComponent(scope)}&from=${from}&to=${to}&book=${book}${fresh ? "&fresh=1" : ""}`),
   getAccountingDashCashEntities: (scope, asof, book, fresh) =>
     req(`/accounting/dashboard/cash-entities?scope=${encodeURIComponent(scope)}&asof=${asof}&book=${book}${fresh ? "&fresh=1" : ""}`),
-  getAccountingDashBudget: (from, to, book, fresh) => req(`/accounting/dashboard/budget?from=${from}&to=${to}&book=${book}${fresh ? "&fresh=1" : ""}`),
+  getAccountingDashBudget: (scope, from, to, book, fresh) => req(`/accounting/dashboard/budget?scope=${encodeURIComponent(scope)}&from=${from}&to=${to}&book=${book}${fresh ? "&fresh=1" : ""}`),
   // Bank and card GL accounts per entity with their balance as of a date - the reconciliation list.
   getAccountingDashReconAccounts: (scope, asof, book, fresh) =>
     req(`/accounting/dashboard/recon-accounts?scope=${encodeURIComponent(scope)}&asof=${asof}&book=${book}${fresh ? "&fresh=1" : ""}`),

@@ -32,6 +32,7 @@ vi.mock('./hooks', () => ({
   useFeed: () => ({}), useForecastMonthly: () => null,
 }));
 vi.mock('./Charts', () => ({
+  Bars: () => null,
   ColoredBars: () => null, Lines: () => null,
   AreaTrend: ({ onPick }) => <button type="button" onClick={() => onPick(1)}>Pick October</button>,
 }));

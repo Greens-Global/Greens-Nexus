@@ -54,6 +54,17 @@ class Health(JobsBase):
 class Words(JobsBase):
     tmp_db = _tmp.name
 
+    def test_at_risk_always_says_why(self):
+        """01/01/2027: a job behind its schedule, or with a milestone missed in the
+        old register, read At Risk beside "Nothing needs a look"."""
+        ms = models.ConstructionMilestone(id="m", name="Final", target_date="2026-12-20", status="upcoming")
+        p = models.ConstructionProject(id="x", status="active", percent_complete=10, property_id="a",
+                                       start_on="2026-01-01", target_finish_on="2027-01-01")
+        h = ch.health(p, milestones=[ms], today=TODAY)
+        self.assertEqual(h["state"], "at_risk")
+        got = ca.for_jobs(self.db, [p], lambda _p: TODAY, {"x": h})["x"]["items"]
+        self.assertEqual([x["text"] for x in got], ["1 milestone missed", "10% done where the schedule expects 99%"])
+
     def test_permits_group_by_the_first_day_to_lapse(self):
         six = [(f"P{i}", "2027-02-02") for i in range(6)] + [("Late", "2027-05-04")]
         self.assertEqual([x["text"] for x in ca.permit_lines(six, TODAY)], ["6 permits expire 02/02/2027, in 37 days"])

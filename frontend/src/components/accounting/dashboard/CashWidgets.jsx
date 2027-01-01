@@ -53,10 +53,10 @@ export function InvestWidget() {
 }
 
 export function CashTrendWidget() {
-  const { loading, scope, ledgerNc, entities } = useDash();
+  const { loading, scope, ledgerNc, entities, m, ncPending, ncDown } = useDash();
   const trend = useTrend();
   const [explain, explainPanel] = useExplain();
-  if (loading) return <LoadingBox />;
+  if (loading || ncPending) return <LoadingBox failed={ncDown} />;
   const last12 = trend.slice(-12);
   if (last12.length < 2) return <EmptyBox title="Not enough history for this period." />;
   const hasNc = last12.some((t) => t.ncCash > 0);
@@ -72,7 +72,7 @@ export function CashTrendWidget() {
   const pick = (i) => explain((c) => trendMonthExplain(c, last12[i].month, { series: hasCtl ? 'ctl' : 'nc', Lnc: ledgerNc, ncCodes }));
   return (
     <div>
-      <AreaTrend data={data} series={series} height={170} onPick={pick} />
+      <AreaTrend fmt={m} data={data} series={series} height={170} onPick={pick} />
       <div style={{ marginTop: 8, display: 'flex', flexWrap: 'wrap', gap: '4px 16px', fontSize: 11, color: 'var(--text-muted)' }}>
         {series.map((s) => <span key={s.key} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Dot color={s.color} />{s.label}</span>)}
         <span>Pick a month to see how it is worked out.</span>
@@ -162,13 +162,15 @@ export function UncatWidget({ onOpenBanks }) {
 // nothing to show). A month without budget lines is marked; with no budget at
 // all the panel says so instead of inventing numbers.
 export function CashForecastWidget() {
-  const { m, cashSplit, loading, cashLoading, cashDown } = useDash();
+  const { m, cashSplit, loading, cashLoading, cashDown, tablesLoading, tablesDown, budgetAheadDown } = useDash();
   const f = useForecastMonthly();
   const [explain, explainPanel] = useExplain();
-  if (loading || cashLoading || !f) return <LoadingBox failed={cashDown} />;
+  // The budget, the loans' payments and the distributions all go into it: short of one, it is not the forecast.
+  const gone = cashDown || tablesDown || budgetAheadDown;
+  if (loading || cashLoading || tablesLoading || !f || gone) return <LoadingBox failed={gone} />;
   if (!cashSplit.onHandEntities.length) return <EmptyBox title="No cash accounts in this scope" body="Choose All Entities, Controllable Entities Only, or one of your companies." />;
   if (!f.hasBudget) {
-    return <EmptyBox title={`No budget posted for the next ${FORECAST_MONTHS} months`} body={`The forecast takes each month's receipts and costs from the posted budget in Nexus Accounting (Financials, Budgets), debt service from the loan schedule and distributions from partner capital. Post a budget for ${mShort(f.months[0])} onward and it fills in.`} />;
+    return <EmptyBox title={`No budget for the next ${FORECAST_MONTHS} months`} body={`The forecast takes each month's receipts and costs from the budget, debt service from the loan schedule and distributions from partner capital. Enter a budget for ${mShort(f.months[0])} onward and it fills in.`} setUp={['budget', 'Trackers > Budgets']} />;
   }
   const last = f.months.length - 1;
   const low = Math.min(...f.end);
@@ -191,7 +193,7 @@ export function CashForecastWidget() {
         {stat('Minimum Cash Target', m(f.minCash, { compact: true }), undefined, 'one month of payroll and debt', (c) => minCashExplain(c, f))}
         {stat(`${FORECAST_MONTHS}-month net`, m(f.end[last] - f.opening, { compact: true, paren: true }), toneColor(f.end[last] - f.opening >= 0), undefined, (c) => budgetSpanExplain(c, f))}
       </div>
-      <Lines data={data} series={[{ key: 'end', label: 'Ending cash', color: 'var(--wk-brand-ink, #2b45e1)' }]} height={150} hline={{ v: f.minCash, label: 'minimum' }} />
+      <Lines fmt={m} data={data} series={[{ key: 'end', label: 'Ending cash', color: 'var(--wk-brand-ink, #2b45e1)' }]} height={150} hline={{ v: f.minCash, label: 'minimum' }} />
       <div className="req-table-wrapper" style={{ overflowX: 'auto' }}>
         <EdgeTable edges="cash-widgets-2" className="req-table" style={{ fontVariantNumeric: 'tabular-nums', fontSize: 12 }}>
           <thead><tr><th style={{ position: 'sticky', left: 0, background: 'var(--bg-card)' }}>Month</th>{f.months.map((k, i) => <th key={k} style={num}>{mShort(k)}{f.budgeted[i] ? '' : ' *'}</th>)}</tr></thead>
