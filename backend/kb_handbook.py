@@ -9,6 +9,8 @@ ONE fixed policy page, `PAGE_ID`, with rules of its own:
             company (routers/hr_handbook._can_edit), and Super Administrators.
   Approve   any Super Administrator, their own change included (Pranshu,
             12/31/2026) - unlike other pages, which need a second person.
+  Print     HR, the principals and Super Administrators (Neil, 12/31/2026).
+            Everyone else reads it on the screen.
   Change    always a revision: staff read the old text until it is approved.
             Save = a minor revision, nobody is asked. Save and Get
             Acknowledged = a major one: once approved, everyone the handbook
@@ -39,6 +41,7 @@ PAGE_ID = "kb_employee_handbook"
 SIGN_BELL = "kb_sign_required"
 SUPER_LEVEL = 5
 DUE_DAYS = 14
+FOR = "California"                               # the subtitle: one handbook for the State, whatever the company
 AUDIENCE_TEXT = "California employees"
 OWNER_NAME = "Human Resources"
 _LOG_BELL, _LOG_EMAIL = "handbook_bell", "handbook_email"
@@ -90,6 +93,21 @@ def may_read(user: dict, db: Session) -> bool:
     return must_sign(db, _email(user)) or is_editor(user, db)
 
 
+def may_print(user: dict, db: Session) -> bool:
+    """HR (their own People grant, not an Administrator's tier), the principals
+    and Super Administrators - and under Act As, only what both may do."""
+    if user.get("acting_as") and user.get("real_email"):
+        if not may_print({"email": user["real_email"], "level": user.get("real_level", 0)}, db):
+            return False
+    if not may_read(user, db):
+        return False
+    import performance
+    from auth import _MODULE_LEVEL_RANK, _module_level
+    me = _email(user)
+    return (user.get("level", 0) >= SUPER_LEVEL or performance.principal(db, me)
+            or (is_editor(user, db) and _module_level(me, "hr", db) >= _MODULE_LEVEL_RANK["editor"]))
+
+
 def refuse_acting(d, user: dict) -> None:
     """Under Act As the change or its approval would carry the other person's name."""
     if is_handbook(d) and user.get("acting_as"):
@@ -124,6 +142,27 @@ def refuse_direct_change(d) -> None:
     """The handbook has one way to change: a revision a Super Administrator approves."""
     if is_handbook(d):
         raise HTTPException(409, "The Employee Handbook changes through its own editor: edit it, then Save or Save and Get Acknowledged.")
+
+
+# ----------------------------------------------------------------- history
+
+def history(db: Session) -> list[dict]:
+    """Every published version, the newest first, with what it changed.
+    shortcut: reads every version's text on each call, fine for a few a year."""
+    import kb_blocks
+    import kb_handbook_changes as kc
+    V = models.KbPageVersion
+    out, before = [], None
+    for v in db.query(V).filter(V.doc_id == PAGE_ID).order_by(V.major, V.minor, V.published_at).all():
+        blocks = kb_blocks.loads(v.blocks)
+        rows = []
+        if before is not None:
+            rows = kc.heading_changes(before[0].title, v.title, before[0].summary, v.summary) + kc.changes(before[1], blocks)
+        out.append({"id": v.id, "version": v.version, "published_at": v.published_at, "change_note": v.change_note or "",
+                    "author_email": v.author_email or "", "approved_by": v.approved_by or "", "signed_again": v.change_kind == "major",
+                    "first": before is None, "changes": rows})
+        before = (v, blocks)
+    return out[::-1]
 
 
 # ----------------------------------------------------------------- load

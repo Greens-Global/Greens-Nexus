@@ -36,6 +36,17 @@ paths:
   may show it later. THE REPO IS PUBLIC and the handbook is confidential:
   its text is loaded from a private file in Settings - never commit it, not
   in a seed, a test or a screenshot. The Egnyte folder stays beside it.
+  Neil, 12/31/2026: it is a GENERAL handbook for the State - the title
+  "Employee Handbook", the subtitle "California", no company's logo on
+  screen or in print. A policy's name stands over its text and the text has
+  the full width (never a name column beside it); the contents mark the
+  policy being read. PRINT is for HR (their own People grant), the
+  principals (`performance.principal`) and Super Administrators
+  (`kb_handbook.may_print`; the browser's own Print is blank for the rest).
+  REVISIONS are for every reader: `kb_handbook_changes.py` compares the
+  published versions policy by policy, the approver sees the same list, a
+  changed policy says "Revised <date>", and a change to a published handbook
+  is not sent without saying what changed.
 - **Knowledge Base filing and links (Neil, 11/02/2026):** a page APPLIES TO
   many departments (`kb_documents.departments`, the original comma column,
   read through `kb_core.departments_of`; default = its collection's

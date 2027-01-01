@@ -21,8 +21,11 @@
 .hb :focus-visible { outline: 2px solid var(--kb-green); outline-offset: 3px; border-radius: 4px; }
 .hb-scroll:focus-visible { outline: none; }
 
-.hb-top { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 40px 8px 28px; border-bottom: 1px solid var(--kb-line); position: relative; z-index: 5; }
-.hb-top > b { font-size: 15px; flex: 1; min-width: 0; }
+.hb-top { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 40px 8px 24px; border-bottom: 1px solid var(--kb-line); position: relative; z-index: 5; }
+.hb-where { flex: 1; min-width: 0; line-height: 1.35; }
+.hb-where b { display: block; font-size: 15px; }
+.hb-where b span { font-weight: 400; color: var(--kb-dim); }
+.hb-at { display: block; font-size: 13px; color: var(--kb-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hb-acts { display: flex; gap: 8px; flex-wrap: wrap; }
 .hb .hb-phone { display: none; }
 .hb-find { position: relative; width: 320px; }
@@ -39,28 +42,39 @@
 .hb-hits mark { background: color-mix(in srgb, #a3c62f 35%, transparent); color: inherit; border-radius: 2px; }
 
 .hb-scroll { overflow: auto; position: relative; }
-.hb-read { display: grid; grid-template-columns: 248px minmax(0, 1fr); gap: 56px; padding: 0 40px 0 28px; }
-.hb-side { position: sticky; top: 0; align-self: start; max-height: calc(100vh - 120px); overflow: auto; padding: 40px 0 32px; font-size: 13px; line-height: 1.4; }
-.kb .hb-side a, .kb .hb-in a { display: block; padding: 6px 0 6px 14px; color: var(--kb-dim); text-decoration: none; }
-.kb .hb-side a:hover { color: var(--kb-ink); }
-.kb .hb-side a.hb-s, .kb .hb-in a.hb-s { padding-left: 0; color: var(--kb-ink); font-weight: 500; }
-.kb .hb-side a.on, .kb .hb-in a.on { color: var(--kb-green-ink); font-weight: 600; }
+.hb-read { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 40px; padding: 0 40px 0 12px; }
+.hb-side { position: sticky; top: 0; align-self: start; height: calc(100vh - 120px); overflow: auto; padding: 20px 12px 40px 0; border-right: 1px solid var(--kb-line); font-size: 14px; line-height: 1.4; }
+.kb .hb-side a, .kb .hb-in a { display: block; padding: 7px 10px 7px 38px; border-radius: 8px; color: var(--kb-dim); text-decoration: none; }
+.kb .hb-side a:hover { color: var(--kb-ink); background: var(--kb-hover); }
+.hb-line { display: flex; align-items: flex-start; }
+.kb .hb-line a { flex: 1; min-width: 0; display: flex; gap: 10px; }
+.hb-n { flex: 0 0 18px; text-align: right; color: var(--kb-dim); font-variant-numeric: tabular-nums; }
+.kb .hb-side a.hb-s, .kb .hb-in a.hb-s { padding-left: 10px; color: var(--kb-ink); font-weight: 500; }
+.kb .hb-side a.here, .kb .hb-in a.here { font-weight: 700; }
+.hb-turn { flex: none; width: 32px; height: 33px; display: grid; place-items: center; border: 0; border-radius: 8px; background: none; color: var(--kb-dim); cursor: pointer; }
+.hb-turn:hover { background: var(--kb-hover); color: var(--kb-ink); }
+.hb-turn svg { width: 16px; height: 16px; }
+/* where the reader is */
+.kb .hb-side a.on, .kb .hb-in a.on { color: var(--kb-green-ink); font-weight: 600; background: var(--kb-green-soft); }
+.hb a.on .hb-n { color: inherit; }
 .hb-last { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--kb-line); }
 
-.hb-main { padding: 44px 0 120px; font-size: 15px; line-height: 1.65; min-width: 0; }
+.hb-main { padding: 36px 0 120px; font-size: 16px; /* type-ok: long reading on a full-width line */ line-height: 1.7; min-width: 0; }
 .hb-main h1 { font-size: 32px; line-height: 1.1; font-weight: 700; letter-spacing: -.03em; }
-.hb-logo { display: block; width: 176px; height: auto; margin: 0 0 24px -1px; }
-[data-theme="dark"] .hb-logo { background: #fff; border-radius: 8px; padding: 8px; }
+.hb-sub { margin: 6px 0 0; font-size: 18px; line-height: 1.35; color: var(--kb-dim); }
 .hb-meta { margin: 8px 0 0; font-size: 14px; color: var(--kb-dim); }
 .hb-note { margin: 0 0 24px; font-size: 14px; color: var(--kb-dim); }
-.hb-note button { border: 0; background: none; padding: 0; font: inherit; font-weight: 600; color: var(--kb-green-ink); cursor: pointer; }
+.hb-now { margin-top: 2px; }
+.hb-note button, .hb-now button { border: 0; background: none; padding: 0; font: inherit; font-weight: 600; color: var(--kb-green-ink); cursor: pointer; }
 .hb-todo { margin-top: 24px; }
 .hb-todo p { margin: 0 0 14px; }
 .hb-done { color: var(--kb-green-ink); font-weight: 600; }
-.hb-sec { margin-top: 60px; padding-top: 36px; border-top: 1px solid var(--kb-line); }
+.hb-sec { margin-top: 48px; padding-top: 28px; border-top: 1px solid var(--kb-line); }
 .hb-sec h2 { font-size: 24px; line-height: 1.2; font-weight: 700; letter-spacing: -.02em; }
 .hb-no { margin: 0 0 4px; font-size: 13px; color: var(--kb-dim); }
-.hb-pol { padding-top: 36px; }
+.hb-pol { padding-top: 28px; }
+.hb-rev { display: block; margin: 2px 0 0; padding: 2px 0; border: 0; background: none; font: inherit; font-size: 13px; line-height: 1.5; color: var(--kb-dim); cursor: pointer; }
+.hb-rev:hover { color: var(--kb-green-ink); text-decoration: underline; }
 .hb-pol > h3 { font-size: 18px; line-height: 1.35; font-weight: 650; }
 .hb-txt p { margin: 12px 0 0; }
 .hb-txt h4 { font-size: 15px; line-height: 1.5; font-weight: 650; margin: 24px 0 -8px; }
@@ -96,18 +110,41 @@
 .hb-sheet .hb-dim { position: absolute; inset: 0; width: 100%; border: 0; background: rgba(15, 23, 42, .45); }
 .hb-in { position: absolute; inset: auto 0 0; max-height: 82%; overflow: auto; background: var(--kb-card); border-radius: 16px 16px 0 0; padding: 14px 20px 28px; }
 .hb-hd { display: flex; justify-content: space-between; align-items: center; }
-.kb .hb-in a { padding-top: 11px; padding-bottom: 11px; border-bottom: 1px solid var(--kb-line); font-size: 14px; }
+.kb .hb-in a { padding-top: 11px; padding-bottom: 11px; border-bottom: 1px solid var(--kb-line); border-radius: 0; font-size: 14px; }
 .hb-in .hb-acts { padding-top: 18px; }
 .kb .hb-in .hb-acts a { padding: 8px 14px; border: 1px solid var(--kb-line); }
 
-/* wide: the policy's name on the left, its text over the rest of the width */
-@container (min-width: 1240px) {
-  .hb-row, .hb-sec .hb-pol { display: grid; grid-template-columns: clamp(230px, 19cqi, 340px) minmax(0, 1fr); column-gap: 48px; }
-  .hb-pol > h3 { position: sticky; top: 20px; align-self: start; }
-  .hb-row .hb-txt > :first-child, .hb-pol .hb-txt > :first-child { margin-top: 0; }
-  .hb-main { font-size: 16px; /* type-ok: long reading on a full-width line */ }
+/* The name of a policy stands OVER its text and the text has the whole width (Neil, 12/31/2026:
+   a name beside it left half the screen empty). Never a second column here. */
+.hb-pol .hb-txt > :first-child { margin-top: 6px; }
+
+/* Revision History, and the same list on the approval screen */
+.hb-history { font-size: 14px; line-height: 1.6; }
+.hb-history p { margin: 0; }
+.hb-ver { padding: 24px 0; border-bottom: 1px solid var(--kb-line); }
+.hb-ver:last-child { border-bottom: 0; }
+.hb-ver h3 { margin: 0; font-size: 18px; line-height: 1.35; font-weight: 700; }
+.hb-ver h3 span { font-size: 14px; font-weight: 400; color: var(--kb-dim); margin-left: 6px; }
+.hb-ver .hb-why { margin: 8px 0 0; font-size: 15px; }
+.hb-ver .kb-btn { margin-top: 12px; }
+.hb-in-sec { font-size: 13px; color: var(--kb-dim); }
+.hb-changes section { padding: 18px 0 2px; }
+.hb-changes h4 { margin: 0; font-size: 15px; line-height: 1.5; font-weight: 650; }
+.hb-changes h4 button { border: 0; background: none; padding: 0; font: inherit; color: inherit; text-align: left; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.hb-changes h4 span { margin-left: 6px; font-size: 13px; font-weight: 600; color: var(--kb-dim); }
+.hb-changes h4 .is-added { color: var(--dk-green-ink, #166534); }
+.hb-changes h4 .is-removed { color: var(--dk-red-ink, #b42318); }
+.hb-changes section > p { margin: 2px 0 0; }
+.hb-changes section > p:not(.hb-in-sec) { margin-top: 8px; font-size: 15px; line-height: 1.65; }
+:is(.hb-history, .hb-changes) ins { color: var(--dk-green-ink, #166534); text-decoration: underline; text-underline-offset: 3px; font-weight: 600; }
+:is(.hb-history, .hb-changes) del { color: var(--dk-red-ink, #b42318); text-decoration: line-through; }
+
+/* Printed by HR, the principals and Super Administrators alone (Neil, 12/31/2026): the browser's own Print gives the rest a blank page. */
+@media print {
+  .hb:not(.hb-prints) > *, .hb-history { display: none !important; }
+  .hb:not(.hb-prints)::before { content: "The Employee Handbook is printed by Human Resources."; }
 }
-@container (max-width: 1099px) { .hb-read { gap: 40px; grid-template-columns: 200px minmax(0, 1fr); } .hb-find { width: 240px; } }
+@container (max-width: 1099px) { .hb-read { gap: 28px; grid-template-columns: 240px minmax(0, 1fr); } .hb-find { width: 240px; } }
 @container (max-width: 759px) {
   .hb-top { padding: 6px 12px 6px 16px; }
   .hb-top > .hb-acts, .hb-side, .hb-find { display: none; }
@@ -118,7 +155,9 @@
   .hb-hits { left: 8px; right: 8px; width: auto; top: calc(100% + 4px); }
   .hb-read { display: block; padding: 0 20px; }
   .hb-main { padding: 26px 0 110px; }
-  .hb-logo { width: 150px; margin-bottom: 20px; }
+  .hb-at { display: none; }
+  .hb-turn { width: 44px; height: 44px; }
+  .hb-rev, .hb-now button { min-height: 44px; }
   .hb-sec { margin-top: 44px; padding-top: 28px; }
   .hb-todo .kb-btn, .hb-form .kb-btn { width: 100%; }
   .hb-bar { padding: 10px 20px 12px; }

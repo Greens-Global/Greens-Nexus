@@ -3,7 +3,7 @@
 // 12/31/2026). It carries no links to other parts of Nexus on purpose: the
 // hiring packet may show it later.
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { List, Pencil, PenLine, Printer, Search, Users } from 'lucide-react';
+import { ChevronDown, ChevronRight, History, List, Pencil, PenLine, Printer, Search, Users } from 'lucide-react';
 import { api } from '../../api';
 import AsyncSection from '../../components/AsyncState';
 import { useNotifications } from '../../contexts/NotificationContext';
@@ -12,33 +12,36 @@ import { useBackToClose } from '../../lib/useBackToClose';
 import Blocks from '../components/Blocks';
 import { useToast, errText } from '../components/Toast';
 import { goKb, fmtDate } from '../lib';
-import { HANDBOOK_ID, handbookSections, searchRows, snippet } from './handbookModel';
+import HandbookHistory from './HandbookHistory';
+import { HANDBOOK_FOR, HANDBOOK_ID, handbookSections, lastRevised, placeKey, policiesIn, searchRows, snippet } from './handbookModel';
 import './handbook.css';
 
 const dom = (id) => `hb-${id}`;
 const Body = ({ blocks }) => <Blocks doc={{ type: 'doc', content: blocks }} nested />;
 
-export const HandbookText = memo(function HandbookText({ doc, sign = null }) {
+export const HandbookText = memo(function HandbookText({ doc, sign = null, revised = null, onRevised }) {
   const { sections, foot } = useMemo(() => handbookSections(doc), [doc]);
   const ackLast = /^acknowledg/i.test(sections[sections.length - 1]?.title || '');
+  const when = (name, policy) => {
+    const r = revised?.get(placeKey(name, policy));
+    return r && <button type="button" className="hb-rev" onClick={onRevised}>Revised {fmtDate(r.date)}</button>;
+  };
   return (
     <>
       {sections.map((s, i) => {
         const last = sign && ackLast && i === sections.length - 1;
         return (
           <section key={s.id} className="hb-sec" id={dom(s.id)}>
-            <div className={s.lead.length || last ? 'hb-row' : ''}>
-              <header>{s.label && <p className="hb-no">{s.label}</p>}<h2>{s.title}</h2></header>
-              {(s.lead.length > 0 || last) && <div className="hb-txt hb-lead"><Body blocks={s.lead} />{last && !s.policies.length && sign}</div>}
-            </div>
+            <header>{s.label && <p className="hb-no">{s.label}</p>}<h2>{s.title}</h2>{when(s.name)}</header>
+            {(s.lead.length > 0 || last) && <div className="hb-txt hb-lead"><Body blocks={s.lead} />{last && !s.policies.length && sign}</div>}
             {s.policies.map((p) => (
-              <section key={p.id} className="hb-pol" id={dom(p.id)}><h3>{p.title}</h3><div className="hb-txt"><Body blocks={p.blocks} /></div></section>
+              <section key={p.id} className="hb-pol" id={dom(p.id)}><h3>{p.title}</h3>{when(s.name, p.title)}<div className="hb-txt"><Body blocks={p.blocks} /></div></section>
             ))}
             {last && s.policies.length > 0 && sign}
           </section>
         );
       })}
-      {sign && !ackLast && <section className="hb-sec"><div className="hb-row"><header><h2>Sign the Handbook</h2></header><div className="hb-txt">{sign}</div></div></section>}
+      {sign && !ackLast && <section className="hb-sec"><header><h2>Sign the Handbook</h2></header><div className="hb-txt">{sign}</div></section>}
       {foot.length > 0 && <div className="hb-foot"><Body blocks={foot} /></div>}
     </>
   );
@@ -157,16 +160,27 @@ function HandbookSearch({ rootRef, onOpen, autoFocus = false }) {
   );
 }
 
-// The sections, and the policies of the one being read.
+// Every section, with the policies of the one being read; the arrow looks into any other without leaving the page.
 function Contents({ sections, sec, pol, sign, onGo }) {
-  const row = (id, title, cls = '') => {
-    const on = id === (pol || sec);
-    return <a key={id} href={`#${id}`} className={`${cls}${on ? ' on' : ''}`} aria-current={on ? 'location' : undefined} onClick={(e) => { e.preventDefault(); onGo(id); }}>{title}</a>;
-  };
+  const [turned, setTurned] = useState({});   // section id -> opened (true) or closed (false) by hand
+  const row = (id, title, cls, on) => (
+    <a key={id} href={`#${id}`} className={`${cls}${on ? ' on' : ''}`} aria-current={on ? 'location' : undefined} onClick={(e) => { e.preventDefault(); onGo(id); }}>{title}</a>
+  );
   return (
     <>
-      {sections.map((s) => <div key={s.id}>{row(s.id, s.title, 'hb-s')}{s.id === sec && s.policies.map((p) => row(p.id, p.title))}</div>)}
-      {sign && <div className="hb-last">{row('sign', sign, 'hb-s')}</div>}
+      {sections.map((s) => {
+        const open = s.policies.length > 0 && (turned[s.id] ?? s.id === sec);
+        return (
+          <div key={s.id}>
+            <div className="hb-line">
+              {row(s.id, <><span className="hb-n">{/^section (\d+)$/i.exec(s.label)?.[1]}</span><span>{s.title}</span></>, `hb-s${s.id === sec ? ' here' : ''}`, s.id === sec && !(pol && open))}
+              {s.policies.length > 0 && <button type="button" className="hb-turn" aria-expanded={open} aria-label={`What is in ${s.title}`} onClick={() => setTurned((t) => ({ ...t, [s.id]: !open }))}>{open ? <ChevronDown /> : <ChevronRight />}</button>}
+            </div>
+            {open && s.policies.map((p) => row(p.id, p.title, 'hb-p', p.id === pol))}
+          </div>
+        );
+      })}
+      {sign && <div className="hb-last">{row('sign', sign, 'hb-s', false)}</div>}
     </>
   );
 }
@@ -196,8 +210,11 @@ export default function HandbookView({ me }) {
   const [here, setHere] = useState({ sec: '', pol: '', bar: false });
   const [sheet, setSheet] = useState(false);
   const [find, setFind] = useState(false);
+  const [past, setPast] = useState({ versions: null, err: '' });
+  const [showPast, setShowPast] = useState(false);
   const scRef = useRef(null);
   const sideRef = useRef(null);
+  const went = useRef(null);   // { el, top }: where the last click landed
   useBackToClose(sheet, () => setSheet(false));
 
   const load = useCallback(() => {
@@ -205,6 +222,14 @@ export default function HandbookView({ me }) {
     api.kbPage(HANDBOOK_ID).then(setPage).catch((e) => setErr(e.status === 404 ? 'The Employee Handbook is for California employees. If you should see it, ask HR.' : errText(e)));
   }, []);
   useEffect(() => { load(); }, [load]);
+  const loadPast = useCallback(() => {
+    setPast({ versions: null, err: '' });
+    api.kbHandbookHistory().then((versions) => setPast({ versions, err: '' })).catch((e) => setPast({ versions: null, err: errText(e) }));
+  }, []);
+  const version = page?.version;
+  useEffect(() => { if (version) loadPast(); }, [version, loadPast]);
+  const revised = useMemo(() => lastRevised(past.versions), [past.versions]);
+  const openPast = useCallback(() => { setSheet(false); setShowPast(true); }, []);
 
   const model = useMemo(() => handbookSections(page?.blocks), [page?.blocks]);
   const so = page?.signoff;
@@ -216,12 +241,17 @@ export default function HandbookView({ me }) {
     const sc = scRef.current;
     if (!sc) return;
     const box = sc.getBoundingClientRect();
-    const line = box.top + 100;
+    // The line the text is read at. It slides down over the last screen, so the last policies light up too.
+    const left = sc.scrollHeight - sc.clientHeight - sc.scrollTop;
+    const line = box.top + 100 + (left < sc.clientHeight ? (1 - left / sc.clientHeight) * Math.max(0, sc.clientHeight - 200) : 0);
     let sec = null;
     let pol = '';
     for (const e of sc.querySelectorAll('.hb-sec')) if (e.getBoundingClientRect().top <= line) sec = e;
     sec ||= sc.querySelector('.hb-sec');
     for (const e of sec?.querySelectorAll('.hb-pol') || []) if (e.getBoundingClientRect().top <= line) pol = e.id;
+    // What was just clicked stays the one lit, even where the page is too short to bring it to the top.
+    const asked = went.current && Math.abs(went.current.top - sc.scrollTop) < 2 ? went.current.el : null;
+    if (asked) { sec = asked.closest('.hb-sec'); pol = asked.closest('.hb-pol')?.id || ''; } else went.current = null;
     const inView = (e) => { const b = e?.getBoundingClientRect(); return !!b?.height && b.bottom > box.top && b.top < box.bottom - 60; };
     const next = { sec: (sec?.id || '').slice(3), pol: pol.slice(3), bar: !inView(sc.querySelector('.hb-todo .kb-btn')) && !inView(document.getElementById('hb-sign')) };
     setHere((h) => (h.sec === next.sec && h.pol === next.pol && h.bar === next.bar ? h : next));
@@ -233,8 +263,9 @@ export default function HandbookView({ me }) {
   const jump = useCallback((el, flash = false) => {
     const sc = scRef.current;
     if (!sc || !el) return;
-    const pad = el.classList.contains('hb-sec') ? -20 : el.classList.contains('hb-pol') ? -10 : 72;
+    const pad = el.classList.contains('hb-sec') ? 0 : el.classList.contains('hb-pol') ? 4 : 72;
     sc.scrollTop += el.getBoundingClientRect().top - sc.getBoundingClientRect().top - pad;
+    went.current = el.closest('.hb-sec') ? { el, top: sc.scrollTop } : null;
     if (flash) { el.classList.remove('hb-flash'); void el.offsetWidth; el.classList.add('hb-flash'); }
     spy();
   }, [spy]);
@@ -253,6 +284,15 @@ export default function HandbookView({ me }) {
     jump(r.el ? (r.el.closest('table') || r.el) : r.to, !!r.el);
   };
 
+  const openChange = (r) => {
+    const s = model.sections.find((x) => placeKey(x.name) === placeKey(r.section));
+    setShowPast(false);
+    go((s?.policies.find((p) => p.title === r.policy) || s)?.id);
+  };
+  const reading = model.sections.find((s) => s.id === here.sec);
+  const policy = reading?.policies.find((p) => p.id === here.pol);
+  const now = past.versions?.[0];
+
   const ready = !!page;
   useEffect(() => {
     if (!ready) return;
@@ -266,6 +306,7 @@ export default function HandbookView({ me }) {
     const on = side?.querySelector('.on');
     if (on && (on.offsetTop < side.scrollTop + 30 || on.offsetTop > side.scrollTop + side.clientHeight - 50)) side.scrollTop = on.offsetTop - side.clientHeight / 2;
   }, [here]);
+  useEffect(() => { if (sheet) document.querySelector('.hb-in a.on')?.scrollIntoView?.({ block: 'center' }); }, [sheet]);
 
   const onSigned = useCallback((out) => { setPage((p) => ({ ...p, signoff: out })); toast('Signed. Thank you.'); refreshBell?.(); }, [toast, refreshBell]);   // the yellow bar goes now, not at the next poll
   const sign = useMemo(() => (signs && page ? <SignPlace page={page} name={me?.name || ''} onSigned={onSigned} onStale={load} /> : null), [signs, page, me?.name, onSigned, load]);
@@ -274,16 +315,17 @@ export default function HandbookView({ me }) {
   const actions = page && (
     <>
       {page.can_edit && page.status === 'approved' && page.require_ack && <button type="button" className="kb-btn" onClick={() => goKb('signatures', page.id)}><Users />Who Signed</button>}
-      <a className="kb-btn" href={api.kbPrintUrl(page.id)} target="_blank" rel="noopener noreferrer"><Printer />Print</a>
+      <button type="button" className="kb-btn" onClick={openPast}><History />Revisions</button>
+      {page.can_print && <a className="kb-btn" href={api.kbPrintUrl(page.id)} target="_blank" rel="noopener noreferrer"><Printer />Print</a>}
       {page.can_edit && page.open_revision?.status !== 'in_review' && <button type="button" className="kb-btn" onClick={() => goKb('editor', page.id)}><Pencil />Edit</button>}
     </>
   );
 
   if (!page) return <div className="hb-wait"><AsyncSection loading={!err} error={err ? new Error(err) : null} errorMessage={err} onRetry={load} /></div>;
   return (
-    <div className="hb">
+    <div className={`hb${page.can_print ? ' hb-prints' : ''}`}>
       <div className={`hb-top${find ? ' finding' : ''}`}>
-        <b>{page.title}</b>
+        <div className="hb-where"><b>{page.title} <span>{HANDBOOK_FOR}</span></b>{reading && <span className="hb-at">{[reading.label && /^section/i.test(reading.label) ? `${reading.label}: ${reading.title}` : reading.title, policy?.title].filter(Boolean).join(' - ')}</span>}</div>
         <HandbookSearch rootRef={scRef} onOpen={openHit} />
         <div className="hb-acts">{actions}</div>
         <button type="button" className="kb-ibtn hb-phone" aria-label="Search the handbook" aria-expanded={find} onClick={() => { setFind(!find); if (!find) requestAnimationFrame(() => document.querySelector('.hb-find input')?.focus()); }}><Search /></button>
@@ -294,9 +336,14 @@ export default function HandbookView({ me }) {
           <nav className="hb-side" ref={sideRef} aria-label="Contents">{contents}</nav>
           <div className="hb-main">
             {page.can_edit && <EditNote page={page} />}
-            <img className="hb-logo" src="/brand/greens-global.png" alt="Greens Global" width="200" height="88" />
             <h1>{page.title}</h1>
+            <p className="hb-sub">{HANDBOOK_FOR}</p>
             {page.summary && <p className="hb-meta">{page.summary}</p>}
+            {now && (
+              <p className="hb-meta hb-now">Version {now.version}, published {fmtDate(now.published_at)}.{' '}
+                {!now.first && <>{policiesIn(now.changes) === 1 ? '1 change' : `${policiesIn(now.changes)} changes`} from the version before{now.change_note ? `: ${now.change_note.trim().replace(/\.$/, '')}` : ''}. <button type="button" onClick={openPast}>See What Changed</button></>}
+              </p>
+            )}
             {signs && (
               <div className="hb-todo">
                 {so.signed ? <p className="hb-done">You signed this handbook on {fmtDate(so.signed_on || so.signed_at)}.</p> : (
@@ -307,11 +354,12 @@ export default function HandbookView({ me }) {
                 )}
               </div>
             )}
-            <HandbookText doc={page.blocks} sign={sign} />
+            <HandbookText doc={page.blocks} sign={sign} revised={revised} onRevised={openPast} />
           </div>
         </div>
       </div>
       {mustSign && <div className={`hb-bar${here.bar ? '' : ' off'}`}><span>You have not signed the handbook yet.</span><button type="button" className="kb-btn pri lg" onClick={() => go('sign')}>Sign the Handbook</button></div>}
+      {showPast && <HandbookHistory versions={past.versions} err={past.err} onRetry={loadPast} onGo={openChange} onClose={() => setShowPast(false)} />}
       {sheet && (
         <div className="hb-sheet" role="dialog" aria-modal="true" aria-label="Contents" onKeyDown={(e) => { if (e.key === 'Escape') setSheet(false); }}>
           <button type="button" className="hb-dim" aria-label="Close" onClick={() => setSheet(false)} />
