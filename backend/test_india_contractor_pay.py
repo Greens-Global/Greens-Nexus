@@ -516,6 +516,7 @@ class CardTests(Base):
         self._request("r-vac", "vacation", "2026-09-09")
         self._request("r-per", "personal", "2026-09-10")
         self._request("r-us", "vacation", "2026-09-09")
+        self.db.commit()
         self.db.query(models.TimeOffRequest).filter_by(id="r-us").update({"employee_email": CON_US})
         self.db.query(models.TimeOffRequest).update({"status": "pending"})
         self.db.commit()
