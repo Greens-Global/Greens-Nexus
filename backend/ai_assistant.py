@@ -256,7 +256,7 @@ def _get_my_tasks(user: dict, db: Session, filter: str = "open", **_args) -> dic
 
     today = date.today().isoformat()
     if filter == "completed":
-        mine = [t for t in mine if t.completed]
+        mine = [t for t in mine if t.completed and t.status != "missed"]   # closed, not done
     elif filter == "overdue":
         mine = [t for t in mine if not t.completed and t.due_on and t.due_on[:10] < today]
     elif filter == "due_today":

@@ -29,10 +29,10 @@ from routers.task_util import (now_iso, gen_id, task_notify, is_manager, visible
                                config_admits, config_company_for_new, assert_config_editable,
                                teams_editable, tenant_company_for_new, person_problem,
                                require_task_creator, email_list, project_role_for,
-                               split_people, note_dropped_people)
+                               split_people, note_dropped_people, new_id, guest_reach, PROJECT_ROLE_RANK)
 import task_project_follow as project_follow
 from routers.hr import _ensure_departments
-from routers.task_config import coerce_custom_field_values
+from routers.task_config import coerce_custom_field_values, template_open_to
 from task_color_rules import clean_rules as clean_color_rules, rules_rev
 import task_history
 import task_card_preview
@@ -126,6 +126,17 @@ def project_to_dict(p: models.TaskProject) -> dict:
         # Who hands out the Cubby tasks here (12/15/2026, lib.js taskRoleFor).
         "cubbyManagerIds": cubby_tasks.store_managers_of(object_session(p), p.id),
     }
+
+
+def _on_live_portfolios(db: Session, rows: list) -> list:
+    """Project payloads whose portfolio is in the Recycle Bin say none
+    (01/01/2027). The row keeps the link, so a restore brings them back; while
+    the portfolio is binned nothing lists it, and a project still naming it
+    stood under neither the portfolio nor No Portfolio."""
+    named = {r["portfolioId"] for r in rows if r.get("portfolioId")}
+    live = ({i for (i,) in db.query(models.TaskPortfolio.id).filter(models.TaskPortfolio.id.in_(named)).all()}
+            if named else set())
+    return [r if not r.get("portfolioId") or r["portfolioId"] in live else {**r, "portfolioId": None} for r in rows]
 
 
 def _color_rules_of(p: models.TaskProject) -> list:
@@ -470,11 +481,11 @@ def list_projects(user: dict = Depends(get_current_user), db: Session = Depends(
     # The company wall first (Oct 21 2026): a manager's see-everything stops
     # at their companies. No-op while the walls are off / for a Global Admin.
     rows = wall_rows(db, user, db.query(models.TaskProject).all())
-    if is_manager(user):
-        return [project_to_dict(p) for p in rows]
-    # User dict, not email: externals only see projects they explicitly belong to (Aug 17).
-    visible = visible_project_ids(db, user)
-    return [project_to_dict(p) for p in rows if p.id in visible]
+    if not is_manager(user):
+        # User dict, not email: externals only see projects they explicitly belong to (Aug 17).
+        visible = visible_project_ids(db, user)
+        rows = [p for p in rows if p.id in visible]
+    return _on_live_portfolios(db, [project_to_dict(p) for p in rows])
 
 
 @router.post("/task-projects", status_code=201)
@@ -485,7 +496,7 @@ def create_project(body: ProjectBody, user: dict = Depends(require_task_creator)
     hr_dept_id, hr_dept_name = _resolve_hr_department(db, user["email"])
     _require_portfolio_wall(db, user, body.portfolio_id)
     p = models.TaskProject(
-        id=body.id or gen_id(), name=body.name, description=body.description or "",
+        id=new_id(db, models.TaskProject, body.id), name=body.name, description=body.description or "",
         # Company wall: stamped only while the walls are on - the owner's
         # company, else the creator's (task_util.tenant_company_for_new). With
         # them off it stays '' and derives from the owner, as before.
@@ -570,6 +581,12 @@ def _guest_portfolio(user: dict, pf: models.TaskPortfolio, project_ids: list, vi
     project they are on - never the whole company's list (12/22/2026)."""
     return ((pf.owner_email or "").lower() == (user.get("email") or "").lower()
             or any(i in visible for i in project_ids))
+
+
+def guest_portfolios(db: Session, user: dict, rows: list, visible: set) -> list:
+    """The ones of `rows` an outside guest sees - _guest_portfolio for many."""
+    owner_of = project_portfolio_map(db) if rows else {}
+    return [p for p in rows if _guest_portfolio(user, p, portfolio_project_ids(p, owner_of), visible)]
 
 
 def _require_projects_wall(db: Session, user: dict, project_ids) -> None:
@@ -711,6 +728,8 @@ def update_project(project_id: str, body: ProjectBody, user: dict = Depends(get_
     # editor work like the shared charts; everything else stays the owner's.
     editor_only = set(data) <= {"shared_charts"} or set(data) <= {"status", "status_note"}
     require_project_access(db, user, p, "editor" if editor_only else "owner")
+    if {"member_roles", "member_emails", "custom_field_values"} & set(data):
+        p = _lock_project(db, project_id)   # lists and maps somebody else may be saving too
     if "portfolio_id" in data:
         _require_portfolio_wall(db, user, data["portfolio_id"])
     if "status" in data and (data["status"] or "not_started") != (p.status or "not_started"):
@@ -733,8 +752,16 @@ def update_project(project_id: str, body: ProjectBody, user: dict = Depends(get_
             v = (v or "").lower()
         if k == "member_roles" and v:
             v = {em.lower(): role for em, role in v.items()}
+        if k == "member_roles" and "member_emails" not in data:
+            # An older tab adding or changing one person sends every role it
+            # holds. Somebody added since is not in it: they keep theirs
+            # (a bare member reads as an editor). Taking someone off sends
+            # member_emails too.
+            v = {**{(em or "").lower(): role for em, role in (p.member_roles or {}).items()}, **(v or {})}
         if k == "custom_field_values":
-            v = coerce_custom_field_values(db, v or {})
+            # Merged, like a task's: a field is cleared by sending it empty.
+            from routers.tasks import _merge_custom_field_values   # lazy, like this file's other routers.tasks imports
+            v = _merge_custom_field_values(db, p.custom_field_values, v or {})
         if k == "time_tracking":
             v = v if v in ("on", "off") else ""
         if k == "billed_to":
@@ -768,7 +795,8 @@ def update_project(project_id: str, body: ProjectBody, user: dict = Depends(get_
     p.modified_at = now_iso()
     db.commit()
     db.refresh(p)
-    return {**project_to_dict(p), **({"tasksMadePrivate": went_private} if went_private else {})}
+    return {**_on_live_portfolios(db, [project_to_dict(p)])[0],
+            **({"tasksMadePrivate": went_private} if went_private else {})}
 
 
 @router.delete("/task-projects/{project_id}")
@@ -784,6 +812,7 @@ def delete_project(project_id: str, user: dict = Depends(get_current_user),
     # second project beside the one in the bin.
     import construction_tasks
     construction_tasks.guard_project_delete(db, p)
+    p = _lock_project(db, project_id)   # a task being made in it lands first, or is refused (_create_task)
 
     # Soft delete (Sept 2026). The project, and its tasks with it - the hard
     # delete took them, and a project restored empty is not a restore.
@@ -802,8 +831,13 @@ def delete_project(project_id: str, user: dict = Depends(get_current_user),
     # Their subtasks too, however deep (Oct 21 2026): a subtask's own
     # project_id is blank - it reaches the project through its parent - so the
     # filter above never found one, and they stayed live under binned parents.
-    from routers.tasks import _live_descendants   # lazy, like this file's other routers.tasks imports
-    for t in in_project + _live_descendants(db, [x.id for x in in_project]):
+    from routers.tasks import _linked_outside, _live_descendants, _lock_task_rows, _release_links   # lazy, like this file's other routers.tasks imports
+    going = in_project + _live_descendants(db, [x.id for x in in_project])
+    gone = {x.id for x in going}
+    naming = _linked_outside(db, gone) if gone else []
+    _lock_task_rows(db, naming)
+    _release_links(db, naming, gone)   # as a task's own delete does
+    for t in going:
         t.deleted_at = now
         t.deleted_by = user["email"]
         t.deleted_with = project_id
@@ -845,6 +879,49 @@ def _log_followers(db: Session, p: models.TaskProject, actor: str, kind: str, de
     aid = log_activity(db, type=kind, entity_kind="project", actor_email=actor, entity_id=p.id,
                        entity_code=p.name, entity_title=p.name, detail=detail)
     p.activity_ids = list(p.activity_ids or []) + [aid]
+
+
+# ── Who is on a project, one person at a time (Share panel, 01/01/2027) ──────
+# The panel used to send every role it held, so a screen opened earlier dropped
+# the role somebody had just been given (which then read as Editor) and put
+# back a person taken off since.
+class MemberRoleBody(BaseModel):
+    role: str
+
+
+@router.put("/task-projects/{project_id}/members/{email}")
+def set_project_member(project_id: str, email: str, body: MemberRoleBody, user: dict = Depends(get_current_user),
+                       db: Session = Depends(get_db)):
+    """Put one person on the project, or change the role they have on it."""
+    p = _lock_project(db, project_id)
+    require_project_access(db, user, p, "owner")
+    who = (email or "").strip().lower()
+    if "@" not in who:
+        raise HTTPException(422, "Pick a person to add.")
+    if body.role not in PROJECT_ROLE_RANK:
+        raise HTTPException(422, "Pick a role.")
+    p.member_roles = {**{(k or "").lower(): r for k, r in (p.member_roles or {}).items()}, who: body.role}
+    if who not in email_list(p.member_emails):
+        p.member_emails = list(p.member_emails or []) + [who]
+    p.modified_at = now_iso()
+    db.commit()
+    db.refresh(p)
+    return project_to_dict(p)
+
+
+@router.delete("/task-projects/{project_id}/members/{email}")
+def remove_project_member(project_id: str, email: str, user: dict = Depends(get_current_user),
+                          db: Session = Depends(get_db)):
+    """Take one person off the project: their role and their place on it."""
+    p = _lock_project(db, project_id)
+    require_project_access(db, user, p, "owner")
+    who = (email or "").strip().lower()
+    p.member_roles = {k: r for k, r in (p.member_roles or {}).items() if (k or "").lower() != who}
+    p.member_emails = [e for e in (p.member_emails or []) if not (isinstance(e, str) and e.lower() == who)]
+    p.modified_at = now_iso()
+    db.commit()
+    db.refresh(p)
+    return project_to_dict(p)
 
 
 def _add_follower(p: models.TaskProject, who: str) -> bool:
@@ -960,6 +1037,8 @@ def backfill_task_teams(apply: bool = False, user: dict = Depends(get_current_us
     Dry run by default, like dedupe_tasks and sweep_orphans."""
     single = {}
     for team in db.query(models.TaskTeam).all():
+        if not team_is_approved(team):
+            continue   # somebody's own grouping, not the project's team
         for pid in team_project_ids(team):
             single.setdefault(pid, []).append(team.id)
     solo = {pid: ids[0] for pid, ids in single.items() if len(ids) == 1}
@@ -1254,7 +1333,7 @@ def create_portfolio(body: PortfolioBody, user: dict = Depends(get_current_user)
     _require_portfolio_wall(db, user, parent_id)
     _require_projects_wall(db, user, body.project_ids)
     p = models.TaskPortfolio(
-        id=body.id or gen_id(), name=body.name, description=body.description or "",
+        id=new_id(db, models.TaskPortfolio, body.id), name=body.name, description=body.description or "",
         company_id=tenant_company_for_new(db, user, body.owner_email or ""),   # walls on only, like a project
         color=body.color or "", owner_email=(body.owner_email or user["email"]).lower(),
         parent_id=parent_id,
@@ -1512,6 +1591,36 @@ class TeamBody(BaseModel):
     icon: Optional[str] = ""
     member_emails: Optional[list] = None
     access_role: Optional[str] = None   # Share panel: owner|editor|commenter|viewer this team's roster gets on its projects
+    # PATCH only: the lists the screen started from (see _merge_team_lists).
+    base_project_ids: Optional[list] = None
+    base_member_emails: Optional[list] = None
+
+
+def _merge_team_lists(d: models.TaskTeam, data: dict) -> None:
+    """Put the caller's change to a team's projects or members on top of what
+    the team has NOW. A screen sends the whole list, read when it opened, so a
+    project or person somebody else added since would be taken off. With the
+    list it started from, only what the caller added or took off is applied;
+    without one (an older tab) the list sent is the list."""
+    def key(v):
+        return str(v or "").strip().lower()
+    for field, now in (("project_ids", team_project_ids(d)), ("member_emails", d.member_emails or [])):
+        base = data.pop(f"base_{field}", None)
+        if base is None or field not in data:
+            continue
+        base, sent = {key(x) for x in base}, [x for x in (data[field] or []) if key(x)]
+        keep = {key(x) for x in sent}
+        have = {key(x) for x in now}
+        data[field] = ([x for x in now if key(x) in keep or key(x) not in base]
+                       + [x for x in sent if key(x) not in base and key(x) not in have])
+
+
+def _lock_team(db: Session, team_id: str) -> models.TaskTeam:
+    d = (db.query(models.TaskTeam).filter(models.TaskTeam.id == team_id)
+         .with_for_update().populate_existing().first())
+    if not d:
+        raise HTTPException(404, "Team not found")
+    return d
 
 
 def _set_team_projects(d: models.TaskTeam, ids) -> None:
@@ -1534,11 +1643,43 @@ def list_teams(user: dict = Depends(get_current_user), db: Session = Depends(get
     asked to approve. That is the whole of "visible to that person only":
     enforced here rather than filtered in the browser, since the unfiltered
     list is every team in the workspace."""
+    rows = _team_rows(db, user)
+    if user.get("external"):
+        return _guest_teams(db, user, rows)
+    return [team_to_dict(d) for d in rows]
+
+
+def _team_rows(db: Session, user: dict, **wall) -> list:
     me = (user.get("email") or "").lower()
     is_mgr = (user.get("level") or 0) >= 3
-    rows = [d for d in wall_teams(db, user, db.query(models.TaskTeam).all())   # company wall first
+    return [d for d in wall_teams(db, user, db.query(models.TaskTeam).all(), **wall)   # company wall first
             if team_is_approved(d) or is_mgr or (d.created_by or "").lower() == me]
-    return [team_to_dict(d) for d in rows]
+
+
+def listed_teams(db: Session, user: dict, **wall) -> list:
+    """The teams list_teams shows `user`, as rows. The Tasks search and the
+    person page read it too: a team kept off the list is named nowhere."""
+    rows = _team_rows(db, user, **wall)
+    if not user.get("external"):
+        return rows
+    shown = {d["id"] for d in _guest_teams(db, user, rows)}
+    return [d for d in rows if d.id in shown]
+
+
+def _guest_teams(db: Session, user: dict, rows: list) -> list:
+    """An outside guest's teams (01/01/2027): the ones they are on or made,
+    and the ones on a project they see. A team only NAMED on a task they see
+    comes as its name alone, no people and no other projects."""
+    me = (user.get("email") or "").lower()
+    visible, named, _projects = guest_reach(db, user)
+    out = []
+    for d in rows:
+        theirs = [pid for pid in team_project_ids(d) if pid in visible]
+        if theirs or me in email_list(d.member_emails) or (d.created_by or "").lower() == me:
+            out.append({**team_to_dict(d), "projectId": _nz(theirs[0] if theirs else ""), "projectIds": theirs})
+        elif d.id in named:
+            out.append({**team_to_dict(d), "projectId": None, "projectIds": [], "memberIds": []})
+    return out
 
 
 @router.post("/task-teams", status_code=201)
@@ -1572,7 +1713,7 @@ def create_team(body: TeamBody, user: dict = Depends(get_current_user),
             if not proj:
                 raise HTTPException(404, "Project not found")
             require_project_access(db, user, proj, "owner")
-    d = models.TaskTeam(id=body.id or gen_id(), name=body.name, color=body.color or "",
+    d = models.TaskTeam(id=new_id(db, models.TaskTeam, body.id), name=body.name, color=body.color or "",
                         icon=body.icon or "", member_emails=body.member_emails or [],
                         created_at=now_iso(), created_by=user["email"],
                         approval_status="personal" if personal else "approved",
@@ -1636,11 +1777,10 @@ def _require_team_edit(db: Session, user: dict, d: models.TaskTeam, data: dict) 
 @router.patch("/task-teams/{team_id}")
 def update_team(team_id: str, body: TeamBody, user: dict = Depends(get_current_user),
                 db: Session = Depends(get_db)):
-    d = db.query(models.TaskTeam).filter(models.TaskTeam.id == team_id).first()
-    if not d:
-        raise HTTPException(404, "Team not found")
+    d = _lock_team(db, team_id)
     assert_team_wall(db, user, d)   # company wall (Oct 21 2026)
     data = body.model_dump(exclude_unset=True, exclude={"id"})
+    _merge_team_lists(d, data)
     _require_team_edit(db, user, d, data)
     before = _team_pairs(d)
     # Projects go through _set_team_projects so the legacy mirror can never
@@ -1672,7 +1812,7 @@ def delete_team(team_id: str, user: dict = Depends(get_current_user),
     empty so the Team cell reads blank meanwhile, and restoring the team puts
     every one of those tasks back in it without having to remember which."""
     t = (db.query(models.TaskTeam).execution_options(include_deleted=True)
-         .filter(models.TaskTeam.id == team_id).first())
+         .filter(models.TaskTeam.id == team_id).with_for_update().populate_existing().first())
     if not t:
         raise HTTPException(404, "Team not found")
     assert_team_wall(db, user, t)   # company wall (Oct 21 2026)
@@ -1711,6 +1851,9 @@ def list_member_requests(user: dict = Depends(get_current_user), db: Session = D
         # whose team is gone cannot be placed, so it is left out.
         teams = {t.id for t in wall_teams(db, user, db.query(models.TaskTeam).all())}
         rows = [m for m in rows if m.department_id in teams]
+    if user.get("external"):   # a guest: what they asked for, and what was asked for them
+        me = (user.get("email") or "").lower()
+        rows = [m for m in rows if me in ((m.requested_by or "").lower(), (m.user_email or "").lower())]
     return [member_request_to_dict(m) for m in rows]
 
 
@@ -1720,7 +1863,7 @@ def raise_member_request(body: MemberRequestBody, user: dict = Depends(get_curre
     req_team = db.query(models.TaskTeam).filter(models.TaskTeam.id == body.team_id).first()
     assert_team_wall(db, user, req_team)   # company wall (Oct 21 2026)
     m = models.TaskMemberRequest(
-        id=body.id or gen_id(), department_id=body.team_id,
+        id=new_id(db, models.TaskMemberRequest, body.id), department_id=body.team_id,
         user_email=(body.user_email or "").lower(), kind=body.kind or "add",
         requested_by=user["email"], status="pending", created_at=now_iso(),
         decided_at="", decided_by="",
@@ -1753,7 +1896,8 @@ def decide_member_request(request_id: str, body: DecideBody, user: dict = Depend
     m.decided_at = now_iso()
     m.decided_by = user["email"]
     if m.status == "approved":
-        team = db.query(models.TaskTeam).filter(models.TaskTeam.id == m.department_id).first()
+        team = (db.query(models.TaskTeam).filter(models.TaskTeam.id == m.department_id)
+                .with_for_update().populate_existing().first())
         if team:
             before = _team_pairs(team)
             members = [e for e in (team.member_emails or [])]
@@ -2054,7 +2198,7 @@ def _snapshot_project(db: Session, p: models.TaskProject, *, blueprint: bool,
         "anchor": anchor.isoformat() if anchor else "",
         "project": project_block,
         "customFields": [{
-            "key": field_key[f.id], "name": f.name, "description": f.description or "",
+            "key": field_key[f.id], "id": f.id, "name": f.name, "description": f.description or "",
             "type": f.type or "text",
             "options": normalize_field_options(f.options if isinstance(f.options, list) else []),
             "required": bool(f.required), "readOnly": bool(f.read_only),
@@ -2070,7 +2214,7 @@ def _snapshot_project(db: Session, p: models.TaskProject, *, blueprint: bool,
                if (f.type or "") == "formula" else {}),
         } for f in field_rows],
         "customStatuses": [{
-            "key": status_key[s.id], "label": s.label, "color": s.color or "",
+            "key": status_key[s.id], "id": s.id, "label": s.label, "color": s.color or "",
             "position": s.position or 0, "scoped": _scoped_to(s, p.id),
         } for s in status_rows],
         "sections": [{"key": section_key[s.id], "name": s.name, "position": s.position or 0,
@@ -2256,9 +2400,13 @@ def _resolve_custom_fields(db: Session, payload: dict, project_id: str, user: di
     """Make sure every custom field the payload names exists, and is visible on
     the new project. Returns {payloadKey: realFieldId}.
 
-    Matched by NAME + TYPE against what the workspace already has, so using a
-    template twice reuses one "Phase" column rather than minting "Phase",
-    "Phase", "Phase". (Asana-derived fields key on asana_gid instead - see
+    The source's OWN field first, by its id, while it is still there with the
+    same type: two projects can each have a "Phase" with options of its own
+    (01/01/2027 - a copy took the other project's, and every value was lost).
+    Else matched by NAME + TYPE against what the workspace already has, so
+    using a template twice reuses one "Phase" column rather than minting
+    "Phase", "Phase", "Phase" - but only one that has every option the payload
+    brings; a "Phase" without them is another field. (Asana-derived fields key on asana_gid instead - see
     TaskCustomField - so a field that belongs to the sync is matched on that and
     never merged with a same-named Nexus-only one.)
 
@@ -2269,20 +2417,27 @@ def _resolve_custom_fields(db: Session, payload: dict, project_id: str, user: di
     # Behind a company wall only definitions the caller's companies can use
     # are matched, and a new one is stamped like a hand-made field (Oct 21 2026).
     scope = auth.company_scope(user, db) if user is not None else None
-    existing = [f for f in db.query(models.TaskCustomField).all()
+    existing = [f for f in db.query(models.TaskCustomField).order_by(models.TaskCustomField.id).all()
                 if config_admits(getattr(f, "company_id", "") or "", scope)]
     def new_company():   # only asked when a definition is actually minted
         return config_company_for_new(db, user, [project_id]) if user is not None else ""
+    by_id = {f.id: f for f in existing}
     by_name = {}
     for f in existing:
-        by_name.setdefault(((f.name or "").strip().lower(), (f.type or "text").lower()), f)
+        by_name.setdefault(((f.name or "").strip().lower(), (f.type or "text").lower()), []).append(f)
+
+    def labels(options):
+        return {o["label"].strip().lower() for o in normalize_field_options(options or [])}
 
     for spec in (payload.get("customFields") or []):
         name = (spec.get("name") or "").strip()
         if not name:
             continue
         kind = (spec.get("type") or "text").lower()
-        f = by_name.get((name.lower(), kind))
+        f = by_id.get(str(spec.get("id") or ""))
+        if f is None or (f.type or "text").lower() != kind:
+            f = next((x for x in by_name.get((name.lower(), kind), [])
+                      if labels(spec.get("options")) <= labels(x.options)), None)
         if f is None:
             f = models.TaskCustomField(
                 id=gen_id(), name=name, description=spec.get("description") or "",
@@ -2302,7 +2457,7 @@ def _resolve_custom_fields(db: Session, payload: dict, project_id: str, user: di
             )
             db.add(f)
             db.flush()   # autoflush=False - the id must be visible to the tasks below
-            by_name[(name.lower(), kind)] = f
+            by_name.setdefault((name.lower(), kind), []).append(f)
         elif spec.get("scoped"):
             _widen_scope(f, project_id)
         out[str(spec.get("key"))] = f.id
@@ -2310,16 +2465,17 @@ def _resolve_custom_fields(db: Session, payload: dict, project_id: str, user: di
 
 
 def _resolve_custom_statuses(db: Session, payload: dict, project_id: str, user: dict | None = None) -> dict:
-    """Custom statuses the same way, matched by LABEL.
+    """Custom statuses the same way: the source's own by id, else by LABEL.
 
-    Label, not id, on purpose: TaskCustomStatus already treats the label as
+    The label where the id is gone, on purpose: TaskCustomStatus treats it as
     identity (one "Waiting" fronting several Asana option gids - see its
     docstring), so a template must not mint a second "Waiting" beside the one
     the workspace already runs on."""
     out = {}
     scope = auth.company_scope(user, db) if user is not None else None   # see _resolve_custom_fields
-    existing = [s for s in db.query(models.TaskCustomStatus).all()
+    existing = [s for s in db.query(models.TaskCustomStatus).order_by(models.TaskCustomStatus.id).all()
                 if config_admits(getattr(s, "company_id", "") or "", scope)]
+    by_id = {s.id: s for s in existing}
     def new_company():   # only asked when a definition is actually minted
         return config_company_for_new(db, user, [project_id]) if user is not None else ""
     by_label = {}
@@ -2330,7 +2486,7 @@ def _resolve_custom_statuses(db: Session, payload: dict, project_id: str, user: 
         lbl = (spec.get("label") or "").strip()
         if not lbl:
             continue
-        s = by_label.get(lbl.lower())
+        s = by_id.get(str(spec.get("id") or "")) or by_label.get(lbl.lower())
         if s is None:
             s = models.TaskCustomStatus(
                 id=gen_id(), label=lbl, color=spec.get("color") or "",
@@ -2512,6 +2668,19 @@ def _build_from_payload(db: Session, payload: dict, user: dict, *,
     if legacy:
         _adopt_legacy_definitions(db, payload, p.id)
 
+    defs = {f.id: f for f in db.query(models.TaskCustomField).all()}   # once, not once a task
+    # A field matched by name has option ids of its own: a captured value goes
+    # by what the option is called.
+    renamed_options = {str(spec.get("key")): {o["id"]: o["label"] for o in normalize_field_options(spec.get("options") or [])}
+                       for spec in (payload.get("customFields") or [])
+                       if field_ids.get(str(spec.get("key"))) != spec.get("id")}
+
+    def by_label(key, v):
+        names = renamed_options.get(key)
+        if not names:
+            return v
+        return [names.get(x, x) for x in v] if isinstance(v, list) else names.get(v, v)
+
     def real_values(keyed):
         """Payload field keys -> real field ids, then through the normal
         coercion so a template can never write a value the field's own type
@@ -2521,8 +2690,8 @@ def _build_from_payload(db: Session, payload: dict, user: dict, *,
         no payload keys yet), so those pass straight through - re-keying them
         would map nothing and silently blank every value."""
         raw = keyed or {}
-        mapped = raw if legacy else {field_ids[k]: v for k, v in raw.items() if k in field_ids}
-        return coerce_custom_field_values(db, mapped)
+        mapped = raw if legacy else {field_ids[k]: by_label(k, v) for k, v in raw.items() if k in field_ids}
+        return coerce_custom_field_values(db, mapped, defs)
 
     # Project-level values: the caller's own take precedence (they were entered
     # against real field ids on the create form); otherwise the blueprint's.
@@ -2542,10 +2711,6 @@ def _build_from_payload(db: Session, payload: dict, user: dict, *,
 
     made = []
     if include_tasks:
-        # One code per task from the never-repeating counter (code_sequence.py).
-        # It no longer counts rows, so the rows added in this loop - invisible
-        # to queries under autoflush=False - cannot make two tasks share one.
-        from routers.tasks import _next_code
         task_ids = {}
         gone: dict = {}   # who may not be put on the copy's tasks: they left since
         for i, spec in enumerate(payload.get("tasks") or []):
@@ -2555,7 +2720,7 @@ def _build_from_payload(db: Session, payload: dict, user: dict, *,
             status = "not_started" if reset_status else (saved_status or "not_started")
             done = status == "completed"   # one fact in two columns, as in routers.tasks
             row = models.Task(
-                id=tid, code=_next_code(db), company_id=p.company_id or "",
+                id=tid, code="", company_id=p.company_id or "",   # coded in one block, below
                 title=spec.get("title") or "Untitled task",
                 description=spec.get("description") or "",
                 type=spec.get("type") or "task",
@@ -2635,6 +2800,18 @@ def _build_from_payload(db: Session, payload: dict, user: dict, *,
                     blocker = by_id.get(b)
                     if blocker is not None:
                         blocker.blocking_ids = list(blocker.blocking_ids or []) + [row.id]
+
+        # The codes, last of all and in one block (01/01/2027): every New Task
+        # in the company waits on the counter's row from here to the commit, and
+        # one at a time a 100-task copy held it for 300 statements. Nothing has
+        # been flushed since the rows were added (autoflush is off).
+        import code_sequence
+        codes = dict(zip([r.id for _, r in made], code_sequence.next_task_codes(db, len(made))))
+        for _, row in made:
+            row.code = codes[row.id]
+        for a in db.new:
+            if isinstance(a, models.TaskActivity) and a.entity_id in codes:
+                a.entity_code = codes[a.entity_id]   # who was left off, said before there was a code
 
     log_activity(db, type="created", entity_kind="project", actor_email=user["email"],
                  entity_id=p.id, entity_code=p.name, entity_title=p.name,
@@ -2768,7 +2945,7 @@ def create_project_template(body: ProjectTemplateBody, user: dict = Depends(get_
 
     now = now_iso()
     t = models.TaskProjectTemplate(
-        id=body.id or gen_id(), name=name,
+        id=new_id(db, models.TaskProjectTemplate, body.id), name=name,
         description=body.description or (source.description if source else "") or "",
         color=body.color or (source.color if source else "") or "",
         category=body.category or "",
@@ -3074,7 +3251,7 @@ def list_recycle_bin(scope: str = "", user: dict = Depends(get_current_user),
         add("template", tpl, tpl.name or "(untitled template)", "Project template")
 
     for tpl in _binned(db, models.TaskTemplate):
-        if mine and (tpl.deleted_by or "").lower() != me:
+        if (mine and (tpl.deleted_by or "").lower() != me) or _hidden_template(user, "task_template", tpl):
             continue
         add("task_template", tpl, tpl.name or "(untitled template)", "Task template")
 
@@ -3106,6 +3283,8 @@ def _wall_recycle(db: Session, user: dict, rows: list) -> list:
 
 def _assert_recycle_wall(db: Session, user: dict, kind: str, row) -> None:
     """The per-row form of _wall_recycle, for restore and purge."""
+    if _hidden_template(user, kind, row):
+        raise HTTPException(404, "Not found")
     if kind == "task":
         assert_task_wall(db, user, row)
     elif kind == "team":
@@ -3121,6 +3300,12 @@ def _assert_recycle_wall(db: Session, user: dict, kind: str, row) -> None:
             assert_config_editable(db, user, getattr(row, "company_id", "") or "")
     else:
         assert_row_wall(db, user, row)
+
+
+def _hidden_template(user: dict, kind: str, row) -> bool:
+    """A task template saved from a private task is its maker's alone, in the
+    bin too. The retention sweep is nobody (no email) and still clears it."""
+    return bool(kind == "task_template" and user.get("email") and not template_open_to(row, user))
 
 
 def _recycle_row(db: Session, kind: str, item_id: str):
@@ -3159,6 +3344,9 @@ def restore_from_recycle_bin(kind: str, item_id: str, user: dict = Depends(get_c
     _assert_recycle_wall(db, user, kind, row)
     if not _may_untrash_row(user, row, db):
         raise HTTPException(403, "Only a manager, or whoever deleted it, can restore this.")
+    if kind == "team":   # the team before its projects, as every team change locks them
+        (db.query(models.TaskTeam).execution_options(include_deleted=True)
+         .filter(models.TaskTeam.id == item_id).with_for_update().populate_existing().first())
     now = now_iso()
     if kind == "task":
         # A task comes back with the subtasks binned WITH it (they are not
@@ -3181,13 +3369,16 @@ def restore_from_recycle_bin(kind: str, item_id: str, user: dict = Depends(get_c
         # Exactly the tasks that went down with this project - not everything
         # binned in it, which would resurrect tasks somebody deleted on purpose
         # beforehand.
-        for t in (db.query(models.Task).execution_options(include_deleted=True)
-                  .filter(models.Task.deleted_with == item_id).all()):
+        from routers.tasks import relink_dependencies
+        back = (db.query(models.Task).execution_options(include_deleted=True)
+                .filter(models.Task.deleted_with == item_id).all())
+        for t in back:
             t.deleted_at = ""
             t.deleted_by = ""
             t.deleted_with = ""
             t.modified_at = now
             restored += 1
+        relink_dependencies(db, back, now)
     db.commit()
     return {"kind": kind, "id": item_id, "restored": restored}
 
@@ -3210,13 +3401,14 @@ def purge_from_recycle_bin(kind: str, item_id: str, user: dict = Depends(get_cur
         # The cascade the old hard delete ran, now deferred to here: its tasks,
         # then the membership pointers. Its archived Asana map row, if any, is
         # left alone (asana_legacy.py).
-        from routers.task_util import purge_task_permanently
+        from routers.task_util import purge_tasks_permanently
         # deleted_with too: the project's subtasks (blank project_id) went to
-        # the bin with it (Oct 21 2026). purge_task_permanently takes each
-        # task's binned subtree; one already purged with its parent is a no-op.
-        for t in (db.query(models.Task).execution_options(include_deleted=True)
-                  .filter((models.Task.project_id == item_id) | (models.Task.deleted_with == item_id)).all()):
-            purge_task_permanently(db, t.id, actor_email=user["email"])
+        # the bin with it (Oct 21 2026). All of them in one go (01/01/2027): one
+        # task at a time, a project of 100 outlasted the browser.
+        purge_tasks_permanently(db, [i for (i,) in db.query(models.Task.id).execution_options(include_deleted=True)
+                                     .filter((models.Task.project_id == item_id)
+                                             | (models.Task.deleted_with == item_id)).all()],
+                                actor_email=user["email"])
         for team in db.query(models.TaskTeam).execution_options(include_deleted=True).all():
             ids = team_project_ids(team)
             if item_id in ids:
@@ -3277,7 +3469,7 @@ def _sync_personal_team_grants(db: Session, team: models.TaskTeam, user: dict, b
     kept = had & wanted
     for pid in sorted({p for p, _ in gone | new | kept}):
         proj = (db.query(models.TaskProject).execution_options(include_deleted=True)
-                .filter(models.TaskProject.id == pid).first())
+                .filter(models.TaskProject.id == pid).with_for_update().populate_existing().first())
         if not proj:
             continue
         _take_back(proj, {e for p, e in gone if p == pid}, others)
@@ -3335,9 +3527,9 @@ def _withdraw_personal_team_grants(db: Session, team: models.TaskTeam) -> None:
     """
     granted = {pid: emails for pid, emails in dict(team.granted_emails or {}).items() if emails}
     others = _other_team_grants(db, team) if granted else set()
-    for pid, emails in granted.items():
+    for pid, emails in sorted(granted.items()):
         proj = (db.query(models.TaskProject).execution_options(include_deleted=True)
-                .filter(models.TaskProject.id == pid).first())
+                .filter(models.TaskProject.id == pid).with_for_update().populate_existing().first())
         if proj:
             _take_back(proj, set(email_list(emails)), others)
     team.granted_emails = {}
@@ -3347,9 +3539,7 @@ def _withdraw_personal_team_grants(db: Session, team: models.TaskTeam) -> None:
 def request_team_approval(team_id: str, user: dict = Depends(get_current_user),
                           db: Session = Depends(get_db)):
     """Ask a manager to make this a real team."""
-    t = db.query(models.TaskTeam).filter(models.TaskTeam.id == team_id).first()
-    if not t:
-        raise HTTPException(404, "Team not found")
+    t = _lock_team(db, team_id)
     assert_team_wall(db, user, t)
     if (t.created_by or "").lower() != (user["email"] or "").lower() and (user.get("level") or 0) < 3:
         raise HTTPException(403, "Only the person who created this team can ask for it to be approved.")
@@ -3380,13 +3570,15 @@ def decide_team_approval(team_id: str, body: TeamApprovalBody,
     team starts conferring access itself - same people, same projects, but now
     removing somebody from the team actually removes their access.
     """
-    t = db.query(models.TaskTeam).filter(models.TaskTeam.id == team_id).first()
-    if not t:
-        raise HTTPException(404, "Team not found")
+    t = _lock_team(db, team_id)
     assert_team_wall(db, user, t)
     decision = (body.decision or "").lower()
     if decision not in ("approved", "rejected"):
         raise HTTPException(422, "decision must be approved or rejected")
+    if (t.approval_status or "") != "pending":
+        # Another manager answered first, or the team was never sent in. A late
+        # Send Back used to turn an approved team personal, its grants already gone.
+        raise HTTPException(409, "This team is not waiting for approval any more. Reload to see where it stands.")
 
     if decision == "approved":
         _withdraw_personal_team_grants(db, t)

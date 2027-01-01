@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
 // The icon and color picker on Edit Project (Neil, Oct 15 2026): what is
@@ -48,7 +48,7 @@ describe('Edit Project: icon and color', () => {
     await waitFor(() => expect(store.updateProject).toHaveBeenCalled());
     const [id, body] = store.updateProject.mock.calls[0];
     expect(id).toBe('p1');
-    expect(body).toMatchObject({ color: '#0d9488', icon: 'hard-hat', name: 'Smith Street' });
+    expect(body).toEqual({ color: '#0d9488', icon: 'hard-hat' });
   });
 
   it("an edit that never opens it keeps the project's look", async () => {
@@ -56,7 +56,7 @@ describe('Edit Project: icon and color', () => {
     fireEvent.change(screen.getByPlaceholderText('Project Name'), { target: { value: 'Smith St' } });
     fireEvent.click(screen.getByText('Save Changes'));
     await waitFor(() => expect(store.updateProject).toHaveBeenCalled());
-    expect(store.updateProject.mock.calls[0][1]).toMatchObject({ name: 'Smith St', color: '#16a34a', icon: 'truck' });
+    expect(store.updateProject.mock.calls[0][1]).toEqual({ name: 'Smith St' });   // the look is not sent, so it stays
   });
 
   it('an unstyled project saves as unstyled', async () => {
@@ -64,7 +64,33 @@ describe('Edit Project: icon and color', () => {
     fireEvent.change(screen.getByPlaceholderText('Project Name'), { target: { value: 'Renamed' } });
     fireEvent.click(screen.getByText('Save Changes'));
     await waitFor(() => expect(store.updateProject).toHaveBeenCalled());
-    expect(store.updateProject.mock.calls[0][1].icon).toBe('');
+    expect(store.updateProject.mock.calls[0][1]).toEqual({ name: 'Renamed' });
+  });
+});
+
+// The Tasks review, 01/01/2027: a save put back whatever somebody else had set
+// while the form was open - the health status most of all.
+describe('Edit Project: only what was changed is sent', () => {
+  const fields = [{ id: 'site', name: 'Site', type: 'text', options: [], appliesTo: ['project'] },
+    { id: 'code', name: 'Code', type: 'text', options: [], appliesTo: ['project'] }];
+  beforeEach(() => { store.customFields = fields; });
+  afterEach(() => { store.customFields = []; });
+
+  it('never the status, and a custom field by itself', async () => {
+    render(<Harness project={project({ status: 'at_risk', customFieldValues: { site: 'Irvine', code: '12' } })} />);
+    const code = screen.getByDisplayValue('12');
+    fireEvent.change(code, { target: { value: '' } });
+    fireEvent.blur(code);
+    fireEvent.change(screen.getByPlaceholderText('Project Name'), { target: { value: 'Smith St' } });
+    fireEvent.click(screen.getByText('Save Changes'));
+    await waitFor(() => expect(store.updateProject).toHaveBeenCalled());
+    expect(store.updateProject.mock.calls[0]).toEqual(['p1', { name: 'Smith St', customFieldValues: { code: '' } }]);
+  });
+
+  it('Archive sends the archive alone', async () => {
+    render(<Harness project={project({ status: 'at_risk' })} />);
+    fireEvent.click(screen.getByText(/Archive/));
+    await waitFor(() => expect(store.updateProject).toHaveBeenCalledWith('p1', { archived: true }));
   });
 });
 

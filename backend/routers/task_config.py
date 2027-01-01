@@ -22,8 +22,9 @@ from database import get_db
 from json_response import rendered_in_thread
 from notify_company import notification_company
 from auth import get_current_user, require_level, require_manager, require_any_module_grant, module_owner_acts_as
-from routers.task_util import (now_iso, gen_id, is_manager, require_project_access, assert_row_wall,
-                               config_admits, config_company_for_new, assert_config_editable, require_task_creator)
+from routers.task_util import (now_iso, gen_id, is_manager, visible_project_ids, require_project_access, assert_row_wall,
+                               config_admits, config_company_for_new, assert_config_editable, require_task_creator,
+                               new_id, guest_reach)
 from changelog_prs import known_developer, people_only
 import ai_switch
 import task_automation
@@ -79,7 +80,7 @@ def list_saved_views(user: dict = Depends(get_current_user), db: Session = Depen
 
 @router.post("/task-saved-views", status_code=201)
 def create_saved_view(body: SavedViewBody, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
-    s = models.TaskSavedView(id=body.id or gen_id(), owner_email=user["email"].lower(), name=body.name,
+    s = models.TaskSavedView(id=new_id(db, models.TaskSavedView, body.id), owner_email=user["email"].lower(), name=body.name,
                              view=body.view or "list", filters=body.filters or {}, sort=body.sort or {},
                              group=body.group or "none", scope="task", created_at=now_iso(),
                              board_columns=(body.board_columns if body.board_columns in _BOARD_COLUMNS else ""))
@@ -138,7 +139,10 @@ def _rule_projects(conditions) -> list:
 @router.get("/task-automation-rules")
 def list_rules(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     """Behind a company wall (Oct 21 2026): the caller's companies' rules and
-    the shared ('') ones - every rule made before the walls is shared."""
+    the shared ('') ones - every rule made before the walls is shared. An
+    outside guest's screens show no rules, so they are given none."""
+    if user.get("external"):
+        return []
     scope = _scope(user, db)
     return [rule_to_dict(r) for r in db.query(models.TaskAutomationRule).all()
             if config_admits(getattr(r, "company_id", "") or "", scope)]
@@ -156,7 +160,7 @@ def create_rule(body: RuleBody, user: dict = Depends(get_current_user), db: Sess
     # cannot run is refused here rather than silently never firing. The
     # projects, fields and people a rule names are checked against its company.
     task_automation.validate_rule(body.trigger, body.conditions, body.actions, db=db, company_id=company)
-    r = models.TaskAutomationRule(id=body.id or gen_id(), name=body.name, trigger=body.trigger or {},
+    r = models.TaskAutomationRule(id=new_id(db, models.TaskAutomationRule, body.id), name=body.name, trigger=body.trigger or {},
                                   conditions=body.conditions or [], actions=body.actions or [],
                                   enabled=True if body.enabled is None else bool(body.enabled),
                                   created_at=now_iso(), company_id=company)
@@ -239,6 +243,23 @@ def template_to_dict(t: models.TaskTemplate) -> dict:
             "createdAt": t.created_at or ""}
 
 
+def _private_template(t: models.TaskTemplate) -> bool:
+    """Saved from a private task, or with a private subtask in it (Neil,
+    01/01/2027): its maker's alone, not a manager's either. The mark rides in
+    the patch and is written only by save_task_as_template; `accessLevel`
+    beside it (and on a subtask) makes the tasks built from it private too."""
+    return isinstance(t.patch, dict) and t.patch.get("private") is True
+
+
+def template_open_to(t: models.TaskTemplate, user: dict) -> bool:
+    """May this person see, start from, delete or restore the template? A
+    private one only its maker; an outside guest, like with project templates,
+    only their own; everybody else inside the company wall, every other one."""
+    if _private_template(t) or user.get("external"):
+        return bool(t.created_by) and t.created_by.lower() == (user.get("email") or "").lower()
+    return True
+
+
 class TemplateBody(BaseModel):
     id: Optional[str] = None
     name: str
@@ -251,12 +272,14 @@ class TemplateBody(BaseModel):
 def list_templates(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     scope = _scope(user, db)   # company wall: theirs + the shared ones
     return [template_to_dict(t) for t in db.query(models.TaskTemplate).all()
-            if config_admits(getattr(t, "company_id", "") or "", scope)]
+            if config_admits(getattr(t, "company_id", "") or "", scope) and template_open_to(t, user)]
 
 
 @router.post("/task-templates", status_code=201, dependencies=[Depends(require_manager)])
 def create_template(body: TemplateBody, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
-    t = models.TaskTemplate(id=body.id or gen_id(), name=body.name, description=body.description or "",
+    # Private is decided by the task a template is saved from, never sent in.
+    body.patch = {k: v for k, v in (body.patch or {}).items() if k not in ("private", "accessLevel")}
+    t = models.TaskTemplate(id=new_id(db, models.TaskTemplate, body.id), name=body.name, description=body.description or "",
                             patch=body.patch or {}, subtask_titles=body.subtask_titles or [],
                             created_at=now_iso(),
                             company_id=(config_company_for_new(db, user, [(body.patch or {}).get("projectId") or ""])
@@ -275,6 +298,8 @@ def delete_template(template_id: str, user: dict = Depends(get_current_user),
     # A manager, or whoever saved it from their task (Oct 14 2026).
     t = (db.query(models.TaskTemplate).execution_options(include_deleted=True)
          .filter(models.TaskTemplate.id == template_id).first())
+    if t and not template_open_to(t, user):
+        raise HTTPException(404, "Template not found")
     if t and (t.created_by or "").lower() != user["email"].lower():
         # Another company's template is a 404 and a shared one is a Global
         # Admin's - except for whoever saved it (Oct 21 2026).
@@ -294,7 +319,7 @@ def delete_template(template_id: str, user: dict = Depends(get_current_user),
 # history); using builds the task, its subtasks and checklists in ONE commit.
 # seriesId too (Oct 21 2026): every task started from a template is a series of
 # its own, never a copy of the one the template was saved from.
-_RULE_MARKERS = ("nextOccurrenceId", "closedAsMissed", "count", "seriesId")
+_RULE_MARKERS = ("nextOccurrenceId", "closedAsMissed", "count", "seriesId", "scheduledOn", "anchorDay")
 TEMPLATE_PARTS = ("subtasks", "assignees", "followers", "fields", "recurrence", "description", "checklist")
 
 
@@ -328,7 +353,7 @@ class SaveAsTemplateBody(BaseModel):
 @router.post("/tasks/{task_id}/as-template", status_code=201)
 def save_task_as_template(task_id: str, body: SaveAsTemplateBody, user: dict = Depends(get_current_user),
                           db: Session = Depends(get_db)):
-    from routers.task_util import require_task_role, task_assignees
+    from routers.task_util import inherits_privacy, require_task_role, task_assignees
     t = db.query(models.Task).filter(models.Task.id == task_id).first()
     if not t:
         raise HTTPException(404, "Task not found")
@@ -359,6 +384,8 @@ def save_task_as_template(task_id: str, body: SaveAsTemplateBody, user: dict = D
     rule = _clean_rule(t.recurrence) if "recurrence" in keep else None
     if rule and rule.get("freq"):
         patch["recurrence"] = rule
+    if (t.access_level or "org") != "org":
+        patch["private"], patch["accessLevel"] = True, "restricted"   # see _private_template
 
     subtasks = []
     if "subtasks" in keep:
@@ -385,6 +412,9 @@ def save_task_as_template(task_id: str, body: SaveAsTemplateBody, user: dict = D
                 sub["recurrence"] = _clean_rule(s.recurrence)
             if "checklist" in keep:
                 sub["checklist"] = _checklist_of(db, s.id)
+            if (s.access_level or "org") != "org" and not inherits_privacy(s):
+                sub["accessLevel"] = "restricted"
+                patch["private"] = True
             subtasks.append(sub)
 
     tpl = models.TaskTemplate(
@@ -418,7 +448,7 @@ def use_template(template_id: str, body: UseTemplateBody, background_tasks: Back
     from routers import tasks as tasks_router
     from routers.task_util import set_task_assignees, task_notify
     tpl = db.query(models.TaskTemplate).filter(models.TaskTemplate.id == template_id).first()
-    if not tpl or not config_admits(getattr(tpl, "company_id", "") or "", _scope(user, db)):
+    if not tpl or not config_admits(getattr(tpl, "company_id", "") or "", _scope(user, db)) or not template_open_to(tpl, user):
         raise HTTPException(404, "Template not found")
     p = tpl.patch if isinstance(tpl.patch, dict) else {}
     due = (body.due_on or "")[:10]
@@ -444,6 +474,7 @@ def use_template(template_id: str, body: UseTemplateBody, background_tasks: Back
         tags=list(p.get("tags") or []), custom_field_values=values, due_on=due,
         estimate_hours=p.get("estimateHours"), recurrence=rule,
         card_preview=task_card_preview.copyable(p.get("cardPreview")),
+        access_level="restricted" if p.get("accessLevel") == "restricted" else None,
     )
     subs = tpl.subtasks if isinstance(tpl.subtasks, list) and tpl.subtasks else [
         {"title": x} for x in (tpl.subtask_titles or []) if x]
@@ -468,14 +499,18 @@ def use_template(template_id: str, body: UseTemplateBody, background_tasks: Back
             sdue = ""
             if due and isinstance(off, int):
                 sdue = (datetime.strptime(due, "%Y-%m-%d") + timedelta(days=off)).date().isoformat()
-            srec = s.get("recurrence") if isinstance(s.get("recurrence"), dict) else None
+            srec = tasks_router._check_recurrence(s["recurrence"]) if isinstance(s.get("recurrence"), dict) else None
             row = models.Task(
                 id=gen_id(), company_id=parent.company_id or "", code=tasks_router._next_code(db),
                 title=s.get("title") or "Subtask", description=s.get("description") or "",
                 type=s.get("type") or "task", status="recurring" if (srec or {}).get("freq") else "not_started",
                 priority=s.get("priority") or "medium", owner_email="",
                 follower_emails=[], liked_by_emails=[],
-                access_level=parent.access_level or "org", project_id=parent.project_id or "",
+                access_level="restricted" if s.get("accessLevel") == "restricted" else (parent.access_level or "org"),
+                # Private because of the main task, unless it was private by itself.
+                narrowed_by=(parent.id if (parent.access_level or "org") != "org" and s.get("accessLevel") != "restricted"
+                             else ""),
+                project_id=parent.project_id or "",
                 section_id="", team_id=parent.team_id or "", parent_task_id=parent.id, position=float(i),
                 subtask_ids=[], blocked_by_ids=[], blocking_ids=[], dependency_types={}, tags=[],
                 custom_field_values={**dict(s.get("customFieldValues") or {}), **changed},
@@ -534,13 +569,16 @@ class IntakeFormBody(BaseModel):
 @router.get("/task-intake-forms")
 def list_intake_forms(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     scope = _scope(user, db)   # company wall: theirs + the shared ones
-    return [intake_form_to_dict(f) for f in db.query(models.TaskIntakeForm).all()
-            if config_admits(getattr(f, "company_id", "") or "", scope)]
+    rows = [f for f in db.query(models.TaskIntakeForm).all() if config_admits(getattr(f, "company_id", "") or "", scope)]
+    if user.get("external"):   # a guest: the forms that file into a project they see
+        visible = visible_project_ids(db, user)
+        rows = [f for f in rows if f.target_project_id in visible]
+    return [intake_form_to_dict(f) for f in rows]
 
 
 @router.post("/task-intake-forms", status_code=201, dependencies=[Depends(require_manager)])
 def create_intake_form(body: IntakeFormBody, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
-    f = models.TaskIntakeForm(id=body.id or gen_id(), title=body.title, fields=body.fields or [],
+    f = models.TaskIntakeForm(id=new_id(db, models.TaskIntakeForm, body.id), title=body.title, fields=body.fields or [],
                               target_project_id=body.target_project_id or "", created_at=now_iso(),
                               company_id=(config_company_for_new(db, user, [body.target_project_id or ""])
                                           if isinstance(user, dict) else ""))
@@ -1011,8 +1049,15 @@ def _require_field_projects(db: Session, user: dict, project_ids) -> None:
 @router.get("/task-custom-fields")
 def list_custom_fields(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     scope = _scope(user, db)   # company wall: theirs + the shared ones (Oct 21 2026)
-    return [custom_field_to_dict(f) for f in db.query(models.TaskCustomField).all()
-            if config_admits(getattr(f, "company_id", "") or "", scope)]
+    rows = [f for f in db.query(models.TaskCustomField).all() if config_admits(getattr(f, "company_id", "") or "", scope)]
+    if not user.get("external"):
+        return [custom_field_to_dict(f) for f in rows]
+    # An outside guest: the fields on every project, and the ones on a project
+    # they see or have a task in - naming no other project.
+    _visible, _teams, theirs = guest_reach(db, user)
+    return [{**d, "projectIds": [p for p in d["projectIds"] if p in theirs],
+             "requiredProjectIds": [p for p in d["requiredProjectIds"] if p in theirs]}
+            for d in map(custom_field_to_dict, rows) if not d["projectIds"] or theirs & set(d["projectIds"])]
 
 
 @router.post("/task-custom-fields", status_code=201)
@@ -1037,12 +1082,12 @@ def create_custom_field(body: CustomFieldBody, user: dict = Depends(get_current_
     if kind == "formula":
         # Computed on every task it applies to, so never required, never on
         # a project record, and never holding options (Oct 22 2026).
-        new_id = body.id or gen_id()
-        formula = _check_formula(db, user, company, new_id, body.name.strip(), body.formula)
+        field_id = body.id or gen_id()
+        formula = _check_formula(db, user, company, field_id, body.name.strip(), body.formula)
         formula_format = task_formula.normalize_format(body.formula_format)
-        body.id = new_id
+        body.id = field_id
         body.options, body.required, required_project_ids, body.applies_to = [], False, [], ["task"]
-    f = models.TaskCustomField(id=body.id or gen_id(), name=body.name, description=body.description or "",
+    f = models.TaskCustomField(id=new_id(db, models.TaskCustomField, body.id), name=body.name, description=body.description or "",
                                type=kind,
                                options=normalize_field_options(body.options or []),
                                project_ids=project_ids,
@@ -1507,7 +1552,7 @@ def create_changelog(body: ChangelogEntryBody, user: dict = Depends(get_current_
     # it lands as Pending Review whatever the body says, so nobody is belled.
     if user["level"] < 3:
         payload = {**payload, "status": "Pending Review"}
-    e = models.TaskChangelogEntry(id=body.id or gen_id(), payload=clean_payload(payload, None),
+    e = models.TaskChangelogEntry(id=new_id(db, models.TaskChangelogEntry, body.id), payload=clean_payload(payload, None),
                                   created_at=now, updated_at=now)
     db.add(e)
     if payload.get("status") == "Released":
@@ -1802,7 +1847,7 @@ def add_changelog_comment(entry_id: str, body: ChangelogCommentBody,
             raise HTTPException(400, "That comment is not on this update")
         parent = top.parent_id or top.id      # one level of replies: a reply to a reply joins the thread
     mentions = sorted({m.strip().lower() for m in (body.mentions or []) if m and "@" in m})[:20]
-    c = models.TaskChangelogComment(id=body.id or gen_id(), entry_id=entry_id,
+    c = models.TaskChangelogComment(id=new_id(db, models.TaskChangelogComment, body.id), entry_id=entry_id,
                                     author_email=user["email"].lower(), body=text[:4000],
                                     created_at=now_iso(), parent_id=parent, mentions=mentions)
     db.add(c)

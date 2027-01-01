@@ -10,7 +10,7 @@
 // quiet line, Mark Complete the one button with words, then Discuss in Teams
 // (Neil, 12/05/2026 - its own rules, components/DiscussInTeams.jsx, still
 // left of Share), Share, "..." and close as plain icons. "..." names every
-// other action: My Day, Copy Task Link, Expand, Edit, Duplicate, Move To...,
+// other action: My Day, Copy Task Link, Expand, Duplicate, Move To...,
 // Convert to Ticket, Save as Template, Milestone and Delete (asked first).
 //
 // Phones are untouched: under 641px TaskDetailDrawer.jsx keeps its own stack.
@@ -19,7 +19,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   ArrowLeft, CheckCircle2, Circle, Copy, CornerDownRight, Diamond, Link2, Lock,
-  Maximize2, Minimize2, MoreHorizontal, MoveRight, Pencil, LayoutTemplate, Share2, Sun, Ticket, Trash2, X, XCircle,
+  Maximize2, Minimize2, MoreHorizontal, MoveRight, LayoutTemplate, Share2, Sun, Ticket, Trash2, X, XCircle,
 } from 'lucide-react';
 import { NX, FONT, btn, isMissed, MISSED_TITLE } from '../theme';
 import { useTasks } from '../TasksContext';
@@ -34,7 +34,7 @@ import { draftKey, getDraft, hasWords } from '../taskDrafts';
 import { FieldHistoryButton } from '../FieldHistoryPopover';
 import {
   Row, Pop, MenuItem, Section, FieldsLock, SourceTicketLink, CubbyLink, JobRow, DescriptionInput,
-  Approval, AttachmentsTab, SubtasksTab, VIEW_ONLY_TITLE, useCommentAttachments, useCommentHandlers, useFailureLine, notReachedText,
+  Approval, AttachmentsTab, SubtasksTab, VIEW_ONLY_TITLE, useCommentAttachments, useCommentHandlers, useFailureLine, notReachedText, useTitleBox, NotSavedLine,
 } from '../TaskDetailDrawer';
 import TaskFields from './TaskFields';
 import TaskThread from './TaskThread';
@@ -49,25 +49,26 @@ const TONE = {
   done: { color: 'var(--ok-fg)', fontWeight: 600 },
 };
 
-/** The title: wraps like a heading, saves on blur or Enter. */
-function TitleBox({ value, completed, onCommit, readOnly = false }) {
-  const [v, setV] = useState(value);
-  // A title changed elsewhere (a save, another person) replaces the box's.
-  const [was, setWas] = useState(value);
-  if (was !== value) { setWas(value); setV(value); }
+/** The title: wraps like a heading, saves on blur or Enter (useTitleBox). */
+function TitleBox({ task, onCommit, readOnly = false }) {
+  const { completed } = task;
+  const { words, type, leave, failed } = useTitleBox(task, onCommit);
   const ref = useRef(null);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el || !el.scrollHeight) return;
     el.style.height = 'auto';
     el.style.height = `${el.scrollHeight}px`;
-  }, [v]);
+  }, [words]);
   return (
-    <textarea ref={ref} rows={1} value={v} readOnly={readOnly} aria-label="Task name" className="tsk-title nx-inline-edit"
-      onChange={(e) => setV(e.target.value.replace(/\n/g, ' '))}
-      onBlur={() => { if (!readOnly) onCommit(v); }}
-      onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); } }}
-      style={{ color: completed ? NX.faint : NX.ink, textDecoration: completed ? 'line-through' : 'none' }} />
+    <div className="tsk-titlebox">
+      <textarea ref={ref} rows={1} value={words} readOnly={readOnly} aria-label="Task name" className="tsk-title nx-inline-edit"
+        onChange={(e) => type(e.target.value.replace(/\n/g, ' '))}
+        onBlur={() => { if (!readOnly) leave(); }}
+        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); } }}
+        style={{ color: completed ? NX.faint : NX.ink, textDecoration: completed ? 'line-through' : 'none' }} />
+      {failed && <NotSavedLine what="title" onRetry={leave} style={{ margin: '0 0 6px' }} />}
+    </div>
   );
 }
 
@@ -110,8 +111,8 @@ export default function TaskSheetDesk(props) {
     task, parent, activeId, trail, taskById, canEdit, canComment, canEditProject, canEditTask, people, nameOf, myEmail,
     projectName, teamName, teams, projects, subtasks, createTask, updateTask, getComments, addComment, refresh, patch,
     blockedBy, blocking, depCandidates, addDependency, removeDependency, setDependencyType, setLag, setScheduleMode,
-    shared, teamsChatOf, focusComment, initialTab, composerFocus,
-    onMarkComplete, onShare, onBack, onOpenParent, onEdit, onDuplicate, onMove, onConvert, onSaveTemplate, onDelete,
+    sight, teamsChatOf, focusComment, initialTab, composerFocus,
+    onMarkComplete, onShare, onBack, onOpenParent, onDuplicate, onMove, onConvert, onSaveTemplate, onDelete,
     onOpenSub, onMoveSub, onOpenTicket, onLeave, expanded, onToggleExpand,
   } = props;
   const { statusMeta = {} } = useTasks();
@@ -124,7 +125,7 @@ export default function TaskSheetDesk(props) {
   const sayNotReached = (c) => setNotReached(notReachedText(c?.notReached));
   const handlers = useCommentHandlers(task, addComment, reloadComments, { canComment, canPin: canEditProject, onPosted: sayNotReached });
   const where = task.projectId ? projectName(task.projectId) : '';
-  const sentence = taskSentence(task, { myEmail, nameOf, projectName, statusMeta, shared });
+  const sentence = taskSentence(task, { myEmail, nameOf, projectName, statusMeta, sight });
   const hasApproval = !!task.approvalStatus && task.approvalStatus !== 'none';
   const backTitle = trail.length && taskById[trail[trail.length - 1]] ? `Back to ${taskById[trail[trail.length - 1]].title}` : 'Close';
 
@@ -157,8 +158,7 @@ export default function TaskSheetDesk(props) {
           {parent && (
             <button type="button" onClick={onOpenParent} title={`Back to ${parent.title}`} aria-label="Back to main task" style={{ ...btn('ghost'), padding: 4, color: NX.faint, marginTop: 4 }}><ArrowLeft size={18} /></button>
           )}
-          <TitleBox key={activeId} value={task.title} completed={task.completed} readOnly={readOnly}
-            onCommit={(v) => v.trim() && v !== task.title && patch({ title: v.trim() })} />
+          <TitleBox key={activeId} task={task} readOnly={readOnly} onCommit={(v) => patch({ title: v })} />
           <span style={{ display: 'inline-flex', flexShrink: 0, marginTop: 8 }}><FieldHistoryButton field="title" label="Title" /></span>
           <div className="tsk-acts">
             <button type="button" onClick={onMarkComplete} disabled={!canEdit}
@@ -182,7 +182,6 @@ export default function TaskSheetDesk(props) {
                     {expanded ? 'Collapse' : 'Expand'}
                   </MenuItem>
                   {canEdit && <Sep />}
-                  {onEdit && canEdit && <MenuItem icon={<Pencil size={14} />} onClick={() => { close(); onEdit(activeId); }}>Edit Task</MenuItem>}
                   {canEdit && <MenuItem icon={<Copy size={14} />} onClick={() => { close(); onDuplicate(); }}>Duplicate Task</MenuItem>}
                   {canEdit && !task.hrChecklist && <MenuItem icon={<MoveRight size={14} />} onClick={() => { close(); onMove(); }}>Move To...</MenuItem>}
                   {/* Filed as a task when it is really a request for a team

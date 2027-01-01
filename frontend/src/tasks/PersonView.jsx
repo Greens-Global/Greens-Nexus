@@ -7,9 +7,9 @@
 // workspace is still one click away ("View All Tasks"), which is the right home
 // for filtering and bulk edits.
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, CheckCircle2, ChevronRight, Circle, FolderKanban, Users, AlertTriangle, Plus, Mail, X, CalendarClock } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, ChevronRight, Circle, XCircle, FolderKanban, Users, AlertTriangle, Plus, Mail, X, CalendarClock } from 'lucide-react';
 import { api } from '../api';
-import { NX, FONT, btn, card, chip } from './theme';
+import { NX, FONT, btn, card, chip, isMissed } from './theme';
 import { Avatar, EmptyState, useIsMobile } from './components';
 import AsyncSection from '../components/AsyncState';
 import TaskCreate from './TaskCreate';
@@ -79,7 +79,7 @@ export default function PersonView({ email, name, onBack, onOpenProject, onViewA
   // A Cubby team's task counts for whoever finished it, not for everyone on
   // the team (`teamsWork`): listed under All, in none of the three figures.
   const matches = (t) => (!statusFilter ? true : t.teamsWork ? false
-    : statusFilter === 'completed' ? t.completed
+    : statusFilter === 'completed' ? t.completed && !isMissed(t)
       : statusFilter === 'overdue' ? (!t.completed && t.dueOn && t.dueOn < today)
         : !t.completed); // 'open'
   const rows = allRows.filter(matches);
@@ -99,6 +99,7 @@ export default function PersonView({ email, name, onBack, onOpenProject, onViewA
   const cubbyOpen = cubbyPick ?? openRows.length === 0;
   const [cubbyShown, setCubbyShown] = useState(PAGE);
   const doneRows = showingCompletedOnly ? [] : rows.filter((t) => t.completed);
+  const missedCount = doneRows.filter(isMissed).length;
   const [doneOpen, setDoneOpen] = useState(false);
   const [shown, setShown] = useState(PAGE);
   // A new list starts from its first batch again.
@@ -112,7 +113,8 @@ export default function PersonView({ email, name, onBack, onOpenProject, onViewA
   const stats = !assignedRows ? (data?.stats || {}) : {
     open: assignedRows.filter((t) => !t.completed).length,
     overdue: assignedRows.filter((t) => !t.completed && t.dueOn && t.dueOn < today).length,
-    completed: assignedRows.filter((t) => t.completed).length,
+    // A Missed occurrence is closed, not done (639 of them in production).
+    completed: assignedRows.filter((t) => t.completed && !isMissed(t)).length,
   };
 
   const pickStat = (key) => {
@@ -127,7 +129,9 @@ export default function PersonView({ email, name, onBack, onOpenProject, onViewA
       style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 16px', borderBottom: `1px solid ${NX.border2}`, cursor: 'pointer',
         // Banded like every task list (MyTasksView's NX.zebra) - Sagar, Oct 27.
         background: i % 2 === 1 ? NX.zebra : 'transparent' }}>
-      {t.completed
+      {isMissed(t)
+        ? <XCircle size={16} aria-label="Missed" style={{ color: NX.faint, flexShrink: 0 }} />
+        : t.completed
         ? <CheckCircle2 size={16} style={{ color: NX.green, flexShrink: 0 }} />
         : <Circle size={16} style={{ color: NX.faint, flexShrink: 0 }} />}
       <span style={{
@@ -298,8 +302,10 @@ export default function PersonView({ email, name, onBack, onOpenProject, onViewA
                     borderTop: `1px solid ${NX.border2}`,
                   }}>
                   <ChevronRight size={14} style={{ color: NX.faint, transform: doneOpen ? 'rotate(90deg)' : 'none', transition: 'transform 0.12s' }} />
-                  Completed
-                  <span style={{ fontWeight: 600, color: NX.faint }}>{doneRows.length}</span>
+                  {doneRows.length > missedCount && <>Completed
+                    <span style={{ fontWeight: 600, color: NX.faint }}>{doneRows.length - missedCount}</span></>}
+                  {missedCount > 0 && <>Missed
+                    <span style={{ fontWeight: 600, color: NX.faint }}>{missedCount}</span></>}
                 </button>
               )}
             </div>

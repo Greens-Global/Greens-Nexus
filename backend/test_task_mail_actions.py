@@ -482,6 +482,118 @@ class ScheduledRecurrenceTests(_DBCase):
         self.assertEqual(made.recurrence, {**self.WEEKLY_MON, "count": 2, "seriesId": first.id})
         self.assertFalse(made.completed)
 
+class GuestTests(_DBCase):
+    """An outside guest given Tasks gets the same emails: their buttons work,
+    by the same sight and role checks - and nothing else opens."""
+    GUEST = "gus@vendor.com"
+
+    def setUp(self):
+        super().setUp()
+        import auth
+        from unittest import mock
+        app = FastAPI()
+        app.include_router(mail_actions.router)
+        self.client = TestClient(app)
+        self.db.query(models.NexusEmployee).delete()
+        self.emp = models.NexusEmployee(id=gen_id(), first_name="Gus", work_email=self.GUEST, status="active",
+                                        identity_type="external")
+        self.db.add(self.emp)
+        self.db.commit()
+        auth.invalidate_external_cache()
+        self.addCleanup(auth.invalidate_external_cache)
+        self.addCleanup(lambda: (self.db.query(models.NexusEmployee).delete(), self.db.commit()))
+        self.grants = {"tasks": 2}
+        p = mock.patch.object(auth, "_grants_for", lambda email, db: dict(self.grants))
+        p.start()
+        self.addCleanup(p.stop)
+        self.t = self._task(title="Guest Work")
+        self.t.assignee_email, self.t.assignee_emails = self.GUEST, [self.GUEST]
+        self.db.commit()
+
+    def _post(self, t, action, text=""):
+        return self.client.post("/mail-actions/page", data={"token": tma.sign_token(t.id, self.GUEST),
+                                                            "action": action, "text": text})
+
+    def test_a_guest_with_tasks_may_use_the_buttons(self):
+        page = self.client.get(f"/mail-actions/page?token={tma.sign_token(self.t.id, self.GUEST)}&do=complete")
+        self.assertIn("Guest Work", page.text)
+        self.assertIn("Marked complete", self._post(self.t, "complete").text)
+        self.db.expire_all()
+        self.assertTrue(self.db.get(models.Task, self.t.id).completed)
+        r = self.client.post(f"/mail-actions/card?token={tma.sign_token(self.t.id, self.GUEST)}&action=comment", content="hi")
+        self.assertEqual(r.status_code, 200, r.text)
+
+    def test_a_guest_without_tasks_is_refused_as_before(self):
+        for grants in ({}, {"documents": 4}, {"ops": 4}, {"support": 2}):
+            self.grants = grants
+            r = self._post(self.t, "complete")
+            self.assertIn("External accounts don&#x27;t have access to this area.", r.text, grants)
+            self.assertNotIn("Guest Work", r.text)
+        self.db.expire_all()
+        self.assertFalse(self.db.get(models.Task, self.t.id).completed)
+
+    def test_a_guest_still_needs_sight_of_the_task(self):
+        other = self._task(title="Inside Only")           # open to everyone inside, never to a guest
+        r = self._post(other, "comment", "hi")
+        self.assertIn("You can no longer open this task.", r.text)
+        self.assertNotIn("Inside Only", r.text)
+
+    def test_a_guest_whose_access_ended_is_refused(self):
+        import auth
+        self.emp.status = "inactive"
+        self.db.commit()
+        auth.invalidate_external_cache()
+        self.assertIn("deactivated", self._post(self.t, "complete").text)
+
+    def test_the_tasks_grant_opens_nothing_else(self):
+        import auth
+        from types import SimpleNamespace
+        who = {"email": self.GUEST, "role": "employee", "level": 1}
+        for path in ("/mail-actions", "/mail-actionsx", "/briefing-actions/page", "/weather-call", "/hr/x", "/items"):
+            with self.assertRaises(HTTPException, msg=path) as e:
+                auth.apply_external_policy(SimpleNamespace(url=SimpleNamespace(path=path)), dict(who))
+            self.assertEqual(e.exception.status_code, 403)
+
+
+class StatusChoiceTests(_DBCase):
+    """Another company's own statuses are not offered, as on the board."""
+
+    def setUp(self):
+        super().setUp()
+        for m in (models.TaskCustomStatus, models.TaskProject):
+            self.db.query(m).delete()
+        for label, company in (("Shared", ""), ("Ours", "co-a"), ("Theirs", "co-b")):
+            self.db.add(models.TaskCustomStatus(id=label.lower(), label=label, position=0, project_ids=[], company_id=company))
+        self.db.commit()
+        self.addCleanup(lambda: (self.db.query(models.TaskCustomStatus).delete(), self.db.commit()))
+
+    def _labels(self, scope):
+        import auth
+        from unittest import mock
+        with mock.patch.object(auth, "company_scope", lambda user, db: scope):
+            return [lb for _, lb in tma.status_options(self.db, "", for_email=ME)][3:]
+
+    def test_behind_the_wall_only_ones_own_and_the_shared(self):
+        self.assertEqual(sorted(self._labels({"co-a"})), ["Ours", "Shared"])
+
+    def test_with_the_walls_off_everything_as_before(self):
+        self.assertEqual(sorted(self._labels(None)), ["Ours", "Shared", "Theirs"])
+
+
+class CommentDayTests(_DBCase):
+    def test_a_comment_is_dated_by_the_readers_day(self):
+        self.db.query(models.NexusEmployee).delete()
+        self.db.add(models.NexusEmployee(id=gen_id(), first_name="Sagar", work_email=ME, status="active",
+                                         time_zone="America/Los_Angeles"))
+        t = self._task()
+        self.db.add(models.TaskComment(id=gen_id(), task_id=t.id, author_email=ME, body="<p>hi</p>", internal=False,
+                                       created_at="2026-09-22T01:30:00+00:00"))
+        self.db.commit()
+        self.addCleanup(lambda: (self.db.query(models.NexusEmployee).delete(), self.db.commit()))
+        html = mail_actions._recent_comments_html(self.db, t, ME)
+        self.assertIn("09/21/2026", html)
+        self.assertNotIn("09/22/2026", html)
+
 
 if __name__ == "__main__":
     unittest.main()

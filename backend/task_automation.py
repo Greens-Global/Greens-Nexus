@@ -210,6 +210,17 @@ def _check_text(value, what: str, limit: int) -> None:
         raise HTTPException(422, f"The {what} can be at most {limit} characters")
 
 
+def _check_days(value, what: str = "Days must be a whole number") -> None:
+    """A number of days a date can be moved by. Past MAX_DUE_DAYS there may be
+    no such date, and the rule then failed every time it ran."""
+    try:
+        n = int(value)
+    except (TypeError, ValueError, OverflowError):
+        raise HTTPException(422, what)
+    if abs(n) > MAX_DUE_DAYS:
+        raise HTTPException(422, f"Days can be at most {MAX_DUE_DAYS}")
+
+
 def _check_action(db: Optional[Session], kind: str, value, company_id: str) -> None:
     """The newer, object-valued actions (Oct 22 2026)."""
     spec = _spec(value)
@@ -222,12 +233,7 @@ def _check_action(db: Optional[Session], kind: str, value, company_id: str) -> N
             _check_person(db, who, company_id)
         days = spec.get("dueInDays")
         if days not in (None, ""):
-            try:
-                n = int(days)
-            except (TypeError, ValueError):
-                raise HTTPException(422, "Days must be a whole number")
-            if abs(n) > MAX_DUE_DAYS:
-                raise HTTPException(422, f"Days can be at most {MAX_DUE_DAYS}")
+            _check_days(days)
         if spec.get("priority") and spec.get("priority") not in PRIORITIES:
             raise HTTPException(422, "Pick a priority")
     elif kind == "move_to_project":
@@ -265,10 +271,7 @@ def validate_rule(trigger: dict | None, conditions: list | None, actions: list |
     if trigger.get("type") not in TRIGGER_TYPES:
         raise HTTPException(422, "Choose a trigger")
     if trigger.get("type") == "due_date_arrives":
-        try:
-            int(trigger.get("value") or 0)
-        except (TypeError, ValueError):
-            raise HTTPException(422, "Days before or after the due date must be a whole number")
+        _check_days(trigger.get("value") or 0, "Days before or after the due date must be a whole number")
     if trigger.get("type") == "custom_field_changed":
         spec = _spec(trigger.get("value"))
         _check_field(db, spec.get("fieldId"), company_id)
@@ -294,10 +297,7 @@ def validate_rule(trigger: dict | None, conditions: list | None, actions: list |
             raise HTTPException(422, "An action is incomplete")
         kind, value = a.get("type"), a.get("value")
         if kind in ("set_due_in_days", "shift_due_days"):
-            try:
-                int(value)
-            except (TypeError, ValueError):
-                raise HTTPException(422, "Days must be a whole number")
+            _check_days(value)
         elif kind in ("assign_to", "add_assignee", "add_follower"):
             if not (isinstance(value, str) and "@" in value):
                 raise HTTPException(422, "Pick a person for the assign action")
@@ -637,6 +637,25 @@ def _fill(template: str, db: Session, t: models.Task) -> str:
     return re.sub(r"\{(title|assignee|due|priority|status|project)\}", lambda m: values[m.group(1)], template)
 
 
+def _job_refusal(db: Session, t: models.Task, data: dict, run: Optional[_RunCtx]) -> str:
+    """Why a construction job's punch list refuses this change, or "" (Neil,
+    12/29/2026 and 01/01/2027). A rule asks what a person's own edit asks
+    (construction_tasks.guard_task_change), as the person whose change fired
+    it - on the clock, as the task's owner - and Done needs its photo."""
+    import construction_tasks
+    if construction_tasks.punch_job(db, t) is None:
+        return ""
+    who = ((run.actor,) if run.actor else run.fallbacks) if run is not None else ()
+    user = next((u for u in (_person_user(db, e) for e in who) if u), None) or {"email": "", "level": 0}
+    try:
+        construction_tasks.guard_task_change(db, t, user, data)
+    except HTTPException as e:
+        return str(e.detail)
+    if data.get("status") == "completed" and not t.completed and construction_tasks.punch_needs_photo(db, t):
+        return construction_tasks.PUNCH_PHOTO_NEEDED
+    return ""
+
+
 def _apply_action(db: Session, t: models.Task, action: dict, res: Result, *, today: date,
                   gate: Optional[Callable], prev_status: str, prev_completed: bool,
                   run: Optional[_RunCtx] = None, company_cache: Optional[dict] = None) -> str:
@@ -662,6 +681,8 @@ def _apply_action(db: Session, t: models.Task, action: dict, res: Result, *, tod
             # A custom status deleted after the rule was written. Writing the
             # dangling id would put the task in a phantom board column.
             return "skipped setting status: that status no longer exists"
+        if why := _job_refusal(db, t, {"status": value}, run):
+            return f"could not set status to {_label_status(db, value)}: {why}"
         completing = value == "completed"
         if gate is not None:
             try:
@@ -994,12 +1015,16 @@ def _move_to_project(db: Session, t: models.Task, spec: dict, res: Result, run: 
         # Same reason create_task refuses a copy: the other project's people
         # would see a task that was hidden from them. A person can move it.
         return f"could not move to {project.name}: the task is restricted, so a rule does not move it to another project"
-    if old != pid and any((d.access_level or "org") != "org" for d in _live_descendants(db, [t.id])):
+    under = _live_descendants(db, [t.id]) if old != pid else []
+    if any((d.access_level or "org") != "org" for d in under):
         # A restricted SUBTASK goes too (its own project, or through this
         # one): the same widening, refused the same way - a manual move takes
         # someone who may open each restricted row up (tasks.
         # _require_open_up_for_move); a rule has no such person.
         return f"could not move to {project.name}: a subtask is restricted, so a rule does not move it to another project"
+    for row in [t] + [d for d in under if old and (d.project_id or "") == old]:
+        if why := _job_refusal(db, row, {"project_id": pid, "section_id": sid if row is t else ""}, run):
+            return f"could not move to {project.name}: {why}"
     if old != pid:
         values = t.custom_field_values or {}
         missing = _newly_missing_required(db, t, old, values, pid, values)
@@ -1015,7 +1040,7 @@ def _move_to_project(db: Session, t: models.Task, spec: dict, res: Result, run: 
         res.changed["team_id"] = ""
         if old:
             now = now_iso()
-            for d in _live_descendants(db, [t.id]):
+            for d in under:
                 if (d.project_id or "") == old:
                     # The task's own move is recorded by the engine pass; each
                     # subtask's goes on its own history (Oct 22 2026).
@@ -1172,19 +1197,23 @@ def run_for_change(db: Session, t: models.Task, *, event: str, before: dict,
         if _reads_a_formula(db, rule, company_cache):
             continue
         queued = len(res.after_commit)
+        lines: list = []
+        later: list = []   # the lines of what only happens after the commit
         try:
             if not _matches_trigger(trigger, event, before, after, completing=completing, today=today):
                 continue
             if not conditions_ok(rule.conditions if isinstance(rule.conditions, list) else [], after):
                 continue
             run = _RunCtx(rule=rule, actor=actor, ref={}, budget=budget, fallbacks=fallbacks)
-            lines = []
             for action in (rule.actions or []):
+                waiting = len(res.after_commit)
                 line = _apply_action(db, t, action, res, today=today, gate=gate,
                                      prev_status=before["status"], prev_completed=before["completed"],
                                      run=run, company_cache=company_cache)
                 if line:
                     lines.append(line)
+                    if len(res.after_commit) > waiting:
+                        later.append(line)
             if not lines:
                 continue
             run.ref["id"] = _record(db, rule, t, event=event, lines=lines)
@@ -1193,6 +1222,15 @@ def run_for_change(db: Session, t: models.Task, *, event: str, before: dict,
         except Exception as e:   # a rule must never break the edit that triggered it
             # ...nor leave half of itself to run after the commit.
             del res.after_commit[queued:]
+            did = [ln for ln in lines if ln not in later]
+            if did:
+                # What it already wrote is on the task and is saved with the
+                # person's edit: the run and the task's history say so.
+                did.append(f"could not finish: {str(e)[:200]}")
+                _record(db, rule, t, event=event, lines=did)
+                res.applied.extend(f"{rule.name}: {ln}" for ln in did)
+                res.rule_ids.append(rule.id)
+                continue
             db.add(models.TaskAutomationRun(
                 id=gen_id(), rule_id=rule.id, rule_name=rule.name or "", task_id=t.id,
                 task_code=t.code or "", task_title=t.title or "",
@@ -1252,9 +1290,11 @@ def run_scheduled(db: Session, today_iso: str) -> int:
     scan_budget: dict = {}   # company -> create_task budget for this whole call (MAX_CREATES_PER_SCAN)
     per_task: dict = {}      # task id -> tasks created from it this call, every rule (MAX_CREATES_PER_TASK)
     formula_cache: dict = {}
-    for rule in rules:
+
+    def scan(rule) -> None:
+        nonlocal fired
         if _reads_a_formula(db, rule, formula_cache):
-            continue
+            return
         try:
             offset = int((rule.trigger or {}).get("value") or 0)
         except (TypeError, ValueError):
@@ -1270,7 +1310,7 @@ def run_scheduled(db: Session, today_iso: str) -> int:
                         (models.Task.deleted_at == "") | (models.Task.deleted_at.is_(None)))
                 .all())
         if not rows:
-            continue
+            return
         done = {k for (k,) in db.query(models.TaskAutomationRun.dedupe_key)
                 .filter(models.TaskAutomationRun.rule_id == rule.id,
                         models.TaskAutomationRun.dedupe_key.like(f"{rule.id}:%:{target}")).all()}
@@ -1442,4 +1482,20 @@ def run_scheduled(db: Session, today_iso: str) -> int:
                         f"they run on the next scan"),
                 dedupe_key="", at=now_iso()))
             db.commit()
+
+    for rule in rules:
+        rule_id = rule.id
+        try:
+            scan(rule)
+        except Exception as e:   # noqa: BLE001 - one rule never stops the ones after it (01/01/2027)
+            db.rollback()
+            logging.getLogger(__name__).warning("task automation: rule %s failed on the clock: %s", rule_id, e)
+            # Said once a day in the Runs panel, not on every hourly scan.
+            key, R = f"{rule_id}:failed:{today.isoformat()}", models.TaskAutomationRun
+            if db.query(R.id).filter(R.rule_id == rule_id, R.dedupe_key == key).first() is None:
+                db.add(R(id=gen_id(), rule_id=rule_id, rule_name=rule.name or "", task_id="", task_code="",
+                         task_title="", trigger_type="due_date_arrives", event="scheduled", actions=[],
+                         status="error", detail=f"this rule could not run: {str(e)[:400]}", dedupe_key=key,
+                         at=now_iso()))
+                db.commit()
     return fired

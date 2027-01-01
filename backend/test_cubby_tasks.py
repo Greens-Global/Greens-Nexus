@@ -1796,3 +1796,125 @@ def test_a_finished_task_stays_finished_through_the_change(world):
     s = world.sync()
     assert (s["created"], s["reopenedFromCubby"], s["completedFromCubby"]) == (0, 0, 0)
     assert _tasks()["task_1"].completed
+
+
+# ── The December review of Tasks (12/31/2026) ────────────────────────────────
+
+def _statements(world):
+    """How many statements one sync sends."""
+    from sqlalchemy import event
+    import database
+    seen = []
+
+    def count(*_a):
+        seen.append(1)
+    world.save_open()
+    event.listen(database.engine, "before_cursor_execute", count)
+    try:
+        s = cubby_tasks.after_sync([FAC])
+    finally:
+        event.remove(database.engine, "before_cursor_execute", count)
+    assert s["errors"] == []
+    return len(seen), s
+
+
+def test_a_sync_costs_the_same_however_many_tasks_were_ever_closed(world):
+    """It read every link ever made again, one at a time, after every save."""
+    counts = []
+    for old in (0, 400):
+        db = SessionLocal()
+        for i in range(old):
+            db.add(models.CubbyTaskLink(task_id=f"old_{i}", status="COMPLETED", facility_id=FAC, nexus_task_id="gone",
+                                        created_at="2026-11-01", updated_at="2026-11-01", last_seen_at="2026-11-01"))
+        db.commit()
+        db.close()
+        tids = [f"n{old}_{i}" for i in range(6)]
+        for tid in tids:
+            world.api_open[tid] = _api_task(tid, f"Task {tid}")
+            world.wh[tid] = _wh_task(tid, f"Task {tid}", people=["Amy Bolanos"])
+        world.sync()
+        for tid in tids[:3]:                                  # three closed in Cubby, three still open
+            world.api_open.pop(tid)
+            world.wh[tid].update(status="COMPLETED", completed_at="2026-12-30T08:00:00")
+        n, s = _statements(world)
+        assert s["completedFromCubby"] == 3
+        for tid in tids[3:]:
+            world.api_open.pop(tid)
+            world.wh[tid].update(status="COMPLETED", completed_at="2026-12-30T08:00:00")
+        world.sync()
+        counts.append(n)
+    assert counts[1] <= counts[0] + 3
+
+
+def test_a_task_closed_long_ago_still_reopens_from_cubby(world):
+    world.api_open = {"t1": _api_task("t1", "Call")}
+    world.wh = {"t1": _wh_task("t1", "Call", people=["Amy Bolanos"])}
+    world.sync()
+    row = world.api_open.pop("t1")
+    world.wh["t1"].update(status="COMPLETED", completed_at="2026-11-02T08:00:00")
+    world.sync()
+    assert _tasks()["t1"].completed and _link("t1").status == "COMPLETED"
+    world.api_open["t1"] = row
+    world.wh["t1"].update(status="OPEN", completed_at=None)
+    s = world.sync()
+    assert s["reopenedFromCubby"] == 1 and not _tasks()["t1"].completed and len(_tasks()) == 1
+
+
+def _repeating(world):
+    world.api_open = {"t1": _api_task("t1", "Walk the lot", due="2026-12-30")}
+    world.wh = {"t1": _wh_task("t1", "Walk the lot", people=["Amy Bolanos"])}
+    world.sync()
+    db = SessionLocal()
+    t = db.query(models.Task).filter(models.Task.cubby_task_id == "t1").first()
+    update_task(t.id, TaskUpdate(recurrence={"freq": "daily"}), BackgroundTasks(), OWNER_USER, db)
+    return db, t
+
+
+def test_a_task_closed_as_missed_is_never_completed_in_cubby(world):
+    from routers.tasks import spawn_scheduled_occurrences
+    db, t = _repeating(world)
+    try:
+        assert len(spawn_scheduled_occurrences(db, "2026-12-31")) == 1
+        db.refresh(t)
+        assert t.status == "missed" and t.completed
+        assert _link("t1").push_status == ""
+        # Done late after all: now it is work somebody did.
+        update_task(t.id, TaskUpdate(status="completed"), BackgroundTasks(), OWNER_USER, db)
+        assert _link("t1").push_status == "COMPLETED"
+    finally:
+        db.close()
+
+
+def test_a_missed_task_opened_again_has_nothing_to_send(world):
+    from routers.tasks import spawn_scheduled_occurrences
+    db, t = _repeating(world)
+    try:
+        spawn_scheduled_occurrences(db, "2026-12-31")
+        db.refresh(t)
+        update_task(t.id, TaskUpdate(completed=False), BackgroundTasks(), OWNER_USER, db)
+        assert _link("t1").push_status == ""
+        update_task(t.id, TaskUpdate(completed=True), BackgroundTasks(), OWNER_USER, db)
+        assert _link("t1").push_status == "COMPLETED"
+    finally:
+        db.close()
+
+
+def test_notes_cut_short_halfway_are_not_posted_again(world, monkeypatch):
+    from routers import task_util
+    world.api_open = {"t1": _api_task("t1", "Call")}
+    world.wh = {"t1": _wh_task("t1", "Call", people=["Amy Bolanos"])}
+    world.sync()
+    world.notes = [_note("1", "t1", "first"), _note("2", "t1", "second")]
+    real = task_util.create_comment
+
+    def stops(db, t, **kw):
+        if "second" in kw["body"]:
+            raise RuntimeError("the worker was restarted")
+        return real(db, t, **kw)
+    monkeypatch.setattr(task_util, "create_comment", stops)
+    world.sync()
+    monkeypatch.setattr(task_util, "create_comment", real)
+    world.sync()
+    world.sync()
+    tid = _tasks()["t1"].id
+    assert [b.split("\n")[1] for _, b in _comments(tid)] == ["first", "second"]

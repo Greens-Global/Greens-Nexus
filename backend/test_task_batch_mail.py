@@ -363,6 +363,180 @@ class BulkTests(BatchCase):
         task_notify.queue_bulk_assignments(self.db, NEIL, {SAGAR: [self._task()]})
         self.assertEqual(self._pending(), [])
 
+class OneTaskBatchTests(BatchCase):
+    """A batch about one task (the 01/01/2027 review): a reply to it is a
+    comment on that task. Several tasks: the reply has nowhere to go."""
+    MAILBOX = "tasks@greensglobal.com"
+
+    def setUp(self):
+        super().setUp()
+        task_notify._send_one = self._real_send
+        task_notify.save_settings(self.db, {"inboundEnabled": True, "inboundMailbox": self.MAILBOX}, "t")
+        self.mails = []
+        real = task_notify.graph_mail.send_mail
+        self.addCleanup(setattr, task_notify.graph_mail, "send_mail", real)
+        task_notify.graph_mail.send_mail = lambda **kw: (self.mails.append(kw), {
+            "messageId": "m", "conversationId": "conv", "internetMessageId": "<sent@x>"})[1]
+        for m in (models.NexusEmployee, models.TaskInboundEmail, models.NexusNotification, models.TaskComment):
+            self.db.query(m).delete()
+        self.db.add(models.NexusEmployee(id=gen_id(), first_name="Sagar", work_email=SAGAR, status="active"))
+        self.db.commit()
+        self.addCleanup(lambda: (self.db.query(models.NexusEmployee).delete(), self.db.commit()))
+
+    def _reply(self, **kw):
+        import task_inbound
+        return task_inbound.ingest_message(self.db, {"inboundEnabled": True, "inboundMailbox": self.MAILBOX}, {
+            "id": gen_id(), "subject": "Re: [Greens Global] - Task Updates", "conversationId": "conv",
+            "from": {"emailAddress": {"address": SAGAR}}, "internetMessageId": f"<{gen_id()}@x>",
+            "toRecipients": [{"emailAddress": {"address": self.mails[-1]["reply_to"]}}],
+            "internetMessageHeaders": [{"name": "In-Reply-To", "value": "<sent@x>"}],
+            "body": {"content": "<div>It arrived.</div>"}, **kw})
+
+    def test_a_reply_to_a_batch_about_one_task_lands_on_it(self):
+        t = self._task()
+        self._event(t, "commented", comment_body="<p>Did the part arrive?</p>")
+        self._event(t, "commented", comment_body="<p>Need it Friday</p>")
+        self._flush()
+        self.assertEqual(self._reply(), "posted")
+        self.assertEqual(self.db.query(models.TaskComment).one().task_id, t.id)
+        # Still the one batch: its key is the one the stale-claim check reads.
+        self.assertTrue(self.db.query(models.TaskEmailLog).one().idempotency_key.startswith(":batch:"))
+
+    def test_a_reply_to_several_tasks_is_said_to_be_unposted_once(self):
+        for i in range(2):
+            self._event(self._task(title=f"Secret {i}"), "assigned")
+        self._flush()
+        self.assertEqual(self.mails[-1]["reply_to"], self.MAILBOX)
+        self.assertEqual([self._reply(), self._reply()], ["rejected", "rejected"])
+        [n] = self.db.query(models.NexusNotification).filter_by(recipient=SAGAR).all()
+        self.assertEqual(n.title, "Your Email Reply Was Not Posted")
+        self.assertNotIn("Secret", n.body)
+        self.assertEqual(self.db.query(models.TaskComment).count(), 0)
+
+    def test_an_import_names_no_one_task(self):
+        t = self._task()
+        task_notify._enqueue(self.db, recipient=SAGAR, role="assignee", task_id=t.id, event_type="created",
+                             actor_email=NEIL, payload={"import_summary": "Neil imported 9 tasks into P"})
+        self._flush()
+        self.assertEqual(self.mails[-1]["reply_to"], self.MAILBOX)
+
+
+class EventDayTests(BatchCase):
+    """An email's Assigned / Completed day is the reader's own (the
+    01/01/2027 review): the stored time is UTC."""
+    EVENING = "2026-09-22T01:30:00+00:00"       # 6:30 PM on 09/21 in California, 7:00 AM on 09/22 in India
+
+    def _zone(self, tz):
+        self.db.add(models.NexusEmployee(id=gen_id(), first_name="S", work_email=SAGAR, status="active", time_zone=tz))
+        self.db.commit()
+        self.addCleanup(lambda: (self.db.query(models.NexusEmployee).delete(), self.db.commit()))
+
+    def _day(self):
+        import re
+        return re.search(r"Assigned</td><td[^>]*>([^<]+)", self.sent[-1]["html"]).group(1)
+
+    def _at_once(self):
+        from unittest import mock
+
+        class Evening(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return datetime.fromisoformat(EventDayTests.EVENING).astimezone(tz)
+        t = self._task(priority="urgent")
+        with mock.patch.object(task_notify, "datetime", Evening):
+            self._event(t, "assigned")
+
+    def test_an_evening_in_california_is_that_day(self):
+        self._zone("America/Los_Angeles")
+        self._at_once()
+        self.assertEqual(self._day(), "09/21/2026")
+
+    def test_the_same_moment_in_india_is_the_next(self):
+        self._zone("Asia/Kolkata")
+        self._at_once()
+        self.assertEqual(self._day(), "09/22/2026")
+
+    def test_a_batch_of_one_says_when_it_happened_not_when_it_was_sent(self):
+        self._zone("America/Los_Angeles")
+        self._event(self._task(), "assigned")
+        self.db.query(models.TaskEmailQueue).one().created_at = self.EVENING
+        self.db.commit()
+        self._flush()
+        self.assertEqual(self._day(), "09/21/2026")
+
+
+class CustomStatusBadgeTests(BatchCase):
+    def _badge(self, color):
+        import re
+        self.db.query(models.TaskCustomStatus).delete()
+        s = models.TaskCustomStatus(id=gen_id(), label="Waiting <On> Vendor", color=color, position=0, project_ids=[])
+        self.db.add(s)
+        self.db.commit()
+        self.addCleanup(lambda: (self.db.query(models.TaskCustomStatus).delete(), self.db.commit()))
+        for event, kw in (("assigned", {}), ("completed", {}), ("modified", {"update_kind": "Title changed"}),
+                          ("mentioned", {"mentioned": [SAGAR], "comment_body": "<p>x</p>"})):
+            self._event(self._task(priority="urgent", status=s.id), event, **kw)
+        self.assertEqual(len([m for m in self.sent if m["recipient"] == SAGAR]), 4)
+        for m in self.sent:
+            self.assertNotIn(s.id[:8], m["html"].lower())
+            self.assertIn("Waiting &lt;On&gt; Vendor", m["html"])
+        return re.search(r"border-radius:999px;background:([^;]+);color:([^;]+);", self.sent[0]["html"]).groups()
+
+    def test_the_badge_has_the_name_and_color_people_gave_it(self):
+        self.assertEqual(self._badge("#7C3AED"), ("#7c3aed1a", "#7c3aed"))
+
+    def test_a_color_that_is_not_one_reads_as_gray(self):
+        self.assertEqual(self._badge("red' onclick='x"), ("#6b72801a", "#6b7280"))
+
+
+class BulkCompletionTests(BatchCase):
+    """Neil, 01/01/2027: completing tasks in bulk sends ONE grouped email per
+    person - nobody was told before."""
+    def _complete(self, tasks, by=SAGAR):
+        from routers import tasks as T
+        T.bulk_update(T.BulkUpdate(ids=[t.id for t in tasks], patch={"completed": True}),
+                      user={"email": by, "level": 3}, db=self.db)
+        self.db.expire_all()
+
+    def test_one_email_for_the_lot_and_none_for_who_did_it(self):
+        self._complete([self._task(title=f"Done {i}", follower_emails=[NEIL, SAGAR]) for i in range(3)])
+        self.assertEqual(self.sent, [])                                  # it waits with the rest of the hour
+        self.assertEqual({(q.recipient, q.event_type) for q in self._pending()}, {(NEIL, "completed")})
+        self._flush()
+        self.assertEqual([s["recipient"] for s in self.sent], [NEIL])
+        for i in range(3):
+            self.assertIn(f"Done {i}", self.sent[0]["html"])
+
+    def test_only_the_tasks_this_batch_finished(self):
+        was = self._task(title="Already done")
+        was.completed, was.status = True, "completed"
+        self.db.commit()
+        self._complete([was, self._task(title="New")])
+        self.assertEqual(len(self._pending()), 1)
+
+    def test_settings_and_mutes_are_kept(self):
+        import task_notify_prefs
+        quiet, heard = self._task(title="Muted"), self._task(title="Heard")
+        task_notify_prefs.mute_task(self.db, NEIL, quiet.id)
+        self._complete([quiet, heard])
+        self.assertEqual([q.task_id for q in self._pending()], [heard.id])
+        self.db.query(models.TaskEmailQueue).delete()
+        task_notify.save_settings(self.db, {"enabledEvents": {"completed": False}}, "test")
+        self._complete([self._task(title="Off")])
+        self.assertEqual(self._pending(), [])
+
+    def test_a_cubby_task_stays_with_the_briefing(self):
+        t = self._task(title="From Cubby", assignee=OTHER, follower_emails=[NEIL], cubby_task_id="c-1")
+        t.created_by = "cubby@nexus"
+        self.db.commit()
+        self._complete([t])
+        self.assertEqual([q.recipient for q in self._pending() if q.recipient == NEIL], [])
+
+    def test_batching_off_still_sends_one_each(self):
+        task_notify.save_settings(self.db, {"batchWindowMinutes": 0}, "test")
+        self._complete([self._task(title=f"Done {i}") for i in range(3)])
+        self.assertEqual([s["recipient"] for s in self.sent], [NEIL])
+
 
 if __name__ == "__main__":
     unittest.main()

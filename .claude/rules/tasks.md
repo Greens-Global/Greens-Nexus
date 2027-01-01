@@ -133,3 +133,35 @@ paths:
   may review the job sets or takes back Verified on a punch item - asked in
   Tasks' own write paths through `construction_tasks.guard_task_change`, one
   extra statement and only for a task with a project and a section.
+- **Tasks, the 01/01/2027 review (Neil: "Fix all these issues").** His
+  decisions, and the rules the fixes settled - keep them.
+  MOVING ONE DATE OF A REPEATING TASK NEVER MOVES ITS SCHEDULE (Neil: "keep the
+  original schedule"): `scheduledOn` on the rule, set by one listener on
+  `Task.due_on` (`tasks._keep_schedule`), so every path that moves a date is
+  covered; the next copy is counted from it, and `recurrence.js` mirrors it. A
+  NEW rule starts from the date the task has. A rule is checked before it is
+  stored (`_check_recurrence`) and each series rolls on its own, logged when it
+  fails. A date proposed or approved keeps the series' order, as an edit does.
+  A TEMPLATE SAVED FROM A PRIVATE TASK (or holding a private subtask) IS ITS
+  MAKER'S ALONE, a manager's neither, and the tasks made from it are private
+  (`task_config.template_open_to`; the mark is never taken from a request).
+  AN APPROVER WHO CANNOT OPEN A TASK may still answer its date question, in
+  Approvals: who asks, the title and the two dates, nothing else
+  (`respond_due`; 404 for everybody else). FINISHING TASKS IN BULK sends each
+  person ONE "completed" email (`task_notify.notify_bulk_completed`). A Missed
+  task is closed, never counted as Completed and never told to Cubby as done.
+  A task pushed by the one it waits on is not asked about; a move held for
+  approval pushes nothing until it is approved.
+  WHO CAN SEE A TASK is said by `shareRules.taskSight`, the server's own rule -
+  never guessed from its project or collaborators; managers see every task, so
+  the words name them. Sharing changes ONE person at a time (`PUT` / `DELETE
+  /task-projects/{id}/members/{email}`), never the whole list. An outside guest
+  gets only the teams, fields and forms of their own projects and tasks
+  (`task_util.guest_reach`).
+  In the browser a save on its way is laid over whatever the server sends
+  (`TasksContext` `layEdits`) and one task's saves go out in order - never write
+  a row to the store around it. Duplicate in the batch bar is the import engine
+  (`source: "copy"`), a new manual order is one call (`PUT /tasks/order`).
+  Someone with view-only access is offered no Complete, editor, drag or
+  checkbox. A reply to a Nexus email nobody reads rings its writer one bell
+  (`task_inbound._tell_unmatched`).

@@ -6,7 +6,7 @@
 import { Fragment, Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, Plus, List as ListIcon, Columns3, Calendar as CalIcon, LayoutDashboard, Paperclip, Circle, CheckCircle2, XCircle, CornerDownRight, Check, Minus, Clock, Palette, Sun, Hourglass, FolderOpen, Send } from 'lucide-react';
 import { useTasks } from './TasksContext';
-import { EMPTY_FILTER, matchesFilter, sortTasks, groupTasks, taskIdFromUrl, clearTaskIdFromUrl, personScoped, rootParent, effectiveProjectId, taskExportRows, taskAssignees, fmtDate, todayISO, fieldsForProject, waitingOnOthers } from './lib';
+import { EMPTY_FILTER, drillFilters, matchesFilter, sortTasks, groupTasks, taskIdFromUrl, clearTaskIdFromUrl, personScoped, rootParent, effectiveProjectId, taskExportRows, taskAssignees, fmtDate, todayISO, fieldsForProject, waitingOnOthers } from './lib';
 import { projectOptions } from './myTasksProjectOptions';
 import { NX, FONT, btn, CONTROL_H, CONTROL_FS, PRIORITY_META, input as inputStyle, isMissed, MISSED_TITLE } from './theme';
 import { Avatar, EmptyState, useIsMobile, DateField, TaskCountBadges, SearchSelect, ExportMenu, usePeople, EmptyMark, ExternalTag } from './components';
@@ -396,7 +396,9 @@ export default function MyTasksView({ onNavigate, actions }) {
   // status asks for it - so those two ask for every status they counted.
   const goFiltered = (patch) => {
     const everyStatus = patch.statuses || patch.due ? {} : { statuses: [...new Set(allMine.map((t) => t.status))] };
-    setFilters({ ...EMPTY_FILTER, ...everyStatus, ...patch }); setView('list');
+    // Everything here is mine already, so a bar for Bob is the work Bob and I
+    // share (a bar for me is all of it).
+    setFilters({ ...drillFilters({ ...EMPTY_FILTER, assigneeIds: [myEmail] }, { ...everyStatus, ...patch }), assigneeIds: [] }); setView('list');
   };
   // A saved view brings its filters and sort with it. The list of saved views
   // is shared with the project lists, so a grouping or a view My Tasks does not

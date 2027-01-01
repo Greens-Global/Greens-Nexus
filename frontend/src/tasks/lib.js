@@ -20,10 +20,33 @@ export const EMPTY_FILTER = {
   fromTicket: false,
   // Only tasks that came in from Cubby - Task.cubbyTaskId (12/09/2026).
   fromCubby: false,
+  // Also on the task, with the person `assigneeIds` already names (01/01/2027):
+  // My Tasks' "Tasks by Assignee" opens what I share with Bob, not all of mine.
+  sharedWithIds: [],
   // {fieldId: [selectedOptionId, ...]} - only select-type fields are filterable;
   // a free-text or number field has no bounded option list to offer.
   customFields: {},
 };
+
+/** How many choices the Filters menu holds: its button's count, its Clear
+ *  button and the phone's badge, all from here. A locked project and a hidden
+ *  Assignee are not choices made there. */
+export function activeFilterCount(f, { lockedProjectId = null, hideAssignee = false } = {}) {
+  const n = (v) => (Array.isArray(v) ? v.length : 0);
+  return (hideAssignee ? 0 : n(f.assigneeIds)) + n(f.sharedWithIds) + n(f.collaboratorIds) + n(f.statuses) + n(f.priorities)
+    + (lockedProjectId ? 0 : n(f.projectIds)) + n(f.teamIds) + n(f.tags) + (f.fromTicket ? 1 : 0) + (f.fromCubby ? 1 : 0)
+    + Object.values(f.customFields || {}).reduce((sum, v) => sum + n(v), 0);
+}
+
+/** The filters a Dashboard tile or bar opens the list with: the screen's own
+ *  scope (`base` - a person's tasks, or nothing) and the slice clicked. On one
+ *  person's tasks a bar for somebody else is the work the two share. */
+export function drillFilters(base, patch = {}) {
+  const own = base.assigneeIds || [];
+  if (!own.length || !patch.assigneeIds?.length) return { ...base, ...patch };
+  const { assigneeIds, ...rest } = patch;
+  return { ...base, ...rest, sharedWithIds: assigneeIds.filter((e) => !own.includes(e)) };
+}
 
 /** Is a search or a filter narrowing this list (12/16/2026)? What an empty
  *  list says depends on it: "No Tasks Yet - create your first" is for a list
@@ -203,6 +226,25 @@ export function personScoped(tasks, f) {
   return flat ? (tasks || []).filter((t) => !isSection(t)) : topLevel(tasks);
 }
 
+// What a search looks in: the title, the code, the labels and the description's
+// WORDS - never its markup, where a picture's address made "storage" match
+// every task with a screenshot. Worked out once per task row (a changed task is
+// a new row), so a keystroke over the whole workspace strips nothing.
+const ENTITY = { '&nbsp;': ' ', '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'" };
+const wordsOf = (html) => String(html || '')
+  .replace(/<(?:br|hr|img|\/?(?:p|div|li|ul|ol|h[1-6]|blockquote|pre|table|tr|t[dh]))\b[^>]*>/gi, ' ')
+  .replace(/<\/?[a-z][^>]*>/gi, '')
+  .replace(/&(?:nbsp|amp|lt|gt|quot|#39);/g, (e) => ENTITY[e]);
+const searchable = new WeakMap();   // task row -> its words, lowercased
+function searchText(task) {
+  let words = searchable.get(task);
+  if (words === undefined) {
+    words = [task.title, task.code, wordsOf(task.description), ...(task.tags || [])].join(' ').toLowerCase();
+    searchable.set(task, words);
+  }
+  return words;
+}
+
 // `formulaMatch(task, fieldId, wanted)` (optional): how a FORMULA column's
 // filter is answered - its value is computed (tasks/formula.js), not stored,
 // so only the caller holding the formula engine can say. It returns
@@ -212,6 +254,7 @@ export function matchesFilter(task, f = EMPTY_FILTER, taskById = null, formulaMa
   // what "show me Ana's work" means once a task can have several assignees,
   // and it is what makes My Tasks list work you share rather than only lead.
   if (f.assigneeIds?.length && !taskAssignees(task).some((e) => f.assigneeIds.includes(e))) return false;
+  if (f.sharedWithIds?.length && !taskAssignees(task).some((e) => f.sharedWithIds.includes(e))) return false;
   if (f.collaboratorIds?.length && !f.collaboratorIds.some((em) => (task.followerIds || []).includes(em))) return false;
   if (f.statuses?.length && !f.statuses.includes(task.status)) return false;
   if (f.priorities?.length && !f.priorities.includes(task.priority)) return false;
@@ -248,9 +291,7 @@ export function matchesFilter(task, f = EMPTY_FILTER, taskById = null, formulaMa
   }
   if (!dueMatches(task, f.due || 'any', f.dueFrom, f.dueTo)) return false;
   if (f.search) {
-    const q = f.search.toLowerCase();
-    const hay = [task.title, task.code, task.description, ...(task.tags || [])].join(' ').toLowerCase();
-    if (!hay.includes(q)) return false;
+    if (!searchText(task).includes(f.search.toLowerCase())) return false;
   }
   return true;
 }
@@ -598,8 +639,35 @@ export function reorderedPositions(ordered, id, toIndex) {
     .filter((p) => Number(ordered.find((t) => t.id === p.id).position) !== p.position);
 }
 
+/** Where a task dropped into a manually sorted list goes: [{ id, position }]
+ *  for it and for any row beside it that has to move to make room. `ordered`
+ *  is the list as shown, smallest position first, without the dropped task;
+ *  `at` is the place it lands. Usually that is the one row, halfway between
+ *  its neighbors. Rows that share a position (older tasks all hold 0) leave
+ *  nothing halfway, so the fewest rows on one side are spaced out with it. */
+export function placedPositions(ordered, id, at) {
+  const pos = (t) => Number(t?.position) || 0;
+  const row = [...ordered.slice(0, at), { id }, ...ordered.slice(at)];
+  const fit = (lo, hi) => {
+    const before = lo > 0 ? pos(row[lo - 1]) : null;
+    const after = hi < row.length - 1 ? pos(row[hi + 1]) : null;
+    const n = hi - lo + 1;
+    const step = before !== null && after !== null ? (after - before) / (n + 1) : 1;
+    const first = before !== null ? before + step : after !== null ? after - n : 0;
+    const out = row.slice(lo, hi + 1).map((t, i) => ({ id: t.id, position: first + i * step }));
+    const all = [before, ...out.map((p) => p.position), after].filter((v) => v !== null);
+    return all.every((v, i) => i === 0 || v > all[i - 1]) ? out : null;
+  };
+  for (let k = 0; ; k++) {
+    const up = Math.max(0, at - k), down = Math.min(row.length - 1, at + k);
+    const hit = fit(up, at) || fit(at, down) || (k >= row.length ? fit(0, row.length - 1) : null);
+    if (hit) return hit;
+  }
+}
+
 /** The create body for a copy of task `t` - Duplicate in the task drawer's
- *  menu and in the batch bar (Oct 13 2026). Copies what the task IS: title
+ *  menu (Oct 13 2026). The batch bar's copies are made by the server, which
+ *  keeps the same things (task_import._copy_rows) - change both together. Copies what the task IS: title
  *  ("(copy)" added), description, project/also-in/team/section, assignees,
  *  collaborators, dates, priority, labels, estimate, milestone, custom
  *  fields. Not its history - comments, attachments, activity, time logged -
@@ -634,6 +702,15 @@ export function duplicateTaskData(t, overrides = {}) {
 /** Every project a task is in: its own, then any it is "also in". */
 export const taskProjectIdsOf = (task) =>
   [...new Set([task?.projectId, ...(task?.projectIds || [])].filter(Boolean))];
+
+/** The change that gives `task` the repeat rule `rec`. A rule makes an open
+ *  task Recurring, and taking it off puts a Recurring one back to Not Started.
+ *  A finished or missed one sends the rule alone: any status but Completed
+ *  reads as reopening it (the server's _resolve_completed). */
+export const recurrencePatch = (task, rec) => (task.completed ? { recurrence: rec } : {
+  recurrence: rec,
+  status: rec?.freq ? 'recurring' : (task.status === 'recurring' ? 'not_started' : task.status),
+});
 
 /** The custom fields a task shows (Oct 13 2026): every field that is a column
  *  in ANY project the task is in - Property on IT Support shows on an IT
@@ -1283,6 +1360,11 @@ export async function externalizeInlineImages(html, upload) {
   return out;
 }
 
+/** A comment's pictures still held inline (pasted into a reply or an edit),
+ *  stored as files, the comment pointing at them - never megabytes of picture
+ *  in its text. One that could not be stored stays inline. */
+export const storeInlineImages = (html) => externalizeInlineImages(html, async (file) => ({ url: await storeTaskFile(file) }));
+
 export async function uploadTaskAttachment(taskId, file, extra = {}, onProgress) {
   const size = `${Math.max(1, Math.round(file.size / 1024))} KB`;
   const kind = attachmentKindOf(file);
@@ -1345,6 +1427,14 @@ export async function uploadFilesToTask(taskId, files) {
   return failed;
 }
 
+/** What to tell someone whose task was made but some of its subtasks were
+ *  not: each one named ([{ title, error }]), so it can be added again. */
+export function notAddedText(failed) {
+  const names = failed.map((x) => `"${x.title}"`).join(', ');
+  const why = failed.find((x) => x.error)?.error;
+  return `The task was created, but ${failed.length === 1 ? 'this subtask was' : `${failed.length} subtasks were`} not added: ${names}.${why ? ` ${why}` : ''} Open the task and add ${failed.length === 1 ? 'it' : 'them'} again under Subtasks.`;
+}
+
 /** What to tell someone whose task saved but some files did not attach. */
 export function notAttachedText(failed, verb = 'created') {
   const names = failed.map((x) => `"${x.name}"`).join(', ');
@@ -1405,6 +1495,10 @@ export function taskIdFromUrl() {
  * with no words is a document, so this is stricter than RichDescription's
  * isEmptyDoc. An unchanged description must not save (11/17/2026). */
 const blankDoc = (html) => /^(?:<p>\s*<\/p>)*$/.test(String(html || ''));
+/** Nothing in it at all: no words and no picture. What a comment box goes by -
+ *  a screenshot says something without a word (isEmptyDoc reads words only). */
+export const isBlankDoc = (html) => !/<img\b[^>]*?\ssrc\s*=\s*["']?[^"'\s>]/i.test(String(html || ''))
+  && !String(html || '').replace(/<[^>]*>/g, '').trim();
 export const sameDoc = (a, b) => String(a || '') === String(b || '') || (blankDoc(a) && blankDoc(b));
 
 /** Take ?task= off the address once a view has read it (11/17/2026). Left

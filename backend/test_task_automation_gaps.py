@@ -57,7 +57,7 @@ TODAY = task_automation.business_today()
 _CLEAR = (models.Task, models.TaskComment, models.TaskActivity, models.TaskProject, models.TaskSection,
           models.TaskAutomationRule, models.TaskAutomationRun, models.TaskNotification, models.NexusEmployee,
           models.TaskCustomField, models.TaskEmailQueue, models.TaskEmailLog, models.TaskNotifyPref,
-          models.NexusSetting, models.NexusNotification)
+          models.NexusSetting, models.NexusNotification, models.TaskCustomStatus, models.ConstructionProject)
 
 
 class GapsTests(unittest.TestCase):
@@ -860,6 +860,104 @@ class GapsTests(unittest.TestCase):
         task_automation.run_scheduled(self.db, TODAY.isoformat())
         self.assertEqual(self._row(t["id"]).tags or [], [])
         self.assertEqual(len(self._runs()), 1)
+
+    # ── one rule's trouble stays its own (the Tasks review, 01/01/2027) ─────
+    def _stored(self, name, trigger, actions):
+        """A rule written before the days had a limit."""
+        r = models.TaskAutomationRule(id=gen_id(), name=name, trigger=trigger, conditions=[], actions=actions,
+                                      enabled=True, created_at=f"2026-01-0{1 + self.db.query(models.TaskAutomationRule).count()}")
+        self.db.add(r)
+        self.db.commit()
+        return r.id
+
+    def _plain(self, **kw):
+        t = create_task(TaskCreate(title="Check the roof", **kw), self.bg, user=BOSS, db=self.db)
+        return self.db.get(models.Task, t["id"])
+
+    def test_days_no_calendar_has_are_refused(self):
+        urgent = [{"type": "set_priority", "value": "urgent"}]
+        for trigger, actions in (({"type": "due_date_arrives", "value": 9999999}, urgent),
+                                 ({"type": "due_date_arrives", "value": float("inf")}, urgent),
+                                 ({"type": "created"}, [{"type": "set_due_in_days", "value": 99999999}]),
+                                 ({"type": "created"}, [{"type": "shift_due_days", "value": -99999999}])):
+            with self.assertRaises(HTTPException) as e:
+                self._rule("Bad", trigger, actions)
+            self.assertEqual(e.exception.status_code, 422)
+        self._rule("Fine", {"type": "due_date_arrives", "value": -30}, [{"type": "set_due_in_days", "value": "45"}])
+
+    def test_one_bad_rule_on_the_clock_does_not_stop_the_next(self):
+        bad = self._stored("Bad", {"type": "due_date_arrives", "value": 9999999}, [{"type": "set_priority", "value": "low"}])
+        self._stored("Good", {"type": "due_date_arrives", "value": 0}, [{"type": "set_priority", "value": "urgent"}])
+        t = self._plain(due_on=TODAY.isoformat())
+        for _ in range(2):   # hourly: said once a day
+            task_automation.run_scheduled(self.db, TODAY.isoformat())
+        self.db.refresh(t)
+        self.assertEqual(t.priority, "urgent")
+        run = self.db.query(models.TaskAutomationRun).filter(models.TaskAutomationRun.rule_id == bad).one()
+        self.assertEqual(run.status, "error")
+        self.assertIn("could not run", run.detail)
+
+    def test_a_rule_that_fails_halfway_says_what_it_did(self):
+        rid = self._stored("Half", {"type": "status_changed", "value": ""},
+                           [{"type": "set_priority", "value": "urgent"}, {"type": "add_comment", "value": "Done"},
+                            {"type": "set_due_in_days", "value": 99999999}])
+        t = self._plain()
+        update_task(t.id, TaskUpdate(status="in_progress"), self.bg, user=BOSS, db=self.db)
+        self.db.refresh(t)
+        self.assertEqual((t.status, t.priority), ("in_progress", "urgent"))
+        run = self.db.query(models.TaskAutomationRun).filter(models.TaskAutomationRun.rule_id == rid).one()
+        self.assertEqual((run.status, run.actions[0]), ("partial", "set priority to Urgent"))
+        self.assertTrue(run.actions[1].startswith("could not finish: "))
+        self.assertEqual(len(run.actions), 2)                              # the comment was never posted
+        self.assertEqual(self.db.query(models.TaskComment).count(), 0)
+        said = self.db.query(models.TaskActivity).filter(models.TaskActivity.type == "automation").one()
+        self.assertIn("set priority to Urgent", said.detail)
+        moved = [a for a in self.db.query(models.TaskActivity).all() if (a.field_change or {}).get("field") == "priority"]
+        self.assertEqual([a.actor_email for a in moved], [task_automation.AUTOMATION_ACTOR])
+
+    # ── a job's punch list (Neil, 12/29/2026) ───────────────────────────────
+    def _punch(self):
+        sched, other = self._project("Job"), self._project("Archive")
+        sec = models.TaskSection(id=gen_id(), project_id=sched.id, name="Punch", position=0, created_at=now_iso())
+        ver = models.TaskCustomStatus(id=gen_id(), label="Verified", project_ids=[sched.id], position=0)
+        self.db.add_all([sec, ver, models.ConstructionProject(id=gen_id(), name="Job", task_project_id=sched.id, company_id=COA,
+                                                              punch_section_id=sec.id, verified_status_id=ver.id, deleted_at="")])
+        self.db.commit()
+        t = create_task(TaskCreate(title="Fix the door", project_id=sched.id, section_id=sec.id), self.bg,
+                        user={"email": SAM, "level": 1}, db=self.db)
+        return t["id"], other, ver, sched
+
+    def _urge(self, tid, who):
+        update_task(tid, TaskUpdate(priority="urgent"), self.bg, user=who, db=self.db)
+        self.db.expire_all()
+        run = self.db.query(models.TaskAutomationRun).order_by(models.TaskAutomationRun.at.desc()).first()
+        return self.db.get(models.Task, tid), run
+
+    def test_a_rule_does_not_take_an_item_off_the_punch_list(self):
+        tid, other, _ver, sched = self._punch()
+        self._rule("Mv", {"type": "priority_changed", "value": "urgent"}, [{"type": "move_to_project", "value": {"projectId": other.id}}])
+        t, run = self._urge(tid, {"email": SAM, "level": 1})
+        self.assertEqual((t.priority, t.project_id), ("urgent", sched.id))
+        self.assertIn("could not move to Archive: Only a job manager", run.detail)
+
+    def test_a_rule_does_not_verify_or_finish_a_punch_item(self):
+        tid, _other, ver, _sched = self._punch()
+        for status, why in ((ver.id, "Only a job manager can verify"), ("completed", "Add a photo")):
+            with self.subTest(status):
+                self.db.query(models.TaskAutomationRule).delete()
+                self._rule("St", {"type": "priority_changed", "value": "urgent"}, [{"type": "set_status", "value": status}])
+                t, run = self._urge(tid, {"email": SAM, "level": 1})
+                self.assertEqual((t.priority, t.status, t.completed), ("urgent", "not_started", False))
+                self.assertIn(why, run.detail)
+                update_task(tid, TaskUpdate(priority="low"), self.bg, user=BOSS, db=self.db)
+
+    def test_a_rule_fired_by_the_job_manager_may(self):
+        tid, other, _ver, _sched = self._punch()
+        self.db.query(models.NexusEmployee).filter(models.NexusEmployee.work_email == BOSS["email"]).update({"company": COA})
+        self.db.query(models.ConstructionProject).update({"manager_emails": [BOSS["email"]]})
+        self.db.commit()
+        self._rule("Mv", {"type": "priority_changed", "value": "urgent"}, [{"type": "move_to_project", "value": {"projectId": other.id}}])
+        self.assertEqual(self._urge(tid, BOSS)[0].project_id, other.id)
 
 
 if __name__ == "__main__":

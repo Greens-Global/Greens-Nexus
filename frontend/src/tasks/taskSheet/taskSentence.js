@@ -5,7 +5,7 @@
 // stands on the line above the title.
 //
 //   "You have this, due today, Urgent."
-//   "Priya Shah has this, 3 days late (due 12/07/2026), In Progress, only you can see it."
+//   "Priya Shah has this, 3 days late (due 12/07/2026), In Progress, only the people on it and managers can see it."
 //
 // Returns parts so the screen can color the late words red; `text` is the
 // whole sentence for tests and screen readers.
@@ -20,7 +20,7 @@ function daysBetween(fromIso, toIso) {
   return Number.isNaN(a) || Number.isNaN(b) ? 0 : Math.round((b - a) / DAY);
 }
 
-export function taskSentence(task, { myEmail = '', nameOf = (e) => e, statusMeta = {}, shared = true, today = todayISO() } = {}) {
+export function taskSentence(task, { myEmail = '', nameOf = (e) => e, statusMeta = {}, sight = '', today = todayISO() } = {}) {
   if (!task) return { parts: [], text: '' };
   const parts = [];
   const push = (text, tone = '') => { if (text) parts.push({ text, tone }); };
@@ -58,8 +58,10 @@ export function taskSentence(task, { myEmail = '', nameOf = (e) => e, statusMeta
     push(statusMeta[st]?.label || '');
   }
 
-  // Who can see it.
-  if (!shared) push('only you can see it');
+  // Who can see it, when it is private (shareRules.taskSight). Open to the
+  // company, or to its project, goes without saying.
+  if (sight === 'me') push('only you and managers can see it');
+  else if (sight === 'people') push('only the people on it and managers can see it');
 
   const text = parts.map((p) => p.text).join(', ');
   return { parts, text: text ? `${text}.` : '' };

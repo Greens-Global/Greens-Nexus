@@ -733,6 +733,29 @@ class InboxCase(unittest.TestCase):
         self.assertEqual(self._rows(EMP, "task_date_ask"), [])               # the asker
         self.assertEqual(self._rows(DEE, "task_date_ask"), [])               # a manager nobody asked
 
+    def test_a_date_ask_on_a_task_the_approver_cannot_open(self):
+        """Neil, 01/01/2027: they answer that one question - the title and
+        the two dates, no way in, and nobody else sees it."""
+        later = (date.today() + timedelta(days=40)).isoformat()
+        self.db.add(models.Task(id="d9", code="d9", title="Private plan", type="task", status="in_progress",
+                                access_level="restricted", assignee_email=EMP, assignee_emails=[EMP], created_by=EMP,
+                                completed=False, due_on=SOON, due_agreement="extension_requested", deleted_at="",
+                                due_proposal={"dueOn": later, "by": EMP, "at": "2026-10-24T08:00:00+00:00",
+                                              "note": "Waiting on parts", "kind": "extension", "number": 3,
+                                              "approvers": [MATE], "baseline": SOON, "startOn": SOON},
+                                priority="urgent", created_at="2026-10-01T08:00:00+00:00", modified_at="2026-10-24T08:00:00+00:00"))
+        self.db.commit()
+        self._grant("g-ai-t5", MATE, "tasks:editor")
+        self._grant("g-ai-t6", EMP, "tasks:editor")
+        (row,) = self._rows(MATE, "task_date_ask")
+        us = lambda iso: f"{iso[5:7]}/{iso[8:10]}/{iso[:4]}"   # noqa: E731
+        self.assertEqual((row["title"], row["detail"]), ("Due Date Extension - Private plan", f"{us(SOON)} to {us(later)}"))
+        self.assertEqual((row["link"], row["person"]), ({}, {"email": EMP, "name": "Erin Test"}))
+        self.assertEqual([f["label"] for f in row["facts"]], ["Task", "Current Due Date", "Asked For"])
+        self.assertEqual([a["key"] for a in row["actions"]], ["approve", "decline"])
+        self.assertNotIn("Waiting on parts", str(row))
+        self.assertEqual(self._rows(EMP, "task_date_ask"), [])
+
     def test_ticket_approvals_wait_on_the_named_approver(self):
         for tid, approver, conf in (("k1", MGR, ""), ("k2", MGR2, ""), ("k3", MGR, "hr")):
             self.db.add(models.TaskTicket(id=tid, code="000012", subject="New laptop", type="service_request",

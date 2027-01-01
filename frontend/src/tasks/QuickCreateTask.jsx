@@ -58,7 +58,7 @@ function useAutoGrow(ref, value, max = 4, again = null) {
   }, [ref, value, max, again]);
 }
 
-function Chip({ icon: Icon, label, state = 'set', onClick, onRemove, removeLabel, ariaLabel, locked = false, color }) {
+function Chip({ icon: Icon, label, state = 'set', onClick, onRemove, removeLabel, ariaLabel, locked = false, disabled = false, color }) {
   // state: 'set' (filled), 'need' (required, empty), 'bad' (required, empty, after Create), 'plain' (optional / default)
   const look = {
     // The brand color, mixed down for the fill and up for the words, so it follows the company's brand and dark mode.
@@ -69,11 +69,11 @@ function Chip({ icon: Icon, label, state = 'set', onClick, onRemove, removeLabel
   }[state];
   return (
     <span style={{ display: 'inline-flex', alignItems: 'stretch', borderRadius: 999, minHeight: 38, maxWidth: '100%', ...look }}>
-      <button type="button" onClick={locked ? undefined : onClick} aria-label={ariaLabel} disabled={locked}
+      <button type="button" onClick={locked ? undefined : onClick} aria-label={ariaLabel} disabled={locked || disabled} title={disabled ? STOP_VOICE_FIRST : undefined}
         style={{
           display: 'inline-flex', alignItems: 'center', gap: 6, minWidth: 0, padding: onRemove ? '0 4px 0 12px' : '0 12px',
           border: 'none', background: 'transparent', color: 'inherit', fontFamily: FONT, fontSize: 14, fontWeight: 500,
-          cursor: locked ? 'default' : 'pointer', borderRadius: 999,
+          cursor: locked || disabled ? 'default' : 'pointer', opacity: disabled ? 0.5 : 1, borderRadius: 999,
         }}>
         <Icon size={15} aria-hidden="true" style={{ flexShrink: 0, color: color || 'currentColor' }} />
         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{label}</span>
@@ -185,7 +185,8 @@ export default function QuickCreateTask({ defaults = {}, onClose, onFullDetails,
     title: taskName, description: description(), dueOn: taskDue, assigneeIds: taskWho, priority: taskPriority, projectId,
     customFieldValues: cfValues, files: files.map((it) => it.file),
   });
-  // A voice note still recording: Create and Details wait for Stop, or the clip is lost.
+  // A voice note still recording: Create, Details and the chips (their pickers
+  // take the recorder's place) wait for Stop, or the clip is lost.
   const [voiceRec, setVoiceRec] = useState(false);
   const dirty = !!(title.trim() || note.trim() !== seedNote.trim() || files.length > (defaults.files?.length || 0));
   const canPress = !!taskName && !busy && !voiceRec;
@@ -203,6 +204,7 @@ export default function QuickCreateTask({ defaults = {}, onClose, onFullDetails,
         title: taskName, description: description(), type: 'task', status: defaults.status || 'not_started',
         priority: taskPriority, assigneeIds: taskWho, ownerId: defaults.ownerId ?? myEmail ?? '', projectId, teamId: defaults.teamId || '', dueOn: taskDue || '',
         customFieldValues: cfValues,
+        ...(defaults.sectionId && projectId && projectId === defaults.projectId ? { sectionId: defaults.sectionId } : {}),   // the section it was added under
         ...(defaults.originRef ? { originRef: defaults.originRef } : {}),   // its From line
       });
       const notAttached = await uploadFilesToTask(t.id, files.map((it) => it.file));
@@ -300,7 +302,7 @@ export default function QuickCreateTask({ defaults = {}, onClose, onFullDetails,
       layered={addMenu ? () => { setAddMenu(false); addBtnRef.current?.focus(); } : null}>
       {several && (
         <AddSeveralModal defaults={{ text: title.trim() ? `${title.trim()}\n${several}` : several, dueOn: taskDue, assigneeIds: taskWho, priority: taskPriority, customFieldValues: cfValues, source: 'paste',
-          projectId, lockedProjectId: lockedProject ? projectId : '', status: defaults.status || '', teamId: defaults.teamId || '' }}
+          projectId, lockedProjectId: lockedProject ? projectId : '', status: defaults.status || '', teamId: defaults.teamId || '', sectionId: projectId === defaults.projectId ? defaults.sectionId : '' }}
           onClose={(added) => { setSeveral(''); if (added) onClose(); }} />
       )}
       <div onPaste={onPaste} style={{ display: 'flex', flexDirection: 'column', gap: 12, fontFamily: FONT }}>
@@ -316,20 +318,20 @@ export default function QuickCreateTask({ defaults = {}, onClose, onFullDetails,
           <Chip icon={CalendarDays} label={taskDue ? dueLabel(taskDue) : 'Due Date'}
             state={taskDue ? 'set' : tried ? 'bad' : 'need'}
             ariaLabel={taskDue ? `Due Date: ${dueLabel(taskDue)}. Change` : 'Due Date, needed. Pick a date'}
-            onClick={() => setView('due')}
+            onClick={() => setView('due')} disabled={voiceRec}
             onRemove={dueChip ? () => typedTask.remove('date') : null} removeLabel={dueChip ? `Remove ${chipSpoken(dueChip, ctx)}` : ''} />
           <Chip icon={User} label={whoLabel}
             state={taskWho.length ? 'set' : tried ? 'bad' : 'need'}
             ariaLabel={taskWho.length ? `Assignee: ${taskWho.map(nameOf).join(', ')}. Change` : 'Assignee, needed. Pick someone'}
-            onClick={() => setView('people')}
+            onClick={() => setView('people')} disabled={voiceRec}
             onRemove={whoChip ? () => typedTask.remove('assignee') : null} removeLabel={whoChip ? `Remove ${chipSpoken(whoChip, ctx)}` : ''} />
           <Chip icon={FolderKanban} label={project ? project.name : 'No Project'} state="plain" locked={!!lockedProject}
             ariaLabel={lockedProject ? `Project: ${project?.name || 'this project'}` : `Project: ${project ? project.name : 'none'}. Change`}
-            onClick={() => setView('project')} />
+            onClick={() => setView('project')} disabled={voiceRec} />
           <Chip icon={Flag} color={PRIORITY_META[taskPriority]?.color} label={PRIORITY_META[taskPriority]?.label || 'Medium'}
             state={taskPriority === 'medium' ? 'plain' : 'set'}
             ariaLabel={`Priority: ${PRIORITY_META[taskPriority]?.label || 'Medium'}. Change`}
-            onClick={() => setView('priority')}
+            onClick={() => setView('priority')} disabled={voiceRec}
             onRemove={prChip ? () => typedTask.remove('priority') : null} removeLabel={prChip ? `Remove ${chipSpoken(prChip, ctx)}` : ''} />
         </div>
         {/* What the name was read as, for a screen reader; the chips show it. */}

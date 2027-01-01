@@ -56,14 +56,17 @@ def _sweep_batch(days: int) -> int:
             return 0   # another worker holds it
         try:
             # deleted_at is a UTC ISO string, so lexicographic < is chronological <.
-            rows = (db.query(Task).execution_options(include_deleted=True)
-                    .filter(Task.deleted_at != "", Task.deleted_at < cutoff)
-                    .limit(_BATCH).all())
-            if not rows:
+            # Ids, never the rows (01/01/2027): purging a task takes its binned
+            # subtasks with it, and reading the row of one already gone raised
+            # and ended the sweep before the containers below.
+            ids = [r[0] for r in db.query(Task.id).execution_options(include_deleted=True)
+                   .filter(Task.deleted_at != "", Task.deleted_at < cutoff)
+                   .limit(_BATCH).all()]
+            if not ids:
                 return -1
             purged = 0
-            for t in rows:
-                if purge_task_permanently(db, t.id, actor_email=""):
+            for tid in ids:
+                if purge_task_permanently(db, tid, actor_email=""):
                     purged += 1
                 db.commit()
             purged += _sweep_containers(db, cutoff)
@@ -97,16 +100,16 @@ def _sweep_containers(db, cutoff: str) -> int:
     for kind, model in (("project", TaskProject), ("portfolio", TaskPortfolio),
                         ("team", TaskTeam), ("template", TaskProjectTemplate),
                         ("task_template", TaskTemplate)):
-        rows = (db.query(model).execution_options(include_deleted=True)
-                .filter(model.deleted_at != "", model.deleted_at < cutoff)
-                .limit(_BATCH).all())
-        for row in rows:
+        ids = [r[0] for r in db.query(model.id).execution_options(include_deleted=True)
+               .filter(model.deleted_at != "", model.deleted_at < cutoff)
+               .limit(_BATCH).all()]
+        for rid in ids:
             try:
-                purge_from_recycle_bin(kind, row.id, user=sweeper, db=db)
+                purge_from_recycle_bin(kind, rid, user=sweeper, db=db)
                 done += 1
             except Exception as e:      # noqa: BLE001 - one bad row must not stop the sweep
                 db.rollback()
-                print(f"[task-trash] could not purge {kind} {row.id}: {e}")
+                print(f"[task-trash] could not purge {kind} {rid}: {e}")
     return done
 
 

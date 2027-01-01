@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  nextDue, upcomingDates, firstDueOnOrAfter, ruleFromDate, recurrenceLabel, monthRuleOf, yearRuleOf, clampDays,
+  nextDue, nextScheduled, clampInterval, upcomingDates, firstDueOnOrAfter, ruleFromDate, recurrenceLabel, monthRuleOf, yearRuleOf, clampDays,
 } from './recurrence';
 
 // The editors preview a rule's dates with nextDue, so it must agree with the
@@ -112,5 +112,35 @@ describe('editor helpers', () => {
     expect(clampDays('0')).toBe(1);
     expect(clampDays('99999')).toBe(3650);
     expect(clampDays('')).toBe(1);
+  });
+});
+
+// The SAME cases as backend test_task_schedule_kept.py (12/31/2026).
+describe('a moved date never moves the schedule', () => {
+  const FRI = { freq: 'weekly', daysOfWeek: [5] };
+  it.each([
+    [FRI, '2026-10-23', '2026-10-22', '2026-10-30'],
+    [FRI, '2026-10-23', '2026-10-27', '2026-10-30'],
+    [FRI, '2026-10-23', '2026-10-30', '2026-11-06'],
+    [FRI, '2026-10-23', '2026-11-02', '2026-11-06'],
+    [FRI, '2026-10-23', '2026-10-05', '2026-10-09'],
+    [{ freq: 'monthly', dayOfMonth: 15 }, '2026-10-15', '2026-11-02', '2026-11-15'],
+    [{ freq: 'monthly', weekOfMonth: 4, weekday: 5 }, '2026-10-23', '2026-10-22', '2026-11-27'],
+    [{ freq: 'daily' }, '2026-10-23', '2026-10-22', '2026-10-24'],
+    [{ freq: 'custom', unit: 'week', interval: 2, daysOfWeek: [1] }, '2026-10-19', '2026-10-16', '2026-11-02'],
+    [{ freq: 'custom', unit: 'day', interval: 90 }, '2026-10-23', '2026-10-30', '2027-01-21'],
+    [{ freq: 'yearly' }, '2026-03-15', '2026-04-02', '2027-03-15'],
+  ])('%j scheduled %s, moved to %s -> %s', (rule, was, due, want) => {
+    expect(nextScheduled(due, { ...rule, scheduledOn: was })[0]).toBe(want);
+  });
+
+  it('comes back to 02/29 and the 31st', () => {
+    expect(upcomingDates({ freq: 'yearly' }, '2028-02-29', 4)).toEqual(['2029-02-28', '2030-02-28', '2031-02-28', '2032-02-29']);
+    expect(upcomingDates({ freq: 'yearly', anchorDay: 29 }, '2031-02-28', 1)).toEqual(['2032-02-29']);
+    expect(upcomingDates({ freq: 'monthly' }, '2026-01-31', 3)).toEqual(['2026-02-28', '2026-03-31', '2026-04-30']);
+  });
+
+  it('keeps "every N" whole and within a year', () => {
+    expect([clampInterval('1000'), clampInterval('0'), clampInterval(''), clampInterval('2.4')]).toEqual([365, 1, 1, 2]);
   });
 });

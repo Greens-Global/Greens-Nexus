@@ -35,7 +35,9 @@ There is no auto-reply telling a rejected sender why. Answering a mailbox that
 just received mail from an auto-responder is how a mail loop starts, and it
 needs its own rate limiting to be safe - a follow-up, deliberately not here.
 Somebody who IS on the task gets a bell instead (_tell_sender): they believe
-they answered.
+they answered. So does one of our own people whose reply fits no task
+(_tell_unmatched): most Nexus emails leave from this mailbox, and a reply to a
+Passwords notice, or to an email about several tasks, comes back to it.
 
 **Attachments are filed, not inlined.** Bytes go to Supabase storage
 (task_files.py) and become TaskAttachment rows linked to the comment,
@@ -45,10 +47,13 @@ download is named in the row's `reason` rather than failing the reply. A reply
 that is nothing but photos is still a comment.
 """
 import asyncio
+import json
+import re
 import uuid
 from datetime import datetime, timezone
 
 from fastapi import HTTPException
+from sqlalchemy import func
 
 import mail_inbound
 import models
@@ -215,10 +220,73 @@ def _tell_sender(db, task, author: str, why: str, title: str = "Your Email Reply
              nexus_action={"view": "tasks", "sub": "mine", "label": "View task"})
 
 
+UNREAD_REPLY = "email_reply_unread"     # the bell's type; ref_id = the thread
+_REPLY_PREFIX = re.compile(r"^\s*(?:(?:re|fw|fwd)\s*:\s*)+", re.I)
+
+
+def _sent_row(db, msg: dict, headers: dict):
+    """The task email this message answers, by its threading headers or its
+    conversation - a batch or a summary of several tasks names no task."""
+    L = models.TaskEmailLog
+    refs, conv = _referenced_ids(headers), (msg.get("conversationId") or "").strip()
+    for clause in ([L.internet_message_id.in_(refs)] if refs else []) + ([L.conversation_id == conv] if conv else []):
+        row = db.query(L).filter(clause).order_by(L.created_at.desc()).first()
+        if row:
+            return row
+    return None
+
+
+def _tell_unmatched(db, cfg: dict, msg: dict, headers: dict, sender: str) -> None:
+    """One bell a thread to one of OUR people whose own words, sent as a reply
+    to a Nexus email, could be put nowhere. Anybody else - a guest, someone who
+    left, an address we do not know - is told nothing. It never names a task
+    or says one exists: only the subject they themselves replied to. Not for
+    mail this mailbox was merely copied on. Added to the caller's commit."""
+    refs, subject = _referenced_ids(headers), (msg.get("subject") or "").strip()
+    if not refs and not _REPLY_PREFIX.match(subject):
+        return                                  # a new email, not a reply
+    mailbox = mailbox_of(cfg)
+    to = [a for a in mail_inbound.recipients_of(msg, ("toRecipients",)) if mail_inbound.same_mailbox(a, mailbox)]
+    cc = [a for a in mail_inbound.recipients_of(msg, ("ccRecipients",)) if mail_inbound.same_mailbox(a, mailbox)]
+    if cc and not to:
+        return
+    author, _why = resolve_author(db, sender)
+    emp = (db.query(models.NexusEmployee).filter(func.lower(models.NexusEmployee.work_email) == author).first()
+           if author else None)
+    if (emp is None or (emp.identity_type or "internal") in ("guest", "external")
+            or not task_notify._is_sendable(db, author)):
+        return
+    raw = (msg.get("uniqueBody") or {}).get("content") or (msg.get("body") or {}).get("content") or ""
+    if not parse.clean_body(html=raw) and not msg.get("hasAttachments"):
+        return                                  # nothing of their own was lost
+    N = models.NexusNotification
+    thread = ((msg.get("conversationId") or "").strip() or (refs[-1] if refs else "")
+              or f"{author}:{_REPLY_PREFIX.sub('', subject).lower()}")[:400]
+    if db.query(N.id).filter(N.type == UNREAD_REPLY, N.recipient == author, N.ref_id == thread).first():
+        return
+    about = _REPLY_PREFIX.sub("", subject)[:120]
+    sent = _sent_row(db, msg, headers)
+    if sent is not None and (sent.event_type or "") in ("batch", "digest"):
+        title = "Your Email Reply Was Not Posted"
+        body = ("The email you answered covered more than one task, so your reply could not be added to one. "
+                "Open the task in Nexus and add your comment there.")
+        action = {"view": "tasks", "sub": "mine", "label": "Open My Tasks"}
+    else:
+        title = "Your Email Reply Was Not Delivered"
+        body = (f'Your reply to "{about}" reached nobody' if about else "Your reply to a Nexus email reached nobody")
+        body += " - replies to that email are not read. Open Nexus and act on it there."
+        action = ({"view": "credvault", "label": "Open Passwords"} if about.lower().startswith("passwords - ")
+                  else {"view": "dashboard", "label": "Open Nexus"})
+    db.add(N(id=gen_id(), type=UNREAD_REPLY, recipient=author, title=title, body=body, ref_id=thread,
+             item_name="", requested_by="", action=json.dumps(action), actioned=False, read_by="",
+             created_at=_now()))
+
+
 # ── Ingest ───────────────────────────────────────────────────────────────────
 def ingest_message(db, cfg: dict, msg: dict) -> str:
     """Turn one fetched message into a comment, or into a row explaining why
     not. Returns the status written."""
+    msg = parse.storable(msg)
     msg_id = msg.get("id") or ""
     imid = (msg.get("internetMessageId") or "").strip() or f"graph:{msg_id}"
 
@@ -272,6 +340,7 @@ def ingest_message(db, cfg: dict, msg: dict) -> str:
             why.append("its threading headers match nothing we sent")
         if not (msg.get("conversationId") or "").strip():
             why.append("no conversation id")
+        _tell_unmatched(db, cfg, msg, headers, sender)
         return finish("rejected", "could not match this reply to a task: " + ", ".join(why))
     row.task_id, row.matched_by = task.id, how
 
@@ -359,6 +428,9 @@ def _drain_batch(db, cfg: dict, mailbox: str, counts: dict) -> None:
         except Exception as e:
             # A message we could not even fetch or judge stays unread and
             # is retried next pass; log it so a persistent one is visible.
+            # Rolled back first: after a failed save the session takes nothing
+            # else, and every later message in the pass failed with it.
+            db.rollback()
             print(f"[task-inbound] {msg_id}: {e}")
             counts["failed"] += 1
             continue

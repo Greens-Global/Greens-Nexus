@@ -14,7 +14,7 @@ import { useState } from 'react';
 import { Check, ChevronLeft, ChevronRight } from 'lucide-react';
 import { NX, FONT, btn, input as inputStyle } from './theme';
 import { DateField } from './components';
-import { DAYS, DAY_ABBR, recurrenceLabel, monthRuleOf, yearRuleOf, PERIODIC_PRESETS, clampDays, MAX_PERIODIC_DAYS, ruleFromDate } from './recurrence';
+import { DAYS, DAY_ABBR, recurrenceLabel, monthRuleOf, yearRuleOf, PERIODIC_PRESETS, clampDays, MAX_PERIODIC_DAYS, MAX_INTERVAL, ruleFromDate } from './recurrence';
 import { MonthDayControls, YearDayControls } from './RecurrenceParts';
 
 /** A whole-number box for the Recurrence menu (Oct 13 2026). It used to save
@@ -206,7 +206,7 @@ export function RecurrenceMenu({ value, seedDate, onChange, close, subtask = fal
       <div style={{ padding: '4px 10px 8px', display: 'flex', flexDirection: 'column', gap: 8 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
           <span style={{ color: NX.faint }}>Every</span>
-          <CommitNumberInput value={interval} min={1} max={365} aria-label="Repeat every"
+          <CommitNumberInput value={interval} min={1} max={MAX_INTERVAL} aria-label="Repeat every"
             onCommit={(n) => applyCustom({ interval: n })}
             style={{ ...inputStyle, width: 50, padding: '4px 6px', fontSize: 12 }} />
           <select value={unit} onChange={(e) => applyCustom({ unit: e.target.value })} style={recSel}>

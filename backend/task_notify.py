@@ -193,7 +193,9 @@ def _is_sendable(db: Session, email: str) -> bool:
         return False
     if email == "asana-sync":   # synced tasks stamp this as created_by - never a real mailbox
         return False
-    emp = db.query(models.NexusEmployee).filter(models.NexusEmployee.work_email == email).first()
+    import request_memo   # a batch asks about the same few people for every task
+    emp = request_memo.get(db, f"mail_person:{email}", lambda: db.query(models.NexusEmployee).filter(
+        models.NexusEmployee.work_email == email).first())
     # Inactive / offboarded, and (Oct 22 2026) an external or guest whose
     # access was deactivated or has expired - they can no longer sign in to
     # act on the email, and their sight of the task ended with their access.
@@ -309,7 +311,7 @@ def _next_event_version(db: Session, task_id: str, event_type: str) -> int:
 
 def _send_one(db: Session, *, task_id: str, task_code: str, event_type: str, idem_suffix: str,
               recipient: str, role: str, subject: str, html: str, cfg: dict,
-              event_version: int = 0) -> None:
+              event_version: int = 0, keyed_on: str | None = None) -> None:
     """idem_suffix distinguishes repeat sends of the SAME event_type that
     aren't a version bump - due-date reminders key on the calendar day
     (f"{date}") instead of an incrementing version, so a reminder that
@@ -319,8 +321,12 @@ def _send_one(db: Session, *, task_id: str, task_code: str, event_type: str, ide
     `event_version` is stored on the row for a send that IS a version bump
     (12/16/2026). The row always said 0, so _next_event_version read 1 for
     every event: the second email of a kind about a task carried the first
-    one's key and was dropped as already sent."""
-    key = f"{task_id}:{event_type}:{idem_suffix}:{recipient}"
+    one's key and was dropped as already sent.
+
+    `keyed_on` takes the task's place in the key: a batch or a summary that
+    holds one task is about that task (a reply to it lands there), but keeps
+    the key every batch and summary has (_reclaim_stale reads it)."""
+    key = f"{task_id if keyed_on is None else keyed_on}:{event_type}:{idem_suffix}:{recipient}"
     existing = db.query(models.TaskEmailLog).filter(models.TaskEmailLog.idempotency_key == key).first()
     if existing and existing.status in ("sent", "pending"):
         return
@@ -364,7 +370,28 @@ def _send_one(db: Session, *, task_id: str, task_code: str, event_type: str, ide
     db.commit()
 
 
-def _task_context(db: Session, t: models.Task, actor_email: str) -> dict:
+def _custom_status(db: Session, status: str) -> dict | None:
+    """{"label", "color"} of a status somebody made, None for a built-in one."""
+    if not status or status in tmpl.STATUS_META:
+        return None
+    s = db.query(models.TaskCustomStatus).filter(models.TaskCustomStatus.id == status).first()
+    return {"label": s.label or "", "color": s.color or ""} if s is not None else None
+
+
+def _event_day(at: str = "", tz: str = "") -> str:
+    """The day something happened (now when `at` is blank) as the reader's own
+    clock had it - the stored time is UTC, which is already tomorrow on a
+    California evening."""
+    try:
+        when = datetime.fromisoformat((at or "").replace("Z", "+00:00")) if at else datetime.now(timezone.utc)
+    except ValueError:
+        return _fmt(at)
+    return item_due.local_today(tz, when).strftime("%m/%d/%Y")
+
+
+def _task_context(db: Session, t: models.Task, actor_email: str, *, at: str = "", tz: str = "") -> dict:
+    """`at` / `tz`: when the event happened and the reader's zone, for the
+    email's Created / Assigned / Completed / Updated day."""
     project_name = ""
     if t.project_id:
         p = db.query(models.TaskProject).filter(models.TaskProject.id == t.project_id).first()
@@ -379,12 +406,13 @@ def _task_context(db: Session, t: models.Task, actor_email: str) -> dict:
         "assigneeId": t.assignee_email or "",
         "assigneeName": ", ".join(_name_of(db, a) for a in task_assignees(t)),
         "actorEmail": actor_email, "actorName": _name_of(db, actor_email),
-        "eventAtDisplay": _fmt(datetime.now(timezone.utc).isoformat()),
+        "eventAtDisplay": _event_day(at, tz),
         "dueDateDisplay": _fmt(t.due_on) if t.due_on else "",
         # For the in-mail actions (task_mail_actions): the status dropdown is
         # scoped to the task's project, and the card's "Open in Nexus" button
         # needs the same link the HTML CTA uses.
         "projectId": t.project_id or "",
+        "customStatus": _custom_status(db, t.status or ""),
         "taskUrl": tmpl._task_url(app_url(), t.id),
     }
 
@@ -397,7 +425,7 @@ def _with_actions(db: Session, html: str, *, event_type: str, ctx: dict, recipie
     try:
         return mail_actions.decorate(
             html, event_type=event_type, t=ctx, recipient=recipient,
-            options=mail_actions.status_options(db, ctx.get("projectId") or ""),
+            options=mail_actions.status_options(db, ctx.get("projectId") or "", for_email=recipient),
             comment_body=comment_body, comment_author=comment_author)
     except Exception:
         return html.replace(mail_actions.ACTIONS_SLOT, "").replace(mail_actions.FOOTER_SLOT, "")
@@ -534,6 +562,11 @@ def notify_task_event(task_id: str, event_type: str, actor_email: str, **kw) -> 
         ctx = _task_context(db, t, actor_email)
         logo_url = cfg.get("logoUrl") or ""
         version = _next_event_version(db, task_id, event_type)
+        # Two events of one kind at the same moment read the same version: the
+        # key carries this event's own mark too, or the second was dropped as
+        # already sent.
+        mark = f"{version}-{uuid.uuid4().hex[:8]}"
+        happened = datetime.now(timezone.utc).isoformat()
 
         zones = item_due.Zones(db).expect(who for who, _ in recipients)
         for recipient, role in recipients:
@@ -560,13 +593,14 @@ def notify_task_event(task_id: str, event_type: str, actor_email: str, **kw) -> 
                 _enqueue(db, recipient=recipient, role=role, task_id=task_id, event_type=event_type,
                          actor_email=actor_email, payload=kw)
                 continue
-            rendered = _render_event(db, ctx, event_type, recipient, role, logo_url, kw,
+            rendered = _render_event(db, {**ctx, "eventAtDisplay": _event_day(happened, zones.get(recipient))},
+                                     event_type, recipient, role, logo_url, kw,
                                      follow_project=project_followers.get(recipient))
             if not rendered:
                 continue
             subject, html = rendered
             _send_one(db, task_id=task_id, task_code=t.code, event_type=event_type,
-                      idem_suffix=str(version), recipient=recipient, role=role,
+                      idem_suffix=mark, recipient=recipient, role=role,
                       subject=subject, html=html, cfg=cfg, event_version=version)
     except Exception as e:
         _log_notify_error(db, task_id, f"Notification pipeline error ({event_type}): {e}")
@@ -631,8 +665,11 @@ def notify_project_import(project_id: str, task_id: str, actor_email: str, count
 
 
 def _log_notify_error(db: Session, task_id: str, detail: str) -> None:
-    """A notify_error row on the task's activity - never raises."""
+    """A notify_error row on the task's activity - never raises. Rolls back
+    first: after a failed write the session takes nothing else, and the error
+    was lost with it."""
     try:
+        db.rollback()
         log_activity(db, type="notify_error", actor_email="system", entity_kind="task",
                      entity_id=task_id, entity_code="", entity_title="", detail=detail)
         db.commit()
@@ -751,7 +788,9 @@ def _due_reminders_once(db: Session, now_utc: datetime | None = None) -> None:
             subject, html = tmpl.reminder_digest_email(items=rows, base_url=app_url(), logo_url=logo_url,
                                                        recipient_name=_name_of(db, who))
             html = html.replace(mail_actions.FOOTER_SLOT, mail_actions.footer_links_html())
-            _send_one(db, task_id="", task_code="", event_type="digest", idem_suffix=day_key,
+            only = picked[0][0] if len(picked) == 1 else None   # a reply to it can only mean that task
+            _send_one(db, task_id=only.id if only else "", task_code=(only.code or "") if only else "",
+                      keyed_on="", event_type="digest", idem_suffix=day_key,
                       recipient=who, role="assignee", subject=subject, html=html, cfg=cfg)
             continue
 
@@ -817,6 +856,9 @@ def _recurrence_once(db: Session) -> None:
 # ── Background loops (same bare-asyncio-loop convention as ticket_notify.py /
 #    reminders.py - no task-queue library exists in this codebase) ─────────
 
+_TASK_GONE = "Task no longer exists (nothing left to retry from)"
+
+
 def _retry_failed_once(db: Session) -> None:
     cutoff = datetime.now(timezone.utc)
     # "retrying" too (12/16/2026): a row is committed as retrying BEFORE its
@@ -841,14 +883,22 @@ def _retry_failed_once(db: Session) -> None:
             db.commit()
             continue
         if row.event_type in ("digest", "batch"):
-            _retry_digest(db, row)
+            _resend_stored(db, row)
             continue
         t = db.query(models.Task).filter(models.Task.id == row.task_id).first()
         if not t:
-            # Deleted-task emails legitimately have no row to re-render from -
-            # only fail these out permanently instead of retrying forever.
+            # A "deleted" email is meant to outlive its task: it goes out as it
+            # was written. Anything else about a task that is gone is closed
+            # with its tries used up, so no later pass reads it again - and so
+            # are the "deleted" ones an older version gave up on, which are
+            # too old to send now.
+            if row.event_type == "deleted" and row.html and row.error != _TASK_GONE:
+                _resend_stored(db, row)
+                continue
             row.status = "failed"
-            row.error = "Task no longer exists (nothing left to retry from)"
+            row.error = _TASK_GONE
+            row.attempts = MAX_ATTEMPTS
+            row.updated_at = datetime.now(timezone.utc).isoformat()
             db.commit()
             continue
         cfg = get_settings(db)
@@ -858,7 +908,7 @@ def _retry_failed_once(db: Session) -> None:
         row.attempts += 1
         row.updated_at = datetime.now(timezone.utc).isoformat()
         db.commit()
-        ctx = _task_context(db, t, row.recipient)
+        ctx = _task_context(db, t, row.recipient, at=row.created_at or "")
         try:
             # Prefer the ORIGINAL rendered body over rebuilding one: a rebuild
             # has no comment text to work from for commented/mentioned, and for
@@ -889,20 +939,26 @@ def _retry_failed_once(db: Session) -> None:
         db.commit()
 
 
-def _retry_digest(db: Session, row) -> None:
-    """A daily summary has no single task to re-render from - resend the body
-    exactly as it was built (row.html always exists for digest rows)."""
+def _resend_stored(db: Session, row) -> None:
+    """A daily summary, a batch or a deleted task's email has no single task
+    to re-render from - resend the body exactly as it was built (row.html
+    always exists for those rows), to the same people and with the same
+    Reply-To as the first try."""
     cfg = get_settings(db)
     from_email = (cfg.get("fromMailbox") or graph_mail.DEFAULT_FROM_EMAIL or "").strip()
+    cc = [e for e in (cfg.get("defaultCc") or []) if e and e.lower() != row.recipient]
     row.status = "retrying"
     row.attempts += 1
     row.updated_at = datetime.now(timezone.utc).isoformat()
     db.commit()
     try:
-        result = graph_mail.send_mail(from_email=from_email, to=[row.recipient], cc=[],
-                                      subject=row.subject, html=row.html or "")
+        result = graph_mail.send_mail(from_email=from_email, to=[row.recipient], cc=cc,
+                                      subject=row.subject, html=row.html or "",
+                                      reply_to=reply_address(reply_mailbox(cfg), row.task_id))
         row.status = "sent"
         row.graph_message_id = result.get("messageId", "")
+        row.conversation_id = result.get("conversationId", "")
+        row.internet_message_id = result.get("internetMessageId", "")
         row.error = ""
     except graph_mail.GraphMailError as e:
         row.status = "failed"
@@ -958,8 +1014,9 @@ def _task_scan_once(do_due: bool, do_retry: bool = True) -> None:
         try:
             if not mail_off:
                 flush_batches(db)
-        except Exception:
+        except Exception as e:
             db.rollback()
+            print(f"[task-notify] batched emails failed: {type(e).__name__}: {str(e)[:200]}")
         if do_retry and not mail_off:
             _retry_failed_once(db)
         if do_due:
@@ -967,15 +1024,17 @@ def _task_scan_once(do_due: bool, do_retry: bool = True) -> None:
             # the books - and already mailed - when the due-date scan looks.
             try:
                 _recurrence_once(db)
-            except Exception:
+            except Exception as e:
                 db.rollback()
+                print(f"[task-notify] repeating tasks failed: {type(e).__name__}: {str(e)[:200]}")
             # Automation rules on a clock ("due date arrives"): once per rule
             # per task per date, see task_automation.run_scheduled.
             try:
                 import task_automation
                 task_automation.run_scheduled(db, _business_today())
-            except Exception:
+            except Exception as e:
                 db.rollback()
+                print(f"[task-notify] dated automation rules failed: {type(e).__name__}: {str(e)[:200]}")
             if not mail_off:
                 _due_reminders_once(db)
     finally:
@@ -1061,14 +1120,15 @@ _PAYLOAD_KEYS = ("update_kind", "comment_body", "new_follower", "due_entry_at",
 
 
 def _enqueue(db: Session, *, recipient: str, role: str, task_id: str, event_type: str,
-             actor_email: str, payload: dict, urgent: bool = False) -> None:
+             actor_email: str, payload: dict, urgent: bool = False, commit: bool = True) -> None:
     now = datetime.now(timezone.utc).isoformat()
     db.add(models.TaskEmailQueue(
         id=str(uuid.uuid4()), recipient=recipient, role=role, task_id=task_id,
         event_type=event_type, actor_email=(actor_email or "").lower(),
         payload={k: payload[k] for k in _PAYLOAD_KEYS if payload.get(k)},
         urgent=urgent, status="pending", created_at=now, updated_at=now))
-    db.commit()
+    if commit:
+        db.commit()
 
 
 def queue_bulk_assignments(db: Session, actor_email: str, assigned: dict, send_now_if_instant: bool = False) -> None:
@@ -1099,18 +1159,65 @@ def queue_bulk_assignments(db: Session, actor_email: str, assigned: dict, send_n
             for t in tasks:
                 if prefs_mod.wants_event(p, "assigned", t):
                     _enqueue(db, recipient=who, role="assignee", task_id=t.id, event_type="assigned",
-                             actor_email=actor_email, payload={}, urgent=_is_time_critical(t))
+                             actor_email=actor_email, payload={}, urgent=_is_time_critical(t), commit=False)
                     if who not in queued:
                         queued.append(who)
+        db.commit()
         if instant:
-            now = datetime.now(timezone.utc)
-            for who in queued:
-                try:
-                    _flush_recipient(db, who, cfg, now)
-                except Exception:
-                    db.rollback()
+            _flush_now(db, queued, cfg)
     except Exception:
         db.rollback()
+
+
+def _flush_now(db: Session, people: list, cfg: dict) -> None:
+    """The company batches nothing: each person's rows go out at once, as one email."""
+    now = datetime.now(timezone.utc)
+    for who in people:
+        try:
+            _flush_recipient(db, who, cfg, now)
+        except Exception:
+            db.rollback()
+
+
+def notify_bulk_completed(task_ids: list, actor_email: str) -> None:
+    """Tasks completed together (Neil, 01/01/2027): each person gets ONE
+    grouped email for the lot - nobody was told before, though completing one
+    task alone always told them. The same people as a single completion
+    (_recipients_for, the project's followers included - never whoever did
+    it), their own settings and mutes, and the Cubby rules; the rows go
+    through the queue, where flush_batches writes the one email. A
+    time-critical task sends the batch on the next tick, as a bulk assignment
+    does. Never raises."""
+    db = SessionLocal()
+    try:
+        cfg = get_settings(db)
+        if not cfg["enabledEvents"].get("completed", True):
+            return
+        prefs, people, queued = {}, {}, []
+        for i in range(0, len(task_ids), 500):
+            for t in db.query(models.Task).filter(models.Task.id.in_(task_ids[i:i + 500])).all():
+                follow = project_follow.event_recipients(db, t, "completed", actor_email, {}, cache=people)
+                for who, role in _recipients_for(db, t, "completed", actor_email, cfg,
+                                                 {"project_followers": list(follow)}):
+                    if who not in prefs:
+                        prefs[who] = prefs_mod.load(db, who)
+                    p = prefs[who]
+                    if (not prefs_mod.wants_event(p, "completed", t) or _briefing_only(db, t, "completed", who, role)
+                            or (role == "project_follower" and not p.get("followedProjects", True))):
+                        continue
+                    _enqueue(db, recipient=who, role=role, task_id=t.id, event_type="completed",
+                             actor_email=actor_email, payload={}, commit=False,
+                             urgent=role != "project_follower" and _is_time_critical(t))
+                    if who not in queued:
+                        queued.append(who)
+        db.commit()
+        if not batch_window_minutes(cfg):
+            _flush_now(db, queued, cfg)
+    except Exception as e:
+        db.rollback()
+        _log_notify_error(db, task_ids[0] if task_ids else "", f"Notification pipeline error (bulk completed): {e}")
+    finally:
+        db.close()
 
 
 def _drop_reason(db: Session, q, t, p: dict, follow: dict | None = None) -> str:
@@ -1331,7 +1438,7 @@ def _flush_recipient(db: Session, recipient: str, cfg: dict, now: datetime) -> i
     if len(kept) == 1 and not (kept[0].payload or {}).get("import_summary"):
         q = kept[0]
         t = tasks[q.task_id]
-        ctx = _task_context(db, t, q.actor_email)
+        ctx = _task_context(db, t, q.actor_email, at=q.created_at, tz=item_due.zone_for(db, recipient))
         rendered = _render_event(db, ctx, q.event_type, recipient, q.role, email_theme.logo_for(db, logo_url, recipient), q.payload or {},
                                  follow_project=follow["projects"].get(q.id))
         if rendered:
@@ -1374,7 +1481,12 @@ def _flush_recipient(db: Session, recipient: str, cfg: dict, now: datetime) -> i
                                          recipient_name=_name_of(db, recipient), headline=headline,
                                          window_minutes=batch_window_minutes(cfg))
         html = html.replace(mail_actions.FOOTER_SLOT, mail_actions.footer_links_html())
-        _send_one(db, task_id="", task_code="", event_type="batch", idem_suffix=batch_id,
+        # One task in it: a reply is a comment on that task. An import's line is
+        # about the import, so a reply to it belongs to no one task.
+        only = (tasks[order[0]] if len(order) == 1
+                and not any((q.payload or {}).get("import_summary") for q in kept) else None)
+        _send_one(db, task_id=only.id if only else "", task_code=(only.code or "") if only else "",
+                  keyed_on="", event_type="batch", idem_suffix=batch_id,
                   recipient=recipient, role=kept[0].role, subject=subject, html=html, cfg=cfg)
     for q in kept:
         q.status, q.sent_at, q.updated_at = "sent", stamp, stamp
