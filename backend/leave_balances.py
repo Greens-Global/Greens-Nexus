@@ -598,13 +598,56 @@ def _unbooked_parts(r, finals: list) -> list:
                             start_date=a.isoformat(), end_date=b.isoformat()) for a, b in runs]
 
 
-def _split_left(r, split: dict, finals: list, rows: list) -> dict:
+def _leave_punch_hours(rows) -> dict:
+    """{(bucket, day): hours} of the Sick, Personal and Vacation punches among
+    `rows` (kind, at, local_date, category). Personal draws on sick."""
+    from routers import timeclock
+    out: dict = {}
+    key = start = brk = None
+
+    def add(a, b):
+        out[key] = out.get(key, 0.0) + (b - a).total_seconds() / 3600
+    for kind, at, day, cat in sorted(rows, key=lambda r: (r[1] or "", r[0] != "out")):
+        t = timeclock._parse_iso((at or "")[:19])
+        if kind == "in":
+            cls, brk = timeclock._leave_class(cat), None
+            key, start = ("vacation" if cls == "vacation" else "sick", day), (t if cls else None)
+        elif start and kind == "break_start":
+            brk = brk or t
+        elif start and kind == "break_end" and brk:
+            add(t, brk)          # the break is not leave
+            brk = None
+        elif start and kind == "out":
+            add(start, max(start, brk or t))
+            start = brk = None
+    return out
+
+
+def _split_left(db: Session, r, split: dict, finals: list, rows: list, cut: str) -> dict:
     """The sick and vacation hours of a request's own split that a finalized
-    period has not taken off the balance yet."""
-    ids = {i for a, b, i in finals if a <= (r.end_date or r.start_date) and b >= r.start_date}
-    return {b: max(0.0, float(split.get(b) or 0)
-                   + sum(float(x.hours or 0) for x in rows if x.kind == "used" and x.bucket == b and x.ref_id in ids))
-            for b in ("sick", "vacation")}
+    period has not taken off the balance yet. A period's ledger row is all the
+    leave in it: what was used on days outside this request is other time off,
+    and never comes off this one (01/01/2027)."""
+    from routers import timeclock
+    import ca_vacation
+    first, last = r.start_date, r.end_date or r.start_date
+    left = {b: float(split.get(b) or 0) for b in ("sick", "vacation")}
+    theirs = None
+    for a, z, ref in finals:
+        if a > last or z < first:
+            continue
+        used = {b: -sum(float(x.hours or 0) for x in rows if x.kind == "used" and x.bucket == b and x.ref_id == ref)
+                for b in left}
+        if not any(left[b] and used[b] > 0 for b in left):
+            continue
+        theirs = theirs or ca_vacation.governed(db, r.employee_email)      # those days are in no row here
+        for (b, day), h in _leave_punch_hours([(p.kind, p.at, p.local_date, p.category) for p in
+                                               timeclock._period_punches(db, r.employee_email, a, z)]).items():
+            if not first <= day <= last and day > cut and not (b == "vacation" and theirs(day)):
+                used[b] -= h
+        for b in left:
+            left[b] -= max(0.0, used[b])
+    return {b: max(0.0, h) for b, h in left.items()}
 
 
 def sick_fit(db: Session, b: dict, r) -> tuple[float, float]:
@@ -830,7 +873,7 @@ def balances(db: Session, email: str, today: date | None = None, pols: dict | No
         split = split_of(r)
         if split:
             # Only the hours the person chose to be paid with are booked.
-            split = _split_left(r, split, finals, rows)
+            split = _split_left(db, r, split, finals, rows, cut)
             dest = upcoming if r.status == "approved" else pending
             dest["vacation"] += float(split.get("vacation") or 0)
             y, h = int(r.start_date[:4]), float(split.get("sick") or 0)
@@ -982,24 +1025,10 @@ def open_sick_hours(db: Session, email: str, day: str, extra=()) -> float:
     finals = (db.query(models.TimeApproval.period_start, models.TimeApproval.period_end)
               .filter(models.TimeApproval.employee_email == email, models.TimeApproval.kind == "final",
                       models.TimeApproval.revoked == 0, models.TimeApproval.period_end >= f"{y}-01-01").all())
-    rows = [(p.at, p.kind != "out", p.kind, p.local_date, p.category)
-            for p in timeclock._live_punches(db, email, f"{y}-01-01", f"{int(y) + 1}-01-01")]
-    rows += [(p.at, p.kind != "out", p.kind, p.local_date, p.category) for p in extra]
-    total, start, brk = 0.0, None, None
-    for at, _, kind, ld, cat in sorted(rows, key=lambda r: (r[0] or "", r[1])):
-        if kind == "in":
-            counted = (timeclock._leave_class(cat) in ("sick", "personal") and ld[:4] == y and ld > (cut or "")
-                       and not any(a <= ld <= b for a, b in finals))
-            start, brk = (timeclock._parse_iso(at[:19]) if counted else None), None
-        elif start and kind == "break_start":
-            brk = brk or timeclock._parse_iso(at[:19])
-        elif start and kind == "break_end" and brk:
-            total -= (timeclock._parse_iso(at[:19]) - brk).total_seconds() / 3600
-            brk = None
-        elif start and kind == "out":
-            total += max(0.0, ((brk or timeclock._parse_iso(at[:19])) - start).total_seconds() / 3600)
-            start = brk = None
-    return round(total, 2)
+    rows = [(p.kind, p.at, p.local_date, p.category)
+            for p in [*timeclock._live_punches(db, email, f"{y}-01-01", f"{int(y) + 1}-01-01"), *extra]]
+    return round(sum(h for (b, ld), h in _leave_punch_hours(rows).items()
+                     if b == "sick" and ld[:4] == y and ld > (cut or "") and not any(a <= ld <= z for a, z in finals)), 2)
 
 
 # ── Writing ─────────────────────────────────────────────────────────────────

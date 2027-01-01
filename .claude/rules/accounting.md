@@ -153,7 +153,8 @@ paths:
 - **What the loans review of 12/31/2026 settled (Neil asked for it).**
   - A save shows from its OWN answer: the PUT returns `loan` (`typed_view`, the
     one wording the review uses too) and `ledger` (did it change what only the
-    ledger can say?). The ledger is read again only when `ledger` is true. A new
+    ledger can say?). The ledger is read again only when `ledger` is true, and a
+    read that began before a save has the save laid over it (`changes`). A new
     typed field goes in `typed_view`, never straight in the review's row.
   - After a loan is written, `_clear_tables_cache` drops the shared copy too
     (`acct_store.forget`); a loan is added through `_add_loan_sync`, once.

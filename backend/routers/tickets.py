@@ -2740,7 +2740,8 @@ def update_ticket(ticket_id: str, body: TicketUpdate, background_tasks: Backgrou
     if comment_body:
         _c, was_internal = _record_ticket_comment(db, t, user, comment_body, comment_internal,
                                                   quiet={requester} if requester_told else None)
-        if status_changed and t.status in ("resolved", "closed"):
+        # Closing a ticket that was already resolved never moves the day it was resolved.
+        if status_changed and t.status in ("resolved", "closed") and prev_status not in ("resolved", "closed"):
             t.resolved_at = _c.created_at   # words sent with the resolve are not a reply after it
         if not was_internal and get_notify_settings(db).get("commentsTrigger", True):
             public_comment = comment_body

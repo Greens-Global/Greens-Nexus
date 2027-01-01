@@ -16104,11 +16104,14 @@ def _take_back_leave(db: Session, row, actor: str, whole: bool = False) -> Simpl
     started = bool(row.start_date) and row.start_date < today and not whole
     cut_from = today if started else row.start_date
     _guard_leave_pay(db, row, cut_from, actor)
+    # A Mark Out cut short is still one, so the days left can be taken back too
+    # (01/01/2027): is_mark_out reads that it was filed and decided in one stroke.
+    if not (started and time_off_marks.is_mark_out(row)):
+        row.decided_at = _now_iso()
     if started:
         row.end_date = (date.fromisoformat(today) - timedelta(days=1)).isoformat()
     else:
         row.status = "cancelled"
-    row.decided_at = _now_iso()
     return SimpleNamespace(id=row.id, employee_email=em, type=row.type, leave_kind=row.leave_kind, started=started,
                            start_date=cut_from, end_date=old_end,
                            start_time="" if started else row.start_time or "", end_time="" if started else row.end_time or "")

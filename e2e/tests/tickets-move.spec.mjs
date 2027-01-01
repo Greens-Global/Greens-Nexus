@@ -8,11 +8,6 @@ import { openApp } from '../helpers.mjs';
 
 const API = process.env.NEXUS_E2E_API || 'http://localhost:8000';
 
-async function skipTour(page) {
-  const skip = page.getByRole('button', { name: 'Skip', exact: true });
-  if (await skip.count()) await skip.first().click().catch(() => {});
-}
-
 // A person on the Nexus People list (a ticket names only those). Already
 // there on a rerun: the refusal is fine.
 async function person(request, email, first, last) {
@@ -38,7 +33,6 @@ const read = async (request, id) => {
 
 async function openFromMine(page, subject) {
   await page.goto('/tickets');
-  await skipTour(page);
   const row = page.locator('.tk-move-row', { hasText: subject }).first();
   await expect(row).toBeVisible({ timeout: 20_000 });
   await row.click();
