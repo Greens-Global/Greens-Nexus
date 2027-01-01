@@ -111,7 +111,7 @@ paths:
 
 - **New Journal Entry from the top bar (Neil, 12/30/2026: "make a shortcut on the
   top navigation bar"; `NewEntryShortcut.jsx`, `NewEntryFlow.jsx`).** Three ways,
-  one start: + Entry in the bar (violet, `--nx-purple-ink`; Neil, 12/31/2026), in Accounting only; the bolt's first icon
+  one start: + Entry in the bar (white on midnight, like My Open Tasks; Neil, 12/31/2026), in Accounting only; the bolt's first icon
   on every screen; C then J. Only for `useRole().canPostEntries` (`/roles/me`
   `can_post_entries`: the grant, never a tier), only on a computer, and the server
   asks again at every step. An unfinished entry is offered before a new one.
