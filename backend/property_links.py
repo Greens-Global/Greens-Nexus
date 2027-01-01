@@ -109,15 +109,16 @@ def in_scope(prop, allowed) -> bool:
     return allowed is None or (prop is not None and prop.id in allowed)
 
 
-def is_listed(prop, user, db=None, allowed=_UNSET) -> bool:
+def is_listed(prop, user, db=None, allowed=_UNSET, kinds=("property",)) -> bool:
     """Offered in the ticket property picker / accepted as a link target.
     With `db` (or a precomputed `allowed`), the caller's property-asset scope
     rows narrow it too (review, 11/03/2026) - a person narrowed to some
-    properties never lists, links or scans another."""
+    properties never lists, links or scans another. `kinds`: properties alone,
+    unless the caller says it takes vehicles and equipment too (a loan's collateral)."""
     if allowed is _UNSET:
         allowed = asset_scope(db, user)
     return (viewable(prop, user) and not (prop.payload or {}).get("deleted")
-            and asset_kind(prop) == "property" and in_scope(prop, allowed))
+            and asset_kind(prop) in kinds and in_scope(prop, allowed))
 
 
 # ── An asset's company (Neil, 11/03/2026: "A company field on asset

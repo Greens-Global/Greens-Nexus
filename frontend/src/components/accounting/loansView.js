@@ -14,7 +14,18 @@ export const missingTerms = (r) => !r.closed && (r.ratePct == null || !r.maturit
 
 /** The borrower's name without the books' own tag: "(G) Greens Heritage, LLC." reads "Greens Heritage, LLC." */
 export const plainEntity = (name) => String(name || '').replace(/^(\s*\([^)]*\)\s*)+/, '').trim() || String(name || '');
-/** The assets a loan names: what secures it once somebody said, else the properties its borrower owns. */
+/** `codes` and every entity under them - the browser's copy of the server's `_with_children`
+ *  (accounting.py): the parent chain, and Intacct's "15001-1" child codes. null = all. */
+export function withSubEntities(entities, codes) {
+  if (!codes.length) return null;
+  const out = new Set(codes);
+  for (let before = 0; before !== out.size;) {
+    before = out.size;
+    (entities || []).forEach((e) => { if (e.code && (out.has(e.parent_code) || [...out].some((c) => e.code.startsWith(`${c}-`)))) out.add(e.code); });
+  }
+  return out;
+}
+/** The assets a loan names: what secures it once somebody said, else what it is offered. */
 export const loanAssets = (r) => (r.collateralRecorded ? r.collateral : r.collateralSuggested) || [];
 export const assetNames = (r) => loanAssets(r).map((p) => p.name).join(', ');
 

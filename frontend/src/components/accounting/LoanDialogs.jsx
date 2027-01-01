@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ExternalLink, Folder, X } from 'lucide-react';
+import { SkeletonBlocks } from '../AsyncState';
 import { api } from '../../api';
 import Amount, { AmountInput, formatAmount } from './Amount';
 import { EntityPicker, control } from './reportControls';
@@ -357,15 +358,17 @@ export function principalAccounts(accounts, picked = '', { given = false, title 
 const isAsset = (accounts, code) => !!code && (accounts?.principal || []).some((a) => a.code === code && a.section === 'asset');
 const GIVEN_HINT = 'An AR or NR account: this is money owed to the entity. It shows as a loan given and stays out of the total owed.';
 
-/** What secures the loan: nobody has said, unsecured, or the properties ticked. `focus`: opened to choose them. */
+const ASSET_KINDS = [['property', 'Properties'], ['vehicle', 'Vehicles'], ['equipment', 'Equipment']];
+/** What secures the loan: nobody has said, unsecured, or the properties, vehicles and equipment ticked. `focus`: opened to choose them. */
 function CollateralField({ loan, value, onChange, focus }) {
-  const [list, setList] = useState(null);      // the properties this person may pick; null while loading
+  const [list, setList] = useState(null);      // the assets this person may pick; null while loading, false = not read
   const [find, setFind] = useState('');
+  const [kind, setKind] = useState('');
   const [unsecured, setUnsecured] = useState(Array.isArray(value) && !value.length && !loan.collateralHidden);
   const box = useRef(null);
   useEffect(() => {
     let alive = true;
-    (api.getTicketProperties?.() || Promise.resolve(null)).then((d) => { if (alive) setList(d?.properties || []); }).catch(() => { if (alive) setList([]); });
+    (api.getLoanCollateralChoices?.() || Promise.resolve(null)).then((d) => { if (alive) setList(d?.assets || []); }).catch(() => { if (alive) setList(false); });
     return () => { alive = false; };
   }, []);
   useEffect(() => { if (focus) { box.current?.scrollIntoView?.({ block: 'center' }); box.current?.querySelector('input')?.focus(); } }, [focus]);
@@ -375,20 +378,30 @@ function CollateralField({ loan, value, onChange, focus }) {
   const all = [...(loan.collateral || []).filter((p) => !(list || []).some((x) => x.id === p.id)), ...(list || [])];
   const words = find.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const rank = (p) => (picked.has(p.id) ? 0 : own.has(p.id) ? 1 : 2);
-  const shown = all.filter((p) => words.every((w) => `${p.name} ${p.city || ''} ${p.state || ''}`.toLowerCase().includes(w))).sort((a, b) => rank(a) - rank(b));
+  const more = (p) => [p.detail, [p.city, p.state].filter(Boolean).join(', '), own.has(p.id) && !(loan.collateralSuggested || []).some((s) => s.id === p.id && s.owner) ? 'owned by the borrower' : p.kind && p.kind !== 'property' && p.owner ? `owned by ${p.owner}` : ''].filter(Boolean).join(' - ');
+  const shown = all.filter((p) => (!kind || (p.kind || 'property') === kind) && words.every((w) => `${p.name} ${p.owner || ''} ${more(p)}`.toLowerCase().includes(w))).sort((a, b) => rank(a) - rank(b));
+  const heading = (p) => (rank(p) === 0 ? 'Selected' : rank(p) === 1 ? 'Suggested' : ASSET_KINDS.find(([k]) => k === (p.kind || 'property'))?.[1]);
   const toggle = (id) => { const next = (value || []).filter((x) => x !== id); if (!picked.has(id)) next.push(id); setUnsecured(false); onChange(next.length ? next : null); };
   return (
     <div ref={box} role="group" aria-label="Collateral" style={{ display: 'grid', gap: 8 }}>
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px 16px' }}>
-        <input type="text" value={find} onChange={(e) => setFind(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); /* a search, not the form's Save */ }} disabled={unsecured} placeholder="Find a property" aria-label="Find a property" style={{ ...full, width: 260 }} />
+        <input type="text" value={find} onChange={(e) => setFind(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); /* a search, not the form's Save */ }} disabled={unsecured} placeholder="Find a property, vehicle or equipment" aria-label="Find an asset" style={{ ...full, width: 290 }} />
+        <select value={kind} onChange={(e) => setKind(e.target.value)} disabled={unsecured} aria-label="Kind of Asset" style={{ ...full, width: 130 }}>
+          <option value="">All Assets</option>
+          {ASSET_KINDS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+        </select>
         <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 13 }}><input type="checkbox" checked={unsecured} onChange={(e) => { setUnsecured(e.target.checked); onChange(e.target.checked ? [] : null); }} /> Unsecured</label>
       </div>
-      {!unsecured && <div style={{ maxHeight: 190, overflowY: 'auto', borderTop: '1px solid var(--border-color)', borderBottom: '1px solid var(--border-color)' }}>
-        {list === null ? <div style={{ ...hint, padding: '8px 0' }}>Reading the properties...</div> : !shown.length ? <div style={{ ...hint, padding: '8px 0' }}>{all.length ? 'No property matches.' : 'No property you can pick - they are kept in Asset Management.'}</div> : shown.map((p) => (
-          <label key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 0', fontSize: 13, cursor: 'pointer' }}>
+      {!unsecured && <div style={{ maxHeight: 240, overflowY: 'auto', borderTop: '1px solid var(--border-color)', borderBottom: '1px solid var(--border-color)' }}>
+        {list === false && <div role="alert" style={{ ...hint, padding: '8px 0', color: 'var(--bad-fg, #dc2626)' }}>Could not read the assets - close this and open it again.</div>}
+        {list === null ? <SkeletonBlocks count={4} height={28} /> : !shown.length ? list && <div style={{ ...hint, padding: '8px 0' }}>{all.length ? 'Nothing matches.' : 'Nothing you can pick - assets are kept in Asset Management.'}</div> : shown.map((p, i) => (
+          <Fragment key={p.id}>
+          {heading(p) !== (i ? heading(shown[i - 1]) : '') && <div style={{ ...hint, fontWeight: 600, padding: '8px 0 2px' }}>{heading(p)}</div>}
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 0', fontSize: 13, cursor: 'pointer' }}>
             <input type="checkbox" checked={picked.has(p.id)} onChange={() => toggle(p.id)} />
-            <span>{p.name}{(p.city || own.has(p.id)) && <span style={{ color: 'var(--text-muted)' }}>{p.city ? ` - ${p.city}${p.state ? `, ${p.state}` : ''}` : ''}{own.has(p.id) ? ' - owned by the borrower' : ''}</span>}</span>
+            <span>{p.name}{more(p) && <span style={{ color: 'var(--text-muted)' }}> - {more(p)}</span>}</span>
           </label>
+          </Fragment>
         ))}
       </div>}
       {loan.collateralHidden > 0 && <div style={hint}>{loan.collateralHidden} private {loan.collateralHidden === 1 ? 'asset is' : 'assets are'} also collateral and stay as they are.</div>}
