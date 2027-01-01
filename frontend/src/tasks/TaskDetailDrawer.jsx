@@ -27,7 +27,7 @@ import { useTasks } from './TasksContext';
 import { formulaEngineFor } from './formula';
 import { FormulaValue } from './FormulaColumn';
 import { isAudioAttachment } from './lib';
-import { fmtDate as fmtDateRaw, fmtDateTime, filesFromPaste, teamInProject, fieldOption, uploadTaskAttachment, uploadTaskAttachmentVersion, taskAssignees, fieldsForTask, requiredByProjectsOf, isBlankValue, orderSubtasks, reorderedPositions, taskTracksTime, duplicateTaskData, threadComments, taskRoleFor, roleAtLeast, richBodyHtml, sameDoc, recurrencePatch, notAddedText } from './lib';
+import { fmtDate as fmtDateRaw, fmtDateTime, filesFromPaste, teamInProject, fieldOption, uploadTaskAttachment, uploadTaskAttachmentVersion, taskAssignees, fieldsForTask, requiredByProjectsOf, isBlankValue, orderSubtasks, reorderedPositions, taskTracksTime, duplicateTaskData, threadComments, taskRoleFor, roleAtLeast, richBodyHtml, sameDoc, recurrencePatch, notAddedText, isBlankDoc, storeInlineImages } from './lib';
 
 // Drawer shows an em-dash for an unset date rather than an empty cell.
 const fmtDate = (iso) => (iso ? fmtDateRaw(iso) : '-');
@@ -39,7 +39,7 @@ import { useListNav } from '../lib/listNav';
 import { hasCodes, searchOptions } from './entityCodes';
 import { useFrequentCollaborators, frequentRows } from './frequentPeople';
 import TeamPicks, { pickableTeams, firstTeamPick, toggleRoster } from './teamPicks';
-import RichDescription, { isEmptyDoc } from './RichDescription';
+import RichDescription from './RichDescription';
 import { myProjectIds } from './ProjectPicker';
 import DueBadge from './DueBadge';
 import DueNegotiation from './DueNegotiation';
@@ -2019,10 +2019,10 @@ export function FailedUploads({ failed, onRetry, onDismiss }) {
 // task-scoped) but a comment's attachment needs the comment's id first.
 //
 // Only for a paste that lands OUTSIDE the editor. The rich editor has its own
-// handlePaste that embeds an image inline and calls preventDefault, and that
+// handlePaste that takes an image and calls preventDefault, and that
 // event still bubbles out to this wrapper - so staging it again posted the same
-// screenshot twice, once inline in the body and once as an attachment card
-// below it. Deferring to the editor keeps the image where the writer put it.
+// screenshot twice. The editor stages it itself (RichDescription's
+// onStageFiles), so a paste it took is left to it.
 export function onPasteStage(e, setFiles) {
   if (e.defaultPrevented || e.nativeEvent?.defaultPrevented) return;
   const files = filesFromPaste(e);
@@ -2044,7 +2044,7 @@ export function useCommentDraft(taskId) {
     // A comment that did not post comes back in front of whatever was typed
     // or staged while it was on its way.
     restore: (sent) => set((cur) => ({
-      text: isEmptyDoc(cur.text) ? sent.text : `${sent.text}${cur.text}`,
+      text: isBlankDoc(cur.text) ? sent.text : `${sent.text}${cur.text}`,
       files: [...(sent.files || []), ...(cur.files || [])],
     })),
   };
@@ -2094,7 +2094,7 @@ function UnsentPrompt({ drafts, taskById, activeId, onKeep, onDiscard, onSent })
       const c = await addComment(d.taskId, text, { parent_id: d.parentId });
       if (c?.notReached?.length) said.push(notReachedText(c.notReached));
     } else if (d.kind === 'edit') {
-      await api.editTaskComment(d.commentId, { body: text });
+      await api.editTaskComment(d.commentId, { body: await storeInlineImages(text) });
     } else if (d.kind === 'checklist') {
       const res = await api.addTaskChecklistItems(d.taskId, { title: text.trim() });
       if (res?.task) applyServerTask?.(res.task);
@@ -2149,7 +2149,7 @@ function UnsentPrompt({ drafts, taskById, activeId, onKeep, onDiscard, onSent })
                   {d.taskId !== activeId && taskById[d.taskId] ? ` on ${taskById[d.taskId].title}` : ''}
                   {files ? ` - ${files} file${files === 1 ? '' : 's'} attached` : ''}
                 </div>
-                <div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{words || (files ? 'Files only' : '')}</div>
+                <div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{words || (files ? 'Files only' : 'A picture')}</div>
               </div>
             );
           })}
@@ -2339,8 +2339,10 @@ function CommentsTab({ task, nameOf, myEmail, getComments, addComment, focusComm
   const uploads = useCommentUploads(task.id, reloadAttachments);
   const [postError, setPostError] = useFailureLine(task.id);
   const [notReached, setNotReached] = useFailureLine(task.id);
+  // A picture or a file is a comment without a word.
+  const blank = isBlankDoc(body) && !pending.length;
   const submit = async () => {
-    if (isEmptyDoc(body)) return;
+    if (blank) return;
     const sent = { text: body, files: pending };
     clearComment();
     setPostError('');
@@ -2373,8 +2375,8 @@ function CommentsTab({ task, nameOf, myEmail, getComments, addComment, focusComm
           <span style={{ fontSize: 11, color: NX.faint }}>
             Type <b>@</b> to mention someone - they'll get an email.
           </span>
-          <button onClick={submit} disabled={isEmptyDoc(body) || voiceRec} title={voiceRec ? STOP_VOICE_FIRST : undefined}
-            style={{ ...btn('primary'), marginLeft: 'auto', opacity: isEmptyDoc(body) || voiceRec ? 0.5 : 1 }}>Send</button>
+          <button onClick={submit} disabled={blank || voiceRec} title={voiceRec ? STOP_VOICE_FIRST : undefined}
+            style={{ ...btn('primary'), marginLeft: 'auto', opacity: blank || voiceRec ? 0.5 : 1 }}>Send</button>
         </div>
       </div>}
       {readFailed && <CommentsNotLoaded onRetry={reload} kept={!!comments?.length} />}
@@ -2402,7 +2404,7 @@ export function useCommentHandlers(task, addComment, reload, { canComment = true
   const quiet = (p) => p.catch((e) => { if (e?.message) dialog.alert(e.message); });
   const all = {
     onPin: async (c) => { await quiet(api.editTaskComment(c.id, { pinned: !c.pinned })); reload(); },
-    onEdit: async (c, text) => { await api.editTaskComment(c.id, { body: text }); reload(); },
+    onEdit: async (c, text) => { await api.editTaskComment(c.id, { body: await storeInlineImages(text) }); reload(); },
     // Gone for good on the server, so a press and hold (ui/HoldButton.jsx);
     // a refusal ("This comment has replies...") is said under the button.
     onDelete: async (c) => {

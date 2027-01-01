@@ -15,7 +15,7 @@ import { loadTaskData, loadOlderTasks, withRecent, withOlder, taskSnapshot, reme
 
 import { noteStatusChanges } from './recentChanges';
 import { applyFieldUpdate } from './formula';
-import { moveUndoBody } from './lib';
+import { isBlankDoc, moveUndoBody, storeInlineImages } from './lib';
 import { dialog } from '../ui/dialog';
 
 // The task list in two layers: `base` is what the server last said, `edits`
@@ -969,7 +969,9 @@ export function TasksProvider({ children }) {
   // `extra`: { parent_id } for a reply in a thread, { assignee_email } to make
   // the comment an action item (Oct 2026).
   const addComment = useCallback(async (taskId, body, extra = {}) => {
-    const c = await api.addTaskComment(taskId, { body, ...extra });
+    // Files alone: no words, not an empty paragraph the emails would quote.
+    const words = isBlankDoc(body) ? '' : await storeInlineImages(body);
+    const c = await api.addTaskComment(taskId, { body: words, ...extra });
     commentCache.current[taskId] = [...(commentCache.current[taskId] || []), c];
     refetchTasks().catch(() => {});
     return c;

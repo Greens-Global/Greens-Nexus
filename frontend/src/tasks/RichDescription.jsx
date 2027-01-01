@@ -99,7 +99,9 @@ export default function RichDescription({
   // { url, name } (or null). Undefined = the "+" menu only offers inline images.
   onAttachFile,
   // Comment composers: a paperclip in the toolbar that hands the picked files
-  // back to the parent to stage (posted with the comment, not embedded).
+  // back to the parent to stage (posted with the comment, not embedded). A
+  // pasted or inserted picture is staged too: a file, never raw image data in
+  // the words.
   onStageFiles,
   // People available to @mention. Undefined disables mentions entirely.
   mentionPeople,
@@ -214,7 +216,7 @@ export default function RichDescription({
         return mentionKeyRef.current(event);
       },
       // Ctrl+V of a screenshot embeds it (and attaches it to the task when the
-      // parent supports that) - the module-wide clipboard rule from CLAUDE.md.
+      // parent supports that, or stages it where the box stages files) - the module-wide clipboard rule from CLAUDE.md.
       // Returning false for everything else leaves TipTap's normal HTML/text
       // paste handling alone.
       handlePaste: (_view, event) => {
@@ -356,7 +358,7 @@ export default function RichDescription({
   }, [mention, matches, insertMention, rec, recRows, insertRecord]);
 
   // Keep the paste hook pointing at the current `attach`.
-  useEffect(() => { pasteRef.current = (f) => (onAttachFile ? attach(f) : insertImage(f)); }, [attach, insertImage, onAttachFile]);
+  useEffect(() => { pasteRef.current = (f) => (onAttachFile ? attach(f) : onStageFiles ? onStageFiles([f]) : insertImage(f)); }, [attach, insertImage, onAttachFile, onStageFiles]);
 
   const setLink = useCallback(() => {
     const prev = editor?.getAttributes('link')?.href || '';
@@ -575,7 +577,7 @@ export default function RichDescription({
         <input ref={fileRef} type="file" multiple style={{ display: 'none' }}
           onChange={async (e) => { const fs = [...(e.target.files || [])]; e.target.value = ''; for (const f of fs) await attach(f); }} />
         <input ref={imageRef} type="file" accept="image/*" multiple style={{ display: 'none' }}
-          onChange={async (e) => { const fs = [...(e.target.files || [])]; e.target.value = ''; for (const f of fs) await insertImage(f); }} />
+          onChange={async (e) => { const fs = [...(e.target.files || [])]; e.target.value = ''; if (onStageFiles) { if (fs.length) onStageFiles(fs); return; } for (const f of fs) await insertImage(f); }} />
         {onStageFiles && (
           <>
             <Btn icon={Paperclip} label="Attach Files" onClick={() => stageRef.current?.click()} />

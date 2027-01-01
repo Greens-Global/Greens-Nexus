@@ -1309,6 +1309,11 @@ export async function externalizeInlineImages(html, upload) {
   return out;
 }
 
+/** A comment's pictures still held inline (pasted into a reply or an edit),
+ *  stored as files, the comment pointing at them - never megabytes of picture
+ *  in its text. One that could not be stored stays inline. */
+export const storeInlineImages = (html) => externalizeInlineImages(html, async (file) => ({ url: await storeTaskFile(file) }));
+
 export async function uploadTaskAttachment(taskId, file, extra = {}, onProgress) {
   const size = `${Math.max(1, Math.round(file.size / 1024))} KB`;
   const kind = attachmentKindOf(file);
@@ -1439,6 +1444,10 @@ export function taskIdFromUrl() {
  * with no words is a document, so this is stricter than RichDescription's
  * isEmptyDoc. An unchanged description must not save (11/17/2026). */
 const blankDoc = (html) => /^(?:<p>\s*<\/p>)*$/.test(String(html || ''));
+/** Nothing in it at all: no words and no picture. What a comment box goes by -
+ *  a screenshot says something without a word (isEmptyDoc reads words only). */
+export const isBlankDoc = (html) => !/<img\b[^>]*?\ssrc\s*=\s*["']?[^"'\s>]/i.test(String(html || ''))
+  && !String(html || '').replace(/<[^>]*>/g, '').trim();
 export const sameDoc = (a, b) => String(a || '') === String(b || '') || (blankDoc(a) && blankDoc(b));
 
 /** Take ?task= off the address once a view has read it (11/17/2026). Left
