@@ -6,16 +6,35 @@
 import { docText } from '../lib';
 
 export const HANDBOOK_ID = 'kb_employee_handbook';   // kb_handbook.PAGE_ID on the server
+export const HANDBOOK_FOR = 'California';           // its subtitle: one handbook for the State, whatever the company (Neil, 12/31/2026)
 export const SIGN_NOTICE = 'kb_sign_required';       // kb_handbook.SIGN_BELL
 
 const slugOf = (t) => t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'part';
 
 // "Section 3: Benefits" reads as a small "Section 3" over "Benefits"; so does a name's last (part in brackets).
-function nameOf(text) {
+export function nameOf(text) {
   const section = /^(section \d+)\s*:\s*(.+)$/i.exec(text);
   if (section) return { label: section[1], title: section[2] };
   const dated = /^(.+?)\s*\(([^()]*\d{4}[^()]*)\)$/.exec(text);
   return dated ? { label: dated[2], title: dated[1] } : { label: '', title: text };
+}
+
+/** How one policy is named across versions, where a section's number may have changed. */
+export const placeKey = (section, policy = '') => `${nameOf(section).title}|${policy}`.toLowerCase();
+
+/** How many policies a version touched. */
+export const policiesIn = (rows) => new Set((rows || []).map((r) => placeKey(r.section, r.policy))).size;
+
+/** The last time the words of each policy changed: placeKey -> { version, date }. Versions come newest first. */
+export function lastRevised(versions) {
+  const out = new Map();
+  for (const v of versions || []) {
+    for (const r of v.changes) {
+      const key = placeKey(r.section, r.policy);
+      if ((r.kind === 'changed' || r.kind === 'added') && !out.has(key)) out.set(key, { version: v.version, date: v.published_at });
+    }
+  }
+  return out;
 }
 
 export function handbookSections(doc) {
@@ -29,7 +48,7 @@ export function handbookSections(doc) {
     return id;
   };
   const sections = [];
-  const open = (text) => { const s = { ...nameOf(text), id: idFor(nameOf(text).title), lead: [], policies: [] }; sections.push(s); return s; };
+  const open = (text) => { const s = { ...nameOf(text), name: text, id: idFor(nameOf(text).title), lead: [], policies: [] }; sections.push(s); return s; };
   for (const b of doc?.content || []) {
     const level = b.type === 'heading' ? Number(b.attrs?.level || 2) : 0;
     const text = level ? docText(b).trim() : '';

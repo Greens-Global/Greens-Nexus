@@ -1,7 +1,7 @@
 // The Employee Handbook, written in the SAME editor as Documents and Templates
 // (Pranshu, 12/31/2026). This file only says where the editor loads and saves,
 // its two Save buttons, and which commands a handbook has no place for: the
-// contents, the logo and the place to sign are the reader's (HandbookView.jsx).
+// contents and the place to sign are the reader's (HandbookView.jsx).
 import { useEffect, useState } from 'react';
 import { api } from '../../api';
 import AsyncSection from '../../components/AsyncState';
@@ -32,6 +32,7 @@ function draftApi(rev, toast, setPreview) {
   let unsaved = null;               // kept until the server has it: a save that failed goes again with the next one
   let sending = false;
   let savedLine = rev.summary || '';
+  const live = rev.page?.status === 'approved';   // from here on every change says what it is
   let last = Promise.resolve();
   // One save at a time: each carries the stamp the one before it came back with.
   const send = () => {
@@ -56,7 +57,7 @@ function draftApi(rev, toast, setPreview) {
     const note = await dialog.prompt(major
       ? 'A Super Administrator approves it first. Then every California employee gets an email, a bell and the yellow bar asking them to read the new handbook and sign it.'
       : 'A Super Administrator approves it first. Then employees read the new wording. Nobody is asked to sign.',
-    { title: major ? 'Save and Get Acknowledged' : 'Save', confirmText: 'Send for Approval', placeholder: 'What changed (optional)' });
+    { title: major ? 'Save and Get Acknowledged' : 'Save', confirmText: 'Send for Approval', placeholder: live ? 'Say what changed and why. Employees see this.' : 'What this version is (optional)', required: live, multiline: true });
     if (note === null) return;
     try { await send(); } catch { return; }   // send() has said why
     try {
