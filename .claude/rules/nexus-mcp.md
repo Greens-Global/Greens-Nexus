@@ -131,6 +131,19 @@ paths:
   stays in the first 512 characters of the instructions. Arguments are put
   right in ONE place, `nexus_mcp_args.tidy` - never per tool.
 
+- **Time Sheets and who is out (Neil, 12/31/2026: "mark this person as did not
+  show today and it should show on their time card ... Manager should be able to
+  edit through the mcp easily too"; `backend/nexus_mcp_time.py`,
+  `docs/Nexus-MCP.md` "Time Sheets and Who Is Out", `test_nexus_mcp_time.py`).**
+  A Manager and up or an HR Editor, their own people, never themselves, through
+  the Time Sheet's OWN routes - never a second way to write a punch. Previewed,
+  confirmed with a code that stops when the card changed, and the employee is
+  told. Hours only: no rate, no dollar, and never approving, signing, unlocking
+  or deciding a punch fix. DID NOT SHOW (`time_off_marks.py`) is a Mark Out
+  reason nobody can request: on the card, no more alerts, still a no-show in
+  attendance (`_leave_dates(no_shows=False)`). This replaces "never punches"
+  for Time Sheets only; the SCHEDULE tools still never touch one.
+
 - **One ask and one yes on the schedule (Neil, 12/29/2026; `docs/Nexus-MCP.md`
   "One Ask and One Yes", `test_nexus_mcp_schedule_flow.py`).** "Put Maria on
   Friday 8 to 4 at Riverside and let her know" is TWO calls: the draft, whose

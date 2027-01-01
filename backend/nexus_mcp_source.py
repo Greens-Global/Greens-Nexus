@@ -50,6 +50,7 @@ PLACES = {
     "task_files": "Tasks", "read_task_file": "Tasks", "ticket_files": "Tickets", "read_ticket_file": "Tickets",
     "my_day": "Tasks > My Day", "who_is_in": "People > Contact Directory", "nexus_status": "What's New > Status",
     "find_notes": "Dashboard > Notes", "get_note": "Dashboard > Notes", "my_time_off": "Workday > Time Off",
+    "time_sheet": "Workday > Time Sheet",
     "construction_jobs": "Construction", "construction_job": "Construction", "construction_punch": "Construction > Punch",
     "construction_inspections": "Construction > Permits And Inspections", "construction_daily_logs": "Construction > Daily Logs",
     "find_properties": "Asset Management > Properties", "get_property": "Asset Management", "property_records": "Asset Management > Records",

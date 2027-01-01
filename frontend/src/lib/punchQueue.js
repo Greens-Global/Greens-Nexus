@@ -1,6 +1,8 @@
 import { api } from '../api';
 import { replayPendingBods } from './bodQueue';
 import { punchCostCodeFields } from './punchCostCode';
+import { formatDate, formatTime } from './datetime';
+import { NEXT_ALLOWED } from './useTimeStatus';
 
 // ── A punch must never be lost ────────────────────────────────────────────────
 // The day-message gate posts to Teams BEFORE the punch (BodModal.send() ->
@@ -64,13 +66,43 @@ function writePending(entry) {
 // A 401 (signed out) is unknown too: the server never looked at the punch.
 const isUnknownOutcome = (e) => !e?.status || e.status === 401 || e.status >= 500;
 
+const msOf = (at) => Date.parse(`${String(at || '').slice(0, 19)}Z`);
+// The server stamps a punch with its own clock when it cannot credit ours, so
+// the same punch may read a little earlier than the press.
+const SAME_PUNCH_MS = 2 * 60 * 1000;
+const MAX_SHIFT_MS = 16 * 3600 * 1000;   // the server's 16-hour pairing guard (staleOpenShift)
+
+// How far this device's clock runs ahead of the server's (0 when it does not, or
+// the server did not say): a press from "the future" is stamped with the server's time.
+const aheadMs = (status) => Math.max(0, Date.now() - (msOf(status?.nowUtc) || Date.now()));
+
 // Did the punch actually land? Asked whenever the outcome is ambiguous, so we
-// never park (and later replay) a punch that already committed.
-async function landedPunch(kind) {
+// never park (and later replay) a punch that already committed. Only THIS
+// punch counts: yesterday's clock-in that was never closed is an `in` too.
+async function landedPunch(kind, pressedAt) {
   try {
     const s = await api.timeStatus();
-    return s?.lastPunch?.kind === kind ? s : null;
+    return s?.lastPunch?.kind === kind && msOf(s.lastPunch.at) >= msOf(pressedAt) - aheadMs(s) - SAME_PUNCH_MS ? s : null;
   } catch { return null; }
+}
+
+// Where a parked punch stands against the punches on record. `recorded`: it is
+// there, or was redone after it (on another device). `fits`: it follows the
+// punch before it, so it can still go in at its own time. `late`: something was
+// punched after it, so it is not simply the next punch.
+function placeOf(p, status) {
+  const all = [...Object.values(status.days || {}).flatMap((d) => d?.punches || []), ...(status.lastPunch ? [status.lastPunch] : [])]
+    .filter((x) => x.at).sort((a, b) => msOf(a.at) - msOf(b.at));
+  const at = msOf(p.at);
+  const onServer = at - aheadMs(status);
+  const after = all.find((x) => msOf(x.at) > at);
+  const before = all.filter((x) => msOf(x.at) <= at).pop();
+  return {
+    recorded: after?.kind === p.kind || all.some((x) => x.kind === p.kind && [at, onServer].some((t) => Math.abs(msOf(x.at) - t) <= SAME_PUNCH_MS)),
+    // A break start with something after it has nobody left to end it.
+    fits: !!before && !(after && p.kind === 'break_start') && (NEXT_ALLOWED[before.kind] || []).includes(p.kind) && (p.kind === 'in' || at - msOf(before.at) <= MAX_SHIFT_MS),
+    late: !!after,
+  };
 }
 
 /**
@@ -88,6 +120,7 @@ export async function punchDurable({ kind, tzOffsetMin, clickedAt = '', pos = nu
     ...punchCostCodeFields(kind),
     ...(extra || {}),
   };
+  const pressedAt = clickedAt || utcStamp();
   let lastErr = null;
   for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
     try {
@@ -101,7 +134,7 @@ export async function punchDurable({ kind, tzOffsetMin, clickedAt = '', pos = nu
       // 409 = the server refused the transition. Either our own earlier attempt
       // already made it (retry), or their state genuinely doesn't allow it.
       if (e?.status === 409) {
-        const s = await landedPunch(kind);
+        const s = await landedPunch(kind, pressedAt);
         if (s) { clearPending(); return { ok: true, punch: s.lastPunch, allowed: s.allowed, recovered: true }; }
         return { ok: false, error: e };
       }
@@ -114,11 +147,11 @@ export async function punchDurable({ kind, tzOffsetMin, clickedAt = '', pos = nu
   // arrive after the write committed, and a duplicate is worse than a retry.
   // Not after a 401: the page is leaving, and nothing committed.
   if (lastErr?.status !== 401) {
-    const s = await landedPunch(kind);
+    const s = await landedPunch(kind, pressedAt);
     if (s) { clearPending(); return { ok: true, punch: s.lastPunch, allowed: s.allowed, recovered: true }; }
   }
   const queued = writePending({
-    kind, at: clickedAt || utcStamp(), tz_offset_min: tzOffsetMin,
+    kind, at: pressedAt, tz_offset_min: tzOffsetMin,
     ...(pos || {}), ...punchCostCodeFields(kind), queued_at: utcStamp(),
   });
   // `extra` (the shared-PC pair nonce) is deliberately NOT parked: it belongs to
@@ -164,12 +197,27 @@ export async function signedIn() {
   catch (e) { return e?.status !== 401; }
 }
 
+const NAME = { in: 'clock-in', out: 'clock-out', break_start: 'break start', break_end: 'break end' };
+
+/** What a finished replay means for the person who made the punch; '' = nothing to say. */
+export function replayNotice(r) {
+  if (!r?.entry) return '';
+  const pressed = `${r.entry.at}Z`;
+  const what = `${NAME[r.entry.kind] || 'punch'} at ${formatTime(pressed)} on ${formatDate(pressed)}`;
+  if (r.restored) return `Your saved ${what} is on your time sheet now${r.backfilled ? ' - marked as recorded offline, and your manager was told' : ''}.`;
+  if (r.requested) return `Your saved ${what} was sent to your manager to approve. Your time sheet could not be changed directly.`;
+  if (r.stale) return `Your ${what} is already on your time sheet - nothing left to record.`;
+  return `Your saved ${what} is not on your time sheet. ${r.error?.message || 'Request it from your Time Sheet.'}`;
+}
+
 /**
  * Replay a parked punch. Called on load, so a punch lost to a dead connection
  * lands as soon as anything reaches the server again.
  * Returns null when there was nothing to do (or it is still unreachable),
- * { restored: true, punch, backfilled } on success, or { dropped: true } when
- * the punch is no longer wanted or can no longer be placed.
+ * { restored: true, punch, backfilled } on success, { requested: true } when it
+ * went to the manager as a punch request instead, { dropped: true, stale: true }
+ * when it is already on the time sheet, or { dropped: true, error } when it
+ * could not be added - `replayNotice` has the words for each.
  */
 let replayInFlight = null;
 export function replayPending() {
@@ -184,11 +232,15 @@ async function _replayPending() {
   if (!p || (p.hold && liveHolds.has(p.hold))) return null;   // nothing, or this page is still sending it
   let status;
   try { status = await api.timeStatus(); } catch { return null; }   // still offline - keep it parked
-  // The state has already moved past it - they redid the punch on another device,
-  // or an approver fixed the day. The parked copy is stale, not missing.
-  if (!Array.isArray(status?.allowed) || !status.allowed.includes(p.kind)) {
+  const place = placeOf(p, status);
+  if (place.recorded) { clearPending(); return { dropped: true, entry: p, stale: true }; }
+  const isNext = Array.isArray(status?.allowed) && status.allowed.includes(p.kind) && !place.late;
+  // Not the next punch any more - a shift past the 16-hour guard allows only a
+  // clock-in - but it may still belong where it was pressed. One that does not
+  // is not on the time sheet, and the person is told so.
+  if (!isNext && !place.fits) {
     clearPending();
-    return { dropped: true, entry: p, stale: true };
+    return { dropped: true, entry: p, error: new Error('It does not fit the punches around it. Check that day on your Time Sheet and send a punch fix request.') };
   }
   // The day message parked with it goes FIRST: the server refuses a clock-in /
   // clock-out whose Beginning / End-of-day message is not on record (Oct 16).
@@ -201,7 +253,7 @@ async function _replayPending() {
   clearPending();
   const ageSec = (Date.now() - Date.parse(`${p.at}Z`)) / 1000;
   try {
-    if (ageSec <= CLICKED_AT_WINDOW_SEC) {
+    if (isNext && ageSec <= CLICKED_AT_WINDOW_SEC) {
       // Still inside the window the server credits, so it lands as an ordinary
       // punch stamped at the moment the button was actually pressed.
       const r = await api.timePunch({
@@ -231,7 +283,11 @@ async function _replayPending() {
     if (e.status === 409 && ['bod_required', 'eod_required'].includes(e.detail?.code)) { writePending(p); return null; }
     // A 409 here means it landed after all (the retry raced its own first send),
     // or the sequence moved on: either way it is no longer ours to carry.
-    if (e.status === 409) return { dropped: true, entry: p, stale: true };
+    // One with a code is a reason (a shift left open, a clock-out scheduled), not a match.
+    if (e.status === 409 && !e.detail?.code) return { dropped: true, entry: p, stale: true };
+    // The Time Sheet was locked or with the manager: the server filed it as a
+    // request for the manager to approve instead of recording it.
+    if (e.detail?.code === 'sent_as_request') return { requested: true, entry: p };
     // The server answered and said no (too old to backfill, bad request): it can
     // never succeed on a later try, so stop carrying it and tell the caller.
     return { dropped: true, entry: p, error: e };

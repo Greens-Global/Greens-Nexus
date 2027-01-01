@@ -59,14 +59,14 @@ def _review_out(db: Session, user: dict, rid: str) -> dict:
     return pr.review_out(db, user, r, cycle, a)
 
 
-def _counts(c: models.PerfReviewCycle, rows: list) -> dict:
+def _counts(c: models.PerfReviewCycle, rows: list, user: dict) -> dict:
     live = [r for r in rows if r.stage != "removed"]
     on = pr.today()
     counts = pr.stage_counts(live)
     counts["total"] = len(live)
     counts["removed"] = len(rows) - len(live)
     counts["overdue"] = sum(1 for r in live if pr.overdue(r, c, on))
-    counts["ratings"] = pr.rating_counts(live)
+    counts["ratings"] = pr.rating_counts(live, user)
     return counts
 
 
@@ -108,7 +108,7 @@ def list_cycles(company: str = "", user: dict = Depends(get_current_user), db: S
     by: dict = {}
     for r in rows:
         by.setdefault(r.cycle_id, []).append(r)
-    return [pr.cycle_out(db, c, _counts(c, by.get(c.id, []))) for c in cycles]
+    return [pr.cycle_out(db, c, _counts(c, by.get(c.id, []), user)) for c in cycles]
 
 
 @router.post("/cycles", status_code=201)
@@ -186,6 +186,11 @@ def close_cycle(cid: str, body: CloseIn = CloseIn(), user: dict = Depends(get_cu
 @router.get("/cycles/{cid}")
 def cycle_dashboard(cid: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     """HR's progress table: who, their manager, the stage and the rating."""
+    with perf.people_in_hand(db):
+        return _cycle_dashboard(cid, user, db)
+
+
+def _cycle_dashboard(cid: str, user: dict, db: Session) -> dict:
     _me(user)
     c = _cycle_or_404(db, user, cid)
     rows = db.query(models.PerfReview).filter(models.PerfReview.cycle_id == c.id).all()
@@ -194,15 +199,16 @@ def cycle_dashboard(cid: str, user: dict = Depends(get_current_user), db: Sessio
     for r in rows:
         if r.stage == "removed":
             continue
+        rating = "" if pr.kept_from(user, r) else r.rating or ""
         people.append({"id": r.id, "employeeEmail": r.employee_email, "employeeName": perf.name_of(db, r.employee_email),
                        "managerEmail": r.manager_email or "",
                        "managerName": perf.name_of(db, r.manager_email) if r.manager_email else "HR",
                        "stage": r.stage, "stageLabel": pr.STAGE_LABELS.get(r.stage, r.stage),
-                       "rating": r.rating or "", "ratingLabel": pr.RATING_LABELS.get(r.rating or "", ""),
+                       "rating": rating, "ratingLabel": pr.RATING_LABELS.get(rating, ""),
                        "overdue": pr.overdue(r, c, on), "updatedAt": r.updated_at or ""})
     order = {s: i for i, s in enumerate(pr.STAGES)}
     people.sort(key=lambda p: (not p["overdue"], order.get(p["stage"], 9), p["employeeName"].lower()))
-    return {**pr.cycle_out(db, c, _counts(c, rows)), "reviews": people}
+    return {**pr.cycle_out(db, c, _counts(c, rows, user)), "reviews": people}
 
 
 # ── Reviews (everyone) ───────────────────────────────────────────────────────
@@ -245,6 +251,11 @@ def my_reviews(user: dict = Depends(get_current_user), db: Session = Depends(get
     reviewer HR picked sees theirs here even with nobody reporting to them.
     With `person`: that one person's reviews (their profile), as far as the
     caller may read each one."""
+    with perf.people_in_hand(db):
+        return _my_reviews(user, db, person)
+
+
+def _my_reviews(user: dict, db: Session, person: str) -> dict:
     me = _me(user)
     who = (person or "").strip().lower()
     only_mine = who == me

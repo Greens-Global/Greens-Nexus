@@ -155,6 +155,10 @@ export function addSpokenLine(list, phrase) {
   const kept = String(list || '').replace(/\s+$/, '');
   return kept ? `${kept}\n${line}` : line;
 }
+// One task per line. The post numbers them, so a typed "1. " or "2) " goes - but
+// never a number the task starts with ("3 vendor calls", "10/12 site visit").
+export const taskLinesOf = (s) => s.split('\n').map(t => t.trim().replace(/^\d+(?:[.:]\s+|\)\s*)/, '')).filter(Boolean);
+const DRAFT_MS = 12 * 3600 * 1000;
 const LABEL_ROW = { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 5 };
 
 const isMobileViewport = () => typeof window !== 'undefined' && window.matchMedia('(max-width: 640px)').matches;
@@ -182,7 +186,9 @@ export default function BodModal({ mode = 'bod', required = false, onSent, onSki
   // same-tab reload, so what someone typed after punching in is restored instead
   // of lost. Cleared once the message is sent or explicitly skipped.
   const DRAFT_KEY = `nexus:bodDraft:${mode}`;
-  const _draft0 = (() => { try { return JSON.parse(sessionStorage.getItem(DRAFT_KEY) || '{}'); } catch { return {}; } })();
+  // This workday's only: a prompt closed unsent used to hand Monday's list to
+  // Tuesday's post. Twelve hours, not the calendar day - a night shift crosses it.
+  const _draft0 = (() => { try { const d = JSON.parse(sessionStorage.getItem(DRAFT_KEY) || '{}'); return Date.now() - (d.savedAt || 0) < DRAFT_MS ? d : {}; } catch { return {}; } })();
   const clearDraft = () => { try { sessionStorage.removeItem(DRAFT_KEY); } catch { /* storage blocked */ } };
   const [message, setMessage] = useState(_draft0.message || '');
   const [tasks, setTasks] = useState(_draft0.tasks || '');
@@ -228,10 +234,11 @@ export default function BodModal({ mode = 'bod', required = false, onSent, onSki
   }, []);
 
   // Persist the draft on every keystroke so a recovery reload can't lose it.
+  // The filled-in list is not theirs until they edit it: it is read fresh instead.
   useEffect(() => {
-    try { sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ id: msgId, message, tasks, pending })); }
+    try { sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ id: msgId, savedAt: Date.now(), message, tasks: tasks === doneSugg ? '' : tasks, pending })); }
     catch { /* storage blocked */ }
-  }, [message, tasks, pending, DRAFT_KEY]);
+  }, [message, tasks, pending, doneSugg, DRAFT_KEY]);
 
   // On open: resolve the ONE chat an admin bound to this person's group. Every
   // field starts EMPTY on purpose - pre-filling (yesterday's text, open tasks)
@@ -306,12 +313,9 @@ export default function BodModal({ mode = 'bod', required = false, onSent, onSki
     // of the sender's browser locale. Date line format: "Fri, July 24th, 2026".
     const dateStr = `${now.toLocaleDateString('en-US', { weekday: 'short' })}, ${now.toLocaleDateString('en-US', { month: 'long' })} ${ordinal(now.getDate())}, ${now.getFullYear()}`;
     const timeStr = formatTime(now);
-    // Lists are auto-numbered "1. …" - strip any numbering people typed
-    // themselves so lines don't come out as "1. 1) Task".
-    const normalize = (s) => s.split('\n').map(t => t.trim().replace(/^\d+[).:]?\s*/, '')).filter(Boolean);
     const numbered = (lines) => lines.map((t, i) => `${i + 1}. ${esc(t)}`).join('<br/>');
-    const taskLines = normalize(tasks);
-    const pendingLines = mode === 'eod' ? normalize(pending) : [];
+    const taskLines = taskLinesOf(tasks);
+    const pendingLines = mode === 'eod' ? taskLinesOf(pending) : [];
     return `<b>${scheduleAt ? MODES.eod.title : M.title}</b><br/>${dateStr}<br/>${timeStr}${where ? ` (${esc(where)})` : ''}${onBehalf}<br/><br/>${esc(message)}`
       + (taskLines.length ? `<br/><br/><b>${M.tasksHead}</b><br/>${numbered(taskLines)}` : '')
       + (pendingLines.length ? `<br/><br/><b>Pending Tasks</b><br/>${numbered(pendingLines)}` : '');

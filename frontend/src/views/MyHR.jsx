@@ -12,7 +12,7 @@ import PhoneField from '../components/PhoneField';
 import { formatPhone, profileCountry } from '../lib/phone';
 import { api } from '../api';
 import EmployeeHandbookRow, { NexusHandbookRow } from '../components/EmployeeHandbookRow';
-import { SkeletonBlocks, Spinner, CountSkeleton } from '../components/AsyncState';
+import { SkeletonBlocks, Spinner, CountSkeleton, LoadFailed } from '../components/AsyncState';
 import { formatDate, formatDateLong } from '../lib/datetime';
 import { approvedLeaveDays, fmtDays } from '../lib/workdayStats';
 import { LeaveBalanceCard } from '../components/LeaveBalances';
@@ -148,7 +148,7 @@ export function MyHROverview({ onOpenTimeOff, onOpenPurchase, clock = null, focu
   const [kudos, setKudos] = useState(null);   // { thisYear, latestFrom } - the one Kudos row (Neil, 11/08/2026)
   const [docs, setDocs] = useState(null);     // null = loading, false = failed
   const [leave, setLeave] = useState(null);   // null = loading, false = failed
-  const [stubs, setStubs] = useState([]);
+  const [stubs, setStubs] = useState(null);   // null = loading, false = failed
   const [assets, setAssets] = useState(null);
   const [asks, setAsks] = useState([]);
   const [editing, setEditing] = useState(false);
@@ -170,7 +170,7 @@ export function MyHROverview({ onOpenTimeOff, onOpenPurchase, clock = null, focu
   // in the SAME folder shape as Egnyte (Neil/Visesh, Sep 10: "I want the
   // folder also same they are in Egnyte"), minus subfolders wired as hidden
   // (people.my-documents-excluded-subfolder-names, e.g. Confidential). null =
-  // not available (no wiring / no folder / Egnyte off) - the card hides.
+  // loading, false = failed, {} = not available (no wiring / no folder / Egnyte off).
   const [egnyteDocs, setEgnyteDocs] = useState(null);
   const [handbook, setHandbook] = useState(null);   // null = none | { files } | { failed: true }
   useEffect(() => {
@@ -249,20 +249,34 @@ export function MyHROverview({ onOpenTimeOff, onOpenPurchase, clock = null, focu
   }, [askPanel, letterOpen]);
   const flash = (t, ok = true) => { setToast({ t, ok }); setTimeout(() => setToast(null), 4000); };
 
+  // My Documents: three reads, one card. Each failure is kept apart from "none"
+  // (an employee with the API down read "No documents yet."); Try Again asks
+  // only for what failed.
+  const loadDocs = (only = null) => {
+    if (!only || only.docs) { setDocs(null); api.myHrDocs().then(d => setDocs(Array.isArray(d) ? d : [])).catch(() => setDocs(false)); }
+    if (!only || only.stubs) { setStubs(null); api.myPaystubs().then(r => setStubs(Array.isArray(r) ? r : [])).catch(() => setStubs(false)); }
+    if (!only || only.egnyte) { setEgnyteDocs(null); api.myhrEgnyteDocs().then(d => setEgnyteDocs(d?.available ? { rootFiles: d.rootFiles || [], folders: d.folders || [] } : {})).catch(() => setEgnyteDocs(false)); }
+  };
+  const docsFailed = { docs: docs === false, stubs: stubs === false, egnyte: egnyteDocs === false };
+  const anyDocsFailed = !acting && Object.values(docsFailed).some(Boolean);   // Act As is refused on purpose, not a failure
+  const docsLoading = docs === null || stubs === null || egnyteDocs === null;
+  const docsRetry = (
+    <LoadFailed onRetry={() => loadDocs(docsFailed)}
+      text={`${[docsFailed.docs && 'Signed documents', docsFailed.stubs && 'Paystubs', docsFailed.egnyte && 'Your HR folder'].filter(Boolean).join(', ')} could not be loaded.`} />
+  );
+
   useEffect(() => {
     // Through the phone (field offline, Neil 11/03/2026): with no signal the
     // tiles - Fill a Form among them - still draw from the last copy kept.
     offlineRead('myhr:profile', () => api.myHrProfile()).then(setProfile).catch(e => setProfErr(e?.message || 'Could not load your profile'));
     api.perfKudosSummary().then(setKudos).catch(() => {});
-    api.myHrDocs().then(d => setDocs(Array.isArray(d) ? d : [])).catch(() => setDocs(false));
+    loadDocs();
     api.timeOffMine().then(l => setLeave(Array.isArray(l) ? l : [])).catch(() => setLeave(false));
-    api.myPaystubs().then(r => setStubs(Array.isArray(r) ? r : [])).catch(() => {});
     // Normalized: Overview now carries the Time Clock, so a malformed answer
     // here must never take the punch buttons down with it.
     api.myAssets().then(a => setAssets({ assignments: a?.assignments || [], checkouts: a?.checkouts || [] }))
       .catch(() => setAssets({ assignments: [], checkouts: [] }));
     api.myHrRequests().then(r => setAsks(Array.isArray(r) ? r : [])).catch(() => {});
-    api.myhrEgnyteDocs().then(d => setEgnyteDocs(d?.available ? { rootFiles: d.rootFiles || [], folders: d.folders || [] } : null)).catch(() => {});
   }, []);
 
   const startEdit = () => {
@@ -723,7 +737,8 @@ export function MyHROverview({ onOpenTimeOff, onOpenPurchase, clock = null, focu
               {totalDocCount === 0 && !profile?.handbookUrl && !handbook?.failed && !nexusBook?.available ? (
                 <div className="dash-card wd-oneline myhr-span2">
                   <span className="dash-card-title">My Documents</span>
-                  <span className="wd-oneline-text">{acting ? 'Pay stubs and documents are not shown while acting as someone.' : 'No documents yet.'}</span>
+                  <span className="wd-oneline-text">{acting ? 'Pay stubs and documents are not shown while acting as someone.'
+                    : docsLoading ? <CountSkeleton width="9em" /> : anyDocsFailed ? docsRetry : 'No documents yet.'}</span>
                   <FileText size={15} style={{ color: 'var(--muted)', flexShrink: 0 }} />
                 </div>
               ) : (
@@ -741,6 +756,7 @@ export function MyHROverview({ onOpenTimeOff, onOpenPurchase, clock = null, focu
                     Couldn&apos;t load the Employee Handbook. Try again in a moment.
                   </div>
                 )}
+                {!docsLoading && anyDocsFailed && <div style={{ padding: '9px 0' }}>{docsRetry}</div>}
                 {totalDocCount > 0 && (() => {
                   const q = docQuery.trim().toLowerCase();
                   const searching = !!q;

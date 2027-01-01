@@ -264,9 +264,13 @@ def _leave_class(category: str) -> str:
 OVER_TEXT = {"time_off": "scheduled over approved time off", "holiday": "scheduled over a company holiday"}
 
 
-def _leave_dates(db: Session, emails: list, start: str, end: str, full_day: bool = False) -> set:
+def _leave_dates(db: Session, emails: list, start: str, end: str, full_day: bool = False,
+                 no_shows: bool = True) -> set:
     """{(email, date)} covered by approved time off inside [start, end];
-    `full_day` skips partial-day requests (ones with a start or end time)."""
+    `full_day` skips partial-day requests (ones with a start or end time).
+    `no_shows=False` leaves out a day a manager marked Did Not Show: it stops
+    the alerts (somebody knows), it never excuses the attendance."""
+    from time_off_marks import is_no_show
     if not emails:
         return set()
     out = set()
@@ -279,6 +283,8 @@ def _leave_dates(db: Session, emails: list, start: str, end: str, full_day: bool
         try:
             a, b = date.fromisoformat((r.start_date or "")[:10]), date.fromisoformat((r.end_date or "")[:10])
         except ValueError:
+            continue
+        if not no_shows and is_no_show(r.type):
             continue
         if full_day and ((r.start_time or "").strip() or (r.end_time or "").strip()):
             continue
@@ -918,8 +924,8 @@ def actuals(db: Session, emails: Iterable[str], start: str, end: str, now_utc: d
     exempt = _exempt(db)
     settings = _settings_by_company(db)
     presets = _presets(db, rows)
-    leave = _leave_dates(db, emails_l, start, end)
-    off_all_day = _leave_dates(db, emails_l, start, end, full_day=True)
+    leave = _leave_dates(db, emails_l, start, end, no_shows=False)
+    off_all_day = _leave_dates(db, emails_l, start, end, full_day=True, no_shows=False)
     holidays = _holiday_dates(db, people, start, end)
     by_day: dict = {}
     for r in rows:

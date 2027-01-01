@@ -248,6 +248,38 @@ class BonusTests(unittest.TestCase):
         self.assertEqual(pb.rating_reminders(self.db, date(2026, 10, 28)), 0)
         self.assertEqual(pb.readiness(self.db, CO, "2026-10")["missing"], [])
 
+    def test_base_pay_follows_the_days_and_the_raises_and_never_a_bonus(self):
+        erin = self.db.query(models.NexusEmployee).filter_by(work_email=EMP).one()
+        base = lambda p: pb._base_pay(self.db, EMP, len(pb.period_months(p)), *pb.period_bounds(p))[0]  # noqa: E731
+        self.assertEqual(base("2026-Q4"), 15000.0)
+        erin.start_date = "2026-12-01"
+        self.db.commit()
+        self.assertEqual(base("2026-Q4"), 5000.0)                              # only the month they were here
+        erin.start_date = ""
+        for eff, pay in (("", 5000), ("2026-11-01", 6000)):
+            self.db.add(models.PayrollRateHistory(id=f"h{pay}", employee_email=EMP, effective_date=eff, pay_type="fixed", monthly_salary=pay, currency="USD"))
+        self.db.commit()
+        self.assertEqual((base("2026-10"), base("2026-Q4")), (5000.0, 17000.0))   # October at October's pay
+        with mock.patch("routers.timeclock._compute_timecard", return_value={"totals": {"totalPay": 3806, "bonusPay": 346}}):
+            self.assertEqual(pb._base_pay(self.db, PEER, 1, "2026-10-01", "2026-10-31"), (3460.0, "USD", "hourly_paid"))
+
+    def test_a_run_is_paid_once(self):
+        run = self._run()
+        pb.approve(self.db, U(HR), run)
+        self.db.commit()
+        other = database.SessionLocal()
+        try:
+            stale = other.get(models.PerfBonusRun, run.id)                     # pressed while it still read "approved"
+            self.assertEqual(stale.status, "approved")
+            with mock.patch("routers.timeclock._bonus_told"):
+                self.assertEqual(pb.pay(self.db, U(HR), run, TODAY), 2)
+                self.db.commit()
+                with self.assertRaises(HTTPException):
+                    pb.pay(other, U(HR), stale, TODAY)
+        finally:
+            other.close()
+        self.assertEqual(self.db.query(models.TimecardBonus).count(), 2)
+
     def test_exclusion_and_the_manager_review(self):
         run = self._run()
         self.db.commit()
@@ -259,6 +291,7 @@ class BonusTests(unittest.TestCase):
         self.assertEqual(len(review), 1)
         self.assertEqual({ln["email"] for ln in review[0]["lines"]}, {EMP, PEER})
         self.assertNotIn("finalAmount", review[0]["lines"][0])
+        self.assertFalse({"budget", "notes"} & set(review[0]))                 # HR's pool and words are not the manager's
         self.assertEqual(api.my_review(U(EMP), self.db), [])
         with self.assertRaises(HTTPException) as cm:
             api.get_run(run.id, U(MGR), self.db)         # a manager never opens the money view

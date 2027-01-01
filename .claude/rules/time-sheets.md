@@ -75,6 +75,16 @@ paths:
   actions at the row's end, NO decimal hours anywhere a person reads hours
   (`lib/hoursText.js`; exports stay numeric). No timeline bars, no late /
   variance chips. The signed PDF (`timesheet_pdf.py`) follows the same layout.
+- **Leave, review and Act As (the Workday review, Neil, 12/31/2026: "Fix all
+  of these issues"):** approved leave is canceled through ONE function,
+  `timeclock._take_back_leave` (the employee's Cancel and the manager's): what
+  is over stays, one already started ends yesterday. Leave asks the review
+  guard only when it changes pay (`_guard_leave_pay`: an India contractor's
+  Vacation or Sick request). Add Time asks it for real on every day it writes
+  and never writes a clock-out still ahead. Acting as somebody is no way to
+  decide your own time off or hours (`_is_own`), and a pay rate or a bonus is
+  not opened through Act As. `leave_balances` counts a request's days inside a
+  finalized period as booked, never as upcoming too.
 - **Hours are typed the way they are read (Neil, 12/31/2026; 41:31 had gone in
   as 41.31, which is 41h 19m):** a box where HR types leave hours is
   `components/HoursBox.jsx` (`parseHours` in `lib/hoursText.js`): it takes
@@ -256,3 +266,19 @@ paths:
   a punch fix counts on Approvals' badge only. Never a second list of them.
   WAITING ON A SIGNATURE is one line, closed by default (Neil, same day); closed,
   it still says in red how many are past the wait.
+
+- **A shift belongs to the day it STARTED, across a period line too (the Workday
+  review, 12/31/2026, `test_time_core_review.py`).** `timeclock._own_punches` /
+  `_period_punches` are the ONE way to read a period's punches: the 2:30 AM
+  clock-out of a 11/30 shift is November's, never a lone clock-out on December
+  1. Never read `[start, end]` or `[start, end + 1]` straight from
+  `_live_punches` for hours, exceptions or counts. A route that changes a punch
+  asks the finalized and review guards about `_time_days` (its own date AND its
+  shift's) through `_guard_time_days`, after `_lock_time_sheet` - the one lock
+  order: the person, their envelope, then the review / request / punch rows;
+  Nexus Sign's callbacks never ask for the person. Finalize keeps the company's
+  rounding, auto-lunch and paid breaks (`timeRules` in the snapshot). Only HR's
+  Unlock opens a finalized period - never `revoke_approval`. Re-lock also
+  compares the hours and the pay without bonuses (`pay_figures`). An early close
+  ends whenever the review goes back to the manager. A punch saved offline that
+  the sheet refuses becomes a punch fix request, never lost.

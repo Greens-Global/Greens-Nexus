@@ -140,6 +140,14 @@ class ScoreTests(unittest.TestCase):
         self.assertEqual((by[EMP2]["status"], by[EMP2]["score"]), ("unmeasured", None))
         self.assertEqual(api.team_scores("2026-10", U(EMP), self.db), [])
 
+    def test_the_team_pass_reads_once_for_everyone(self):
+        from sqlalchemy import event
+        sent = []
+        event.listen(database.engine, "before_cursor_execute", lambda *x: sent.append(x[2]))
+        with mock.patch.object(ps.perf_metrics, "scorecards", return_value={}):
+            self.assertEqual(len(ps.team_scores(self.db, MGR, "2026-10", TODAY)), 3)
+        self.assertLess(len(sent), 10)                                                # was about 8 a person
+
     def test_no_role_or_no_scorecard_says_so(self):
         self.assertEqual(ps.score(self.db, HR, "2026-10", TODAY)["status"], "no_role")
         self.db.add(models.NexusGroup(id="r-none", name="Clerk", company_id=CO, is_job_role=1, allowed_modules=""))

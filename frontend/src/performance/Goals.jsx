@@ -316,10 +316,11 @@ function CheckinForm({ goal, onSaved, toastErr }) {
   const [value, setValue] = useState(goal.measure === 'done' ? (Number(goal.currentValue) >= 1 ? 1 : 0) : goal.currentValue ?? 0);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
+  const blank = value === '';          // a note alone: the goal stays where it stands, never at 0
   async function save() {
     setBusy(true);
     try {
-      const out = await api.perfGoalCheckin(goal.id, { value: Number(value), note });
+      const out = await api.perfGoalCheckin(goal.id, { ...(blank ? {} : { value: Number(value) }), note });
       setNote('');
       onSaved?.(out);
     } catch (e) { toastErr?.(e?.message || 'Could not save the update.'); }
@@ -343,7 +344,7 @@ function CheckinForm({ goal, onSaved, toastErr }) {
         <span style={LBL}>Note (Optional)</span>
         <textarea className="form-input" value={note} onChange={e => setNote(e.target.value)} placeholder="What moved, what is in the way?" style={{ fontFamily: 'inherit', fontSize: /* type-ok: iOS zooms a field under 16px */ 16 }} />
       </label>
-      <div><button type="button" className="primary-btn" onClick={save} disabled={busy} style={TAP}>{busy ? 'Saving…' : 'Save Update'}</button></div>
+      <div><button type="button" className="primary-btn" onClick={save} disabled={busy || (blank && !note.trim())} style={TAP}>{busy ? 'Saving…' : 'Save Update'}</button></div>
     </div>
   );
 }

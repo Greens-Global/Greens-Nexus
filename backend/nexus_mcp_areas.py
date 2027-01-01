@@ -37,11 +37,14 @@ import models
 SCHEDULE, APPROVALS, OPERATIONS = "schedule", "approvals", "operations"
 # Accounting reports (Neil, 12/26/2026): read only, so it has no limits of its own - only the off switch.
 ACCOUNTING = "accounting"
-AREAS = (SCHEDULE, APPROVALS, OPERATIONS, ACCOUNTING)
+# Marking people out and correcting their Time Sheets (Neil, 12/31/2026).
+TIME = "time"
+AREAS = (SCHEDULE, APPROVALS, OPERATIONS, ACCOUNTING, TIME)
 OFF_SAYS = {SCHEDULE: "The schedule is not reachable from an AI assistant right now. Use the Shift Planner in Nexus.",
             APPROVALS: "Approvals are not reachable from an AI assistant right now. Use Dashboard > Approvals in Nexus.",
             OPERATIONS: "Operations is not reachable from an AI assistant right now. Use Operations in Nexus.",
-            ACCOUNTING: "Accounting is not reachable from an AI assistant right now. Use Accounting > Reports in Nexus."}
+            ACCOUNTING: "Accounting is not reachable from an AI assistant right now. Use Accounting > Reports in Nexus.",
+            TIME: "Time Sheets are not reachable from an AI assistant right now. Use People > Time in Nexus."}
 
 # ── the limits ───────────────────────────────────────────────────────────────
 READ_DAYS = 35            # a schedule read: five weeks at most
@@ -55,6 +58,8 @@ SHARES_DAILY = 150        # shares a day (Neil, 12/29/2026: "Yes set the limit t
 DISCARDS_DAILY = 10       # discards a day: it followed the shares' number until that went to 150, and stays where it was
 NOTICES_DAILY = 20        # day notes and confirm nudges a day
 DECISIONS_DAILY = 20      # time-off decisions a day
+TIME_DAILY = 60           # Mark Outs and Time Sheet corrections a day
+TIME_DAYS = 31            # a Time Sheet read, and how far back a correction or a Mark Out reaches
 SHARE_PEOPLE = 25         # people one share may be narrowed to
 COVER_PEOPLE = 80         # people one "who can cover" answer weighs; a bigger roster is asked for a team at a time
 HERE = ZoneInfo("America/Los_Angeles")   # the company's clock (Neil, Sep 28)

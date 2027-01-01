@@ -13,6 +13,13 @@ describe('what an assistant reaches, in words', () => {
     expect(readsWords({ areas: { schedule: 0, approvals: false, operations: false } })).toBe('your tasks, tickets and the Knowledge Base');
   });
 
+  it('a manager is told it can mark people out and fix their Time Sheets', () => {
+    expect(readsWords({ areas: { timeSheets: 1 } })).toMatch(/and your Time Sheet$/);
+    expect(changesWords({ areas: { timeSheets: 1 } })).not.toMatch(/Time Sheet/);
+    expect(readsWords({ areas: { timeSheets: 2 } })).toMatch(/hours, never pay/);
+    expect(changesWords({ areas: { timeSheets: 2 } })).toMatch(/mark your people out and fix their Time Sheets.*a Time Sheet change cannot be taken back\.$/);
+  });
+
   it('says a schedule change is a draft and what cannot be taken back', () => {
     const plain = changesWords({ areas: { schedule: 2 } });
     expect(plain).not.toMatch(/schedule|time off/);
