@@ -1,6 +1,6 @@
 # Access matrix - who opens what
 
-Cell = the lowest grant level that opened the route for that tier; `tier` = open with no grant; `never` = no grant opens it. Allowed = any status but 401 / 403. 1420 requests, 13.4s, 0 mismatches.
+Cell = the lowest grant level that opened the route for that tier; `tier` = open with no grant; `never` = no grant opens it. Allowed = any status but 401 / 403. 1420 requests, 9.9s, 0 mismatches.
 
 ## accounting
 
