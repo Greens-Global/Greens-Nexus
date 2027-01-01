@@ -1,6 +1,6 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { idbGet, idbSet } from './idb.js';
-import { storageKey, serverGet, pickBest, markHydrated, isHydrated, setLastKnown, queueOps, wireBackgroundSync, setRevHandler, hasPending, pullWhenIdle } from './sync.js';
+import { storageKey, serverGet, pickBest, markHydrated, isHydrated, setLastKnown, queueOps, wireBackgroundSync, setRevHandler, getLastTs, hasPending, pullWhenIdle } from './sync.js';
 import { diffStore, ROW_COLLECTIONS } from './diff.js';
 import { VNORM } from './dataNormalization.js';
 
@@ -31,13 +31,13 @@ export function useNexusStore() {
   // While false, an empty store means "couldn't load", NOT "portfolio is empty" - the UI must
   // show a reconnecting state instead of the add-your-first-asset empty state.
   const [serverOk, setServerOk] = useState(false);
-  // Set right before applying a SERVER copy to state, so the push-on-change effect can tell
-  // "the server told us this" apart from "the user edited this" - server-sourced changes are
-  // mirrored locally but never queued back to the server (that echo used to re-PUT the whole
-  // blob on every load/pull, and on a stale client it CLOBBERED newer server data).
-  const serverEcho = useRef(false);
-  // The store as last seen (server copy or after the last queued change): the next change is diffed against it.
+  // The store as last seen: a copy that was LOADED (cache or server), or the one after the last
+  // queued change. The push-on-change effect compares against it, so the very object that was
+  // loaded is never an edit, and an edit made on top of it always is. (A "the next change is the
+  // server's" flag did this until 01/01/2027. It was used up by the wrong render: coming back to
+  // the module re-sent every asset as edited, and an edit made before the first answer was lost.)
   const prevStore = useRef(EMPTY_STORE);
+  const load = useCallback((copy) => { prevStore.current = copy; setStore(copy); }, []);
 
   // 1. On mount: hydrate. The server is the source of truth - the workspace lives in a shared
   //    DB that other people edit, so whenever the server answers, its copy wins outright. The
@@ -51,20 +51,22 @@ export function useNexusStore() {
     // Instant first paint (stale-while-revalidate): the server round-trip for the
     // whole workspace blob takes seconds on far-from-region connections, and a
     // spinner for that long reads as "the app is slow". Show the cached local
-    // copy IMMEDIATELY as a provisional view - display-only (serverEcho guards
-    // the push path, and lastTs/lastLogCount stay at 0 so the server response
-    // below, or the first background pull, always replaces it).
+    // copy IMMEDIATELY as a provisional view - never pushed itself, and replaced
+    // by the server response below. An edit made on it is saved like any other:
+    // it carries the `_rev` it was read with, so an old copy is a conflict the
+    // person is told about, never an overwrite.
     try {
       const cached = VNORM(JSON.parse(localStorage.getItem(storageKey()) || 'null'));
       if (cached && Array.isArray(cached.properties) && cached.properties.length) {
-        serverEcho.current = true;
-        prevStore.current = cached;
-        setStore(cached);
+        load(cached);
         setLoading(false);
       }
     } catch { /* ignore */ }
     Promise.all([idbGet(storageKey()), serverGet()])
-      .then(([idbJson, serverState]) => {
+      .then(async ([idbJson, first]) => {
+        // Answered before an edit made meanwhile was saved: ask again, or the
+        // person would watch their saved change disappear.
+        const serverState = first && !hasPending() && (first._ts || 0) < getLastTs() ? (await serverGet()) || first : first;
         if (!alive) return;
         if (serverState) {
           setLastKnown(serverState._ts || 0, (serverState.logs && serverState.logs.length) || 0);
@@ -73,22 +75,18 @@ export function useNexusStore() {
           // already; replacing the store now would show the pre-edit server copy.
           // Keep the local copy and pull once the save has landed.
           if (hasPending()) { pullWhenIdle(); return; }
-          serverEcho.current = true;
-          const normalized = VNORM(serverState);
-          prevStore.current = normalized;
-          setStore(normalized);
+          load(VNORM(serverState));
           return;
         }
+        if (hasPending()) return;    // offline with an edit waiting: keep what is on screen
         let local = null;
         try { local = JSON.parse(localStorage.getItem(storageKey()) || 'null'); } catch { /* ignore */ }
         let idb = null;
         try { idb = idbJson ? JSON.parse(idbJson) : null; } catch { /* ignore */ }
         const best = VNORM(pickBest([local, idb]));
         if (best) {
-          serverEcho.current = true; // display-only fallback - never pushed as a whole
           setLastKnown(0, 0);        // so the first successful pull always wins
-          prevStore.current = best;
-          setStore(best);
+          load(best);                // display-only fallback - never pushed as a whole
         }
       })
       .catch(() => {})
@@ -96,22 +94,24 @@ export function useNexusStore() {
     return () => { alive = false; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // 2. On every store change, once hydrated: mirror to localStorage + IndexedDB, and - for
-  //    user-made changes only (not server echoes) - diff against the last snapshot and
-  //    queue the rows that changed (lib/diff.js -> sync.js queueOps). The server copy that
-  //    arrives through serverEcho becomes the new baseline and queues nothing.
+  // 2. On every store change: an edit is diffed against the last snapshot and the rows that
+  //    changed are queued (lib/diff.js -> sync.js queueOps), before the first answer too; a
+  //    loaded copy IS the last snapshot and queues nothing. Once hydrated, the store is
+  //    mirrored to localStorage + IndexedDB.
   useEffect(() => {
-    if (!isHydrated()) return;
+    if (store === EMPTY_STORE) return;      // nothing loaded or typed yet: neither an edit nor a copy to keep
     const prev = prevStore.current;
     prevStore.current = store;
+    if (store !== prev) {
+      const ops = diffStore(prev, store);
+      if (ops) queueOps(ops);
+    }
+    if (!isHydrated()) return;
     const ts = Date.now();
     let json;
     try { json = JSON.stringify({ ...store, _ts: ts }); } catch (e) { return; }
     try { localStorage.setItem(storageKey(), json); } catch { /* ignore */ }
     idbSet(storageKey(), json);
-    if (serverEcho.current) { serverEcho.current = false; return; }
-    const ops = diffStore(prev, store);
-    if (ops) queueOps(ops);
   }, [store]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 3. Once on mount: wire the background poll/flush/visibility/focus/pagehide/online lifecycle.
@@ -121,21 +121,17 @@ export function useNexusStore() {
     // A save's response carries each written row's new `_rev`; patch it in
     // without queuing anything (only `_rev` changes, which no diff sends alone).
     setRevHandler((revs) => {
-      // A rev-only change is not an edit (lib/diff.js strips _rev), so no echo flag.
+      // A rev-only change is not an edit: lib/diff.js strips _rev.
       setStore((s) => {
         const next = { ...s };
         for (const coll of ROW_COLLECTIONS) {
           next[coll] = (s[coll] || []).map((r) => (r && revs[r.id] ? { ...r, _rev: revs[r.id] } : r));
         }
-        prevStore.current = next;
         return next;
       });
     });
     const stop = wireBackgroundSync((serverState) => {
-      serverEcho.current = true;
-      const normalized = VNORM(serverState);
-      prevStore.current = normalized;
-      setStore(normalized);
+      load(VNORM(serverState));
       setServerOk(true);
     });
     return () => { setRevHandler(null); stop(); };

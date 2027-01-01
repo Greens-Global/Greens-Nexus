@@ -27,7 +27,7 @@ import json
 import os
 import tempfile
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 _tmp_db = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
 _tmp_db.close()
@@ -273,8 +273,8 @@ class PlaceViewTests(unittest.TestCase):
         self.db.add(models.TaskProject(id="proj-tem", name="Temecula", access_level=access, member_emails=list(members),
                                        owner_email=ADMIN["email"]))
         self.db.add(models.NexusSetting(key="cubby_tasks", value=json.dumps({"on": True, "projects": {"fac_TEM": "proj-tem"}})))
-        late = (datetime.now(timezone.utc).date() - timedelta(days=3)).isoformat()
-        soon = (datetime.now(timezone.utc).date() + timedelta(days=3)).isoformat()
+        late = (date.fromisoformat(DAY) - timedelta(days=3)).isoformat()
+        soon = (date.fromisoformat(DAY) + timedelta(days=3)).isoformat()
         for tid, title, due, extra in (("t1", "Replace gate keypad", late, {}), ("t2", "Walk the site", soon, {}),
                                        ("t3", "Order locks", "", {}), ("t4", "Sweep hallway", soon, {}),
                                        ("t5", "Done already", late, {"completed": True}),
@@ -291,6 +291,16 @@ class PlaceViewTests(unittest.TestCase):
         self.assertEqual([i["id"] for i in t["items"]], ["t1", "t2", "t4"])
         self.assertTrue(t["items"][0]["overdue"])
         self.assertFalse(t["items"][1]["overdue"])
+
+    def test_a_task_due_today_is_not_overdue_on_the_places_own_day(self):
+        """01/01/2027: it was asked on the UTC day, which is tomorrow from late
+        afternoon in California."""
+        self._project()
+        self.db.get(models.Task, "t2").due_on = DAY
+        self.db.commit()
+        for t in (PV.tasks(self.db, MANAGER, "fac_TEM"), PV.for_property(self.db, MANAGER, self._p())["tasks"]):
+            self.assertEqual({i["id"]: i["overdue"] for i in t["items"]}["t2"], False)
+            self.assertEqual(t["overdue"], 1)
 
     def test_tasks_are_none_with_no_project_or_for_a_guest(self):
         self.assertIsNone(PV.tasks(self.db, MANAGER, "fac_TEM"))     # nothing mapped

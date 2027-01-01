@@ -209,7 +209,7 @@ class DocsTests(unittest.TestCase):
         self.assertEqual(out["refused"], [])
         out = self._save(EDITOR, "esc", f"{PINNED} North")
         self.assertEqual([(r["id"], r["status"]) for r in out["refused"]], [("esc", 403)])
-        self.assertIn("Owner", out["refused"][0]["message"])
+        self.assertIn("Full access", out["refused"][0]["message"])
         self.assertEqual(self._pin("esc"), PINNED)
 
     def test_an_owner_grant_or_a_super_administrator_may_change_it(self):

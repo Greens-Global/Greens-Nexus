@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Modal } from './Modal.jsx';
 import { FieldInput, requiredErrors } from './FieldInput.jsx';
 import { RECORD_TYPES } from '../../lib/recordTypes.jsx';
+import { COMMON_AREA_WORDS } from '../../lib/dataNormalization.js';
 import { warrantyTermMonths } from '../../lib/warrantyTerm.js';
 import { inferAssetKind } from '../../lib/vehicleFields.js';
 
@@ -45,7 +46,8 @@ export function RecordModal({ coll, row, canDelete = true, requireReason = false
             k: 'unit',
             label: 'Unit / Suite',
             type: 'select',
-            options: ['Common Area / Whole Property', ...active.tenantUnits.map((u) => u.label)],
+            // No unit IS the common area (the Common Areas filter), so that is what is saved.
+            options: [{ v: '', l: COMMON_AREA_WORDS }, ...active.tenantUnits.map((u) => u.label)],
           },
           ...recordType.fields.slice(2),
         ]
@@ -72,9 +74,13 @@ export function RecordModal({ coll, row, canDelete = true, requireReason = false
     });
 
   const [errors, setErrors] = useState({});
+  // Files still uploading: saving now would keep the record without them.
+  const [busy, setBusy] = useState({});
+  const uploading = Object.values(busy).some(Boolean);
   const [removeError, setRemoveError] = useState('');
   const missing = Object.keys(errors).length;
   const handleSave = () => {
+    if (uploading) return;
     const next = requiredErrors(fields, values);
     setErrors(next);
     if (Object.keys(next).length) return;
@@ -127,15 +133,15 @@ export function RecordModal({ coll, row, canDelete = true, requireReason = false
       <button className="secondary-btn" onClick={onClose}>
         Cancel
       </button>
-      <button className="primary-btn" onClick={handleSave}>
-        Save
+      <button className="primary-btn" onClick={handleSave} disabled={uploading}>
+        {uploading ? 'Uploading…' : 'Save'}
       </button>
     </>
   );
 
   return (
     <Modal title={(row ? 'Edit ' : 'Add ') + recordType.title} onClose={onClose} footer={footer}
-      isDirty={dirty && !confirmingRemove} onSave={handleSave}>
+      isDirty={(dirty || uploading) && !confirmingRemove} onSave={uploading ? undefined : handleSave}>
       {confirmingRemove && (
         <div
           style={{
@@ -177,6 +183,7 @@ export function RecordModal({ coll, row, canDelete = true, requireReason = false
             onChange={(k, v) => { handleChange(k, v); if (errors[k]) setErrors((e) => { const n = { ...e }; delete n[k]; return n; }); }}
             error={errors[f.k]}
             propertyId={active?.id || ''}
+            onBusy={(k, on) => setBusy((b) => ({ ...b, [k]: on }))}
             idValue={f.idKey ? values[f.idKey] : ''}
           />
         ))}

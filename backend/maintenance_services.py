@@ -70,7 +70,9 @@ def us_date(d) -> str:
     return d.strftime("%m/%d/%Y") if d else ""
 
 
-def advance(d: date, unit: str, every: int) -> date:
+def advance(d: date, unit: str, every: int, due_day: int = 0) -> date:
+    """One step on. `due_day` is the day of the month the schedule was set for:
+    a short month moves the 31st to its last day, the next long one back."""
     every = max(1, int(every or 1))
     if unit == "day":
         return d + timedelta(days=every)
@@ -80,8 +82,16 @@ def advance(d: date, unit: str, every: int) -> date:
         months = every * (12 if unit == "year" else 1)
         y, m = divmod(d.month - 1 + months, 12)
         y, m = d.year + y, m + 1
-        return date(y, m, min(d.day, calendar.monthrange(y, m)[1]))
+        return date(y, m, min(int(due_day or 0) or d.day, calendar.monthrange(y, m)[1]))
     return d
+
+
+def property_gone(db, svc) -> bool:
+    """The schedule's property is in the Trash or deleted: nothing is filed or
+    reminded there. The schedule waits as it is, and runs again once the
+    property is restored."""
+    prop = db.get(models.PropertyAsset, svc.property_asset_id)
+    return prop is None or bool((prop.payload or {}).get("deleted"))
 
 
 def recurrence_label(unit: str, every: int) -> str:
@@ -153,9 +163,9 @@ def open_child(db, svc: models.PropertyMaintenanceService, actor: str, *, automa
 
     svc.last_opened_for, svc.last_ticket_id = due, t.id
     if svc.recurrence_unit:
-        nxt = advance(parse_ymd(due) or date.today(), svc.recurrence_unit, svc.recurrence_every)
+        nxt = advance(parse_ymd(due) or date.today(), svc.recurrence_unit, svc.recurrence_every, svc.due_day)
         while nxt <= date.today():                  # a long-missed service catches up to the future
-            nxt = advance(nxt, svc.recurrence_unit, svc.recurrence_every)
+            nxt = advance(nxt, svc.recurrence_unit, svc.recurrence_every, svc.due_day)
         svc.next_due, svc.reminder_sent_for = nxt.isoformat(), ""
     else:
         svc.active = 0                              # one-time: done once its ticket exists
@@ -182,7 +192,7 @@ def run_due(db, today: date | None = None) -> dict:
     for sid in ids:
         svc = (db.query(models.PropertyMaintenanceService)
                .filter(models.PropertyMaintenanceService.id == sid).with_for_update().first())
-        if svc is None or not svc.active:
+        if svc is None or not svc.active or property_gone(db, svc):
             continue
         due = parse_ymd(svc.next_due)
         if due is None:
@@ -337,15 +347,19 @@ def reading_records(db, asset_ids) -> dict:
 def asset_reading(db, asset, field: str, records=None):
     """The asset's NEWEST reading (review, 11/03/2026 - not the largest, so a
     replaced or reset meter reads as what it says now), or None. The
-    record's own field is dated by the asset's last save; each odometer /
-    service log row by its own date. Ties go to the later-listed log row.
+    record's own field is dated by when the READING last changed (`meterAt`,
+    stamped by the row save) - never by the asset's last save, which a new
+    license plate moves too; one from before the stamps has no date, so any
+    dated log row is newer. Each odometer / service log row goes by its own
+    date. Ties go to the later-listed log row.
     Read only - Asset Management keeps the numbers."""
     if asset is None or field not in METERS:
         return None
     seen = []   # (date, order, value)
     own = _num((asset.payload or {}).get(field))
     if own is not None:
-        seen.append((str(asset.updated_at or "")[:10], 0, own))
+        at = business_date(str(((asset.payload or {}).get("meterAt") or {}).get(field) or ""))
+        seen.append((at.isoformat() if at else "", 0, own))
     if field == "odometer":
         rows = records if records is not None else reading_records(db, [asset.id]).get(asset.id, [])
         for i, p in enumerate(rows):
@@ -530,6 +544,10 @@ def clean_schedule(db, user: dict, prop, data: dict, svc=None) -> dict:
             if occurrence_exists(db, sid, nd.isoformat()):
                 raise HTTPException(400, f"A ticket was already filed for {us_date(nd)} - pick a later date.")
             out["next_due"] = nd.isoformat()
+            # The form sends the date it shows with every save: only a date the
+            # person changed sets the day of the month anew.
+            if cur is None or nd.isoformat() != (cur.next_due or ""):
+                out["due_day"] = nd.day
     else:
         if not asset_id:
             raise HTTPException(400, "A meter schedule needs the vehicle or equipment whose reading it follows.")
@@ -668,9 +686,9 @@ def roll_forward(svc, today: date, from_due: str = "") -> None:
     date after today, a floating one to waiting (set again on close), a
     meter one to its next mark past the last reading."""
     if svc.kind == "calendar":
-        nxt = advance(parse_ymd(from_due or svc.next_due) or today, svc.recurrence_unit, svc.recurrence_every)
+        nxt = advance(parse_ymd(from_due or svc.next_due) or today, svc.recurrence_unit, svc.recurrence_every, svc.due_day)
         while nxt <= today:
-            nxt = advance(nxt, svc.recurrence_unit, svc.recurrence_every)
+            nxt = advance(nxt, svc.recurrence_unit, svc.recurrence_every, svc.due_day)
         svc.next_due = nxt.isoformat()
     elif svc.kind == "floating":
         svc.next_due = ""
@@ -679,6 +697,16 @@ def roll_forward(svc, today: date, from_due: str = "") -> None:
         while svc.meter_every and nxt <= float(svc.meter_last or 0):
             nxt += float(svc.meter_every)
         svc.meter_next = nxt
+
+
+def roll_past_filed(db, svc, today: date, from_due: str) -> None:
+    """Past an occurrence that was already filed (file_preventive returned
+    None). A floating schedule normally waits for its ticket to close - with
+    no ticket left open (it was deleted the day it was due) nothing would ever
+    close, so it is due the next day instead of never."""
+    roll_forward(svc, today, from_due=from_due)
+    if svc.kind == "floating" and open_ticket_of(db, svc) is None:
+        svc.next_due = (max(parse_ymd(from_due) or today, today) + timedelta(days=1)).isoformat()
 
 
 JUMP_FACTOR = 3   # a reading more than 3 intervals past the last one is confirmed by a person first
@@ -783,7 +811,7 @@ def run_preventive(db, today: date | None = None) -> dict:
     for sid in ids:
         try:
             svc = db.query(M).filter(M.id == sid).with_for_update().first()
-            if svc is None or not svc.active or not is_preventive(svc):
+            if svc is None or not svc.active or not is_preventive(svc) or property_gone(db, svc):
                 db.rollback()
                 continue
             day = days(svc_company(svc))
@@ -814,7 +842,7 @@ def run_preventive(db, today: date | None = None) -> dict:
                 # date put back): never a second ticket - move past it instead.
                 svc = db.query(M).filter(M.id == sid).with_for_update().first()
                 svc.last_opened_for = occ[1]
-                roll_forward(svc, day, from_due=occ[0])
+                roll_past_filed(db, svc, day, occ[0])
                 svc.updated_at = now_iso()
                 db.commit()
                 out["collided"] += 1

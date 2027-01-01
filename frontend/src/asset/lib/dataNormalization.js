@@ -190,8 +190,17 @@ export function canonicalStage(stage) {
   return typeof stage === 'string' ? stage.replace(STAGE_JOIN_RE, ' - ') : stage;
 }
 
-export function VNORM(state) {
-  if (!state || !Array.isArray(state.properties)) return state;
+/** The Unit / Suite answer for work that is not in one unit. It is saved as NO unit; rows from
+ *  before 01/01/2027 hold these words, which hid them from the Common Areas filter. */
+export const COMMON_AREA_WORDS = 'Common Area / Whole Property';
+function commonAreas(state) {
+  if (!(state.maintenance || []).some((r) => r?.unit === COMMON_AREA_WORDS)) return state;
+  return { ...state, maintenance: state.maintenance.map((r) => (r?.unit === COMMON_AREA_WORDS ? { ...r, unit: '' } : r)) };
+}
+
+export function VNORM(given) {
+  if (!given || !Array.isArray(given.properties)) return given;
+  const state = commonAreas(given);
   let stateChanged = false;
   const properties = state.properties.map((property) => {
     let propertyChanged = false;

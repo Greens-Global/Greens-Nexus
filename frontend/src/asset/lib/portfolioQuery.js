@@ -194,9 +194,12 @@ export function buildContext({ assets = [], store = {}, companies = [], metrics 
   const mine = myNames(me);
   const all = assets;
   const live = all.filter((a) => !a.deleted);
-  const rows = live.filter((a) => inferAssetKind(a) === 'property' && !a.parentId);
+  const liveIds = new Set(live.map((a) => a.id));
+  // A parcel whose lead property is not here (private, or outside this person's scope) is a row of
+  // its own - it would be on no row at all.
   const leadOf = {};
-  live.forEach((a) => { leadOf[a.id] = a.parentId && live.some((x) => x.id === a.parentId) ? a.parentId : a.id; });
+  live.forEach((a) => { leadOf[a.id] = a.parentId && liveIds.has(a.parentId) ? a.parentId : a.id; });
+  const rows = live.filter((a) => inferAssetKind(a) === 'property' && leadOf[a.id] === a.id);
 
   const crit = collectCriticalDates({ ...store, properties: live });
   const dates = {};
