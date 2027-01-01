@@ -231,6 +231,18 @@ def _same(go: bool, state: str, now: str) -> None:
         raise W.Stale(409, "The Time Sheet changed after the preview, so nothing was changed.")
 
 
+def _leave_pays(db: Session, email: str, kind: str, a: date, b: date) -> list:
+    """The days of this leave that are paid with no punch: an India contractor's
+    Vacation and Sick (timeclock._guard_leave_pay's own rule)."""
+    import india_contractor_pay as icp
+    import models
+    if icp.request_class(kind) not in icp.PAID_LEAVE:
+        return []
+    rate = db.query(models.PayrollRate).filter(models.PayrollRate.employee_email == email).first()
+    days = [a + timedelta(days=n) for n in range((b - a).days + 1)]
+    return [d for d in days if icp.scope(db, email, rate, d.replace(day=1).isoformat())]
+
+
 def _open_days(db: Session, email: str, days, me: str) -> str:
     """Refuses a locked day in the route's own words; else what changing it does to a card in review ('' = nothing)."""
     import timesheet_review
@@ -334,7 +346,7 @@ def mark_out(args, user, db, bg, go: bool, state: str = "", app: str = ""):
     note = (args.get("note") or "").strip()
     body = tc.TimeOffOnBehalfIn(employee_email=em, type=kind, start_date=a.isoformat(), end_date=b.isoformat(),
                                 start_time=args.get("start_time") or "", end_time=args.get("end_time") or "",
-                                note=f"{note} {W.MARK}" if note else "", confidential=not no_show, mark_out=True)
+                                note=f"{note} {W.MARK}" if note else "", confidential=True, mark_out=True)
     st, et = tc._timeoff_times(body)
     if no_show and st:
         raise HTTPException(422, "Did Not Show is a whole day. For part of a day, pick why they are out.")
@@ -351,6 +363,8 @@ def mark_out(args, user, db, bg, go: bool, state: str = "", app: str = ""):
                 raise HTTPException(409, f"{tc._display_name(db, em)} clocked in on {H.us(d)}, so Did Not Show is not right. "
                                          "Nothing was marked.")
             d += timedelta(days=1)
+    paid = _leave_pays(db, em, kind, a, b)
+    reopens = _open_days(db, em, paid, u["email"]) if paid else ""
     _check(db, u)
     name, label = tc._display_name(db, em), marks.DID_NOT_SHOW if no_show else kind.title()
     when = (H.us(a) if a == b else f"{H.us(a)} - {H.us(b)}") + tc._timeoff_window(st, et)
@@ -359,8 +373,11 @@ def mark_out(args, user, db, bg, go: bool, state: str = "", app: str = ""):
                  f"It shows on {name}'s Time Sheet and the schedule. {name} is told at once, and so are the people who "
                  "follow their time off.",
                  "Attendance counts it as a no-show." if no_show else "They no longer read as late or a no-show.",
-                 "It pays nothing by itself. Sick or vacation hours to be paid are added with time_sheet_add."
-                 if not no_show else "Nothing is paid for it."]
+                 "Nothing is paid for it." if no_show
+                 else f"{name} is an India contractor: it is paid from their {label.lower()} balance, while there is some." if paid
+                 else "It pays nothing by itself. Sick or vacation hours to be paid are added with time_sheet_add."]
+        if reopens:
+            words.append(reopens)
         if note:
             words.append(f"Your note: \"{note}\"")
         return W._preview(user, "mark_out", args, "\n\n".join(words), state=now)
@@ -377,19 +394,22 @@ def undo_mark_out(args, user, db, bg, go: bool, state: str = "", app: str = ""):
     name, ds = tc._display_name(db, em), d.isoformat()
     rows = (db.query(R).filter(R.employee_email == em, R.status == "approved", R.start_date <= ds, R.end_date >= ds)
             .order_by(R.created_at.desc()).all())
-    row = next((r for r in rows if (r.requested_by or "") and r.requested_by == r.approver and not (r.leave_kind or "")), None)
+    row = next((r for r in rows if marks.is_mark_out(r)), None)
     if row is None:
         raise HTTPException(404, f"{name} has no Mark Out on {H.us(d)}."
                                  + (" They have time off they asked for: change that in Nexus." if rows else ""))
     now = _print(db, em, d, d)
     _same(go, state, now)
+    paid = _leave_pays(db, em, row.type or "", date.fromisoformat(row.start_date), date.fromisoformat(row.end_date))
+    reopens = _open_days(db, em, paid, u["email"]) if paid else ""
     _check(db, u)
     label = f"{(row.type or 'time off').title()}, {tc._us_span(row.start_date, row.end_date)}"
     if not go:
         return W._preview(user, "undo_mark_out", args,
                           f"Takes back {name}'s Mark Out ({label}). {name} is told."
-                          + (" All of its days come off." if row.start_date != row.end_date else ""), state=now)
-    got = tc.manager_cancel_timeoff(row.id, tc.ManagerCancelIn(reason=(args.get("why") or "").strip()), bg, user=u, db=db)
+                          + (" All of its days come off." if row.start_date != row.end_date else "")
+                          + (f"\n\n{reopens}" if reopens else ""), state=now)
+    got = tc.manager_cancel_timeoff(row.id, tc.ManagerCancelIn(reason=(args.get("why") or "").strip(), whole=True), bg, user=u, db=db)
     return _finish(db, u, "undo_mark_out", got["id"], f"Took back {name}'s Mark Out ({label}). {name} has been told.")
 
 
@@ -408,6 +428,9 @@ def time_sheet_add(args, user, db, bg, go: bool, state: str = "", app: str = "")
     open_in = day_state["openIn"]
     first = start or (_local(open_in, _utc(d, "12:00", zone)[1]).strftime("%H:%M") if open_in else "")
     out_at = ""
+    if first and end:
+        from nexus_mcp_schedule import _hours_meant
+        _hours_meant(start or first, end)               # "11:00 to 3:00" is not sixteen hours
     if end:
         out_at, out_off = _utc(d + timedelta(days=1) if first and end <= first else d, end, zone)
         off = out_off if off is None else off

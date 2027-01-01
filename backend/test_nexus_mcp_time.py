@@ -274,3 +274,55 @@ def test_marks_by_day_spans_a_range():
                                 status="approved", created_at="x"))
         db.commit()
         assert time_off_marks.by_day(db, ANA, "2026-12-31", "2027-01-01") == {"2026-12-31": "Vacation", "2027-01-01": "Vacation"}
+
+
+# ── found in review (12/31/2026) ─────────────────────────────────────────────
+def test_the_employee_cannot_take_their_own_did_not_show_off():
+    _do("mark_out", person=ANA, reason="did_not_show")
+    row = _rows(m.TimeOffRequest)[0]
+    with database.SessionLocal() as db, pytest.raises(HTTPException) as e:
+        timeclock.cancel_timeoff(row.id, user=_user(ANA), db=db)
+    assert e.value.status_code == 403 and _rows(m.TimeOffRequest)[0].status == "approved"
+
+
+def test_the_planners_cancel_keeps_the_days_taken_of_a_mark_out_and_undo_takes_them_all():
+    two_ago = TODAY - timedelta(days=2)
+    for who, whole in ((ANA, False), (ANN, True)):
+        _do("mark_out", person=who, reason="sick", start=two_ago.isoformat(), end=(TODAY + timedelta(days=2)).isoformat())
+        with database.SessionLocal() as db:
+            rid = db.query(m.TimeOffRequest).filter_by(employee_email=who).one().id
+            timeclock.manager_cancel_timeoff(rid, timeclock.ManagerCancelIn(whole=whole), BackgroundTasks(), user=_user(MIA), db=db)
+    kept, gone = _rows(m.TimeOffRequest, employee_email=ANA)[0], _rows(m.TimeOffRequest, employee_email=ANN)[0]
+    assert (kept.status, kept.end_date) == ("approved", YDAY.isoformat()) and gone.status == "cancelled"
+
+
+def test_time_off_a_manager_filed_and_approved_later_is_not_a_mark_out():
+    with database.SessionLocal() as db:
+        db.add(m.TimeOffRequest(id="v", employee_email=ANA, type="vacation", start_date=TODAY.isoformat(), end_date=TODAY.isoformat(),
+                                status="approved", requested_by=MIA, approver=MIA, created_at="2026-12-01T10:00:00", decided_at="2026-12-02T10:00:00"))
+        db.commit()
+    assert _no("undo_mark_out", person=ANA, date=TODAY.isoformat())[0] == 404
+
+
+def test_a_bare_eleven_to_three_is_never_sixteen_hours():
+    import nexus_mcp_args as A
+    bare = lambda t: A.tidy(W.BY_NAME["time_sheet_add"]["inputSchema"], {"start": t})["start"]  # noqa: E731
+    assert "overnight" in _no("time_sheet_add", person=ANA, date=YDAY.isoformat(), start=bare("11:00"), end=bare("3:00"), why=WHY)[1]
+    _punch(ANN, YDAY, "in", "13:00")
+    assert "overnight" in _no("time_sheet_add", person=ANN, date=YDAY.isoformat(), end=bare("5:00"), why=WHY)[1]
+
+
+def test_an_india_contractors_sick_day_says_it_is_paid_and_reopens_the_sheet(monkeypatch):
+    import india_contractor_pay
+    import timesheet_review
+    monkeypatch.setattr(india_contractor_pay, "scope", lambda db, em, rate, first: {"on": True})
+    monkeypatch.setattr(timesheet_review, "guard_edit", lambda *a, **k: None)
+    monkeypatch.setattr(timesheet_review, "review_covering", lambda db, em, d: type("R", (), {"status": "signing"})())
+    said = _run("mark_out", person=ANA, reason="sick")["wouldDo"]
+    assert "is paid from their sick balance" in said and "already approved" in said and "pays nothing" not in said
+    assert "already approved" not in _run("mark_out", person=ANA, reason="did_not_show")["wouldDo"]
+
+
+def test_a_mark_is_kept_from_coworkers():
+    _do("mark_out", person=ANA, reason="did_not_show")
+    assert _rows(m.TimeOffRequest)[0].confidential == 1

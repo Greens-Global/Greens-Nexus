@@ -314,10 +314,26 @@ class PunchRules(Case):
         body = tc.SelfPunchIn(kind="in", at=at, note="Recorded offline", offline_queue=True, queued_at=at)
         for _ in range(2):                                 # a second replay files no second copy
             d = self.refused(400, lambda: tc.self_manual_punch(body, user={"email": EMP, "level": 1}, db=self.db), "sent to your manager")
-            self.assertEqual(d["code"], "use_punch_request")
+            self.assertEqual(d["code"], "sent_as_request")
         reqs = self.db.query(models.PunchRequest).filter_by(employee_email=EMP, status="pending").all()
         self.assertEqual([(r.punch_kind, r.at) for r in reqs], [("in", at)])
         self.assertTrue(self.db.query(models.NexusNotification).filter_by(recipient=MGR, ref_id=reqs[0].id).first())
+
+    def test_the_team_list_keeps_to_the_period_and_to_the_rules_it_was_finalized_with(self):
+        self._night(self.pe)                                # 10 PM on the last day to 6 AM after it
+        row = next(r for r in tc._team_rows(self.db, self.ps, self.pe) if r["email"] == EMP)
+        self.assertEqual(max(row["days"]), self.pe)
+        d = day(self.ps, 5)
+        self.db.query(models.TimePunch).filter_by(employee_email=EMP, local_date=d).delete()
+        self._punch(d, "in", "08:02:00")
+        self._punch(d, "out", "16:09:00")
+        self.db.commit()
+        self._finalize()
+        before = (self._card()["totals"]["workedMin"], next(r for r in tc._team_rows(self.db, self.ps, self.pe) if r["email"] == EMP)["workedMin"])
+        scoped_settings.save(self.db, tc._ROUNDING_KEY, "", {"enabled": True, "nearestMin": 30}, "t")
+        self.db.commit()
+        after = (self._card()["totals"]["workedMin"], next(r for r in tc._team_rows(self.db, self.ps, self.pe) if r["email"] == EMP)["workedMin"])
+        self.assertEqual(before, after)
 
     def test_clear_all_keeps_the_other_periods(self):
         for rid, d in (("r-now", self.ps), ("r-old", day(self.ps, -3))):

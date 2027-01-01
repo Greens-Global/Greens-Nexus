@@ -77,6 +77,13 @@ describe('punchDurable', () => {
     expect(readPending()).toMatchObject({ kind: 'in' });
   });
 
+  it('knows its own punch on a phone whose clock runs fast', async () => {
+    const real = Date.now() - 5 * 60000;             // the server's time: five minutes behind this phone
+    timePunch.mockRejectedValue(httpErr(502));
+    timeStatus.mockResolvedValue({ nowUtc: iso(real), lastPunch: { kind: 'in', at: iso(real) }, allowed: ['out'] });
+    await expect(run(() => punchDurable({ kind: 'in', tzOffsetMin: 420 }))).resolves.toMatchObject({ ok: true, recovered: true });
+  });
+
   it('reads a 409 as "our own earlier attempt landed" only when the state agrees', async () => {
     timePunch.mockRejectedValue(httpErr(409, "Duplicate punch - you just did that."));
     timeStatus.mockResolvedValue({ lastPunch: { kind: 'break_end', at: iso(Date.now()) }, allowed: ['out'] });
@@ -176,7 +183,7 @@ describe('replayPending', () => {
     await park(at, 'out');
     const ps = [{ kind: 'in', at: iso(Date.now() - 23 * H) }, { kind: 'in', at: iso(Date.now() - H) }];
     timeStatus.mockResolvedValue({ allowed: ['out', 'break_start'], lastPunch: ps[1], days: { a: { punches: [ps[0]] }, b: { punches: [ps[1]] } } });
-    timeSelfPunch.mockResolvedValue({ requested: true });
+    timeSelfPunch.mockRejectedValue(Object.assign(new Error("sent"), { status: 400, detail: { code: "sent_as_request" } }));
     const r = await run(() => replayPending());
     expect(timePunch).not.toHaveBeenCalled();
     expect(r.requested).toBe(true);

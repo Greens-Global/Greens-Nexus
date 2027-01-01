@@ -19,6 +19,14 @@ def is_no_show(kind: str) -> bool:
     return (kind or "").strip().lower() == DID_NOT_SHOW.lower()
 
 
+def is_mark_out(row) -> bool:
+    """Filed as a Mark Out (timeclock._mark_out): one person filed and approved
+    it in the same stroke. A request a manager filed and approved later is
+    ordinary time off."""
+    return (bool(row.requested_by) and row.requested_by == row.approver and bool(row.created_at)
+            and row.created_at == row.decided_at and not (row.leave_kind or ""))
+
+
 def by_day(db, email: str, start: str, end: str) -> dict:
     """{YYYY-MM-DD: label} for approved time off on [start, end]. Protected
     leave says only "Time Off"; a part of a day names its hours."""

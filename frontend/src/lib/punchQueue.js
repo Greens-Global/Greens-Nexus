@@ -72,13 +72,17 @@ const msOf = (at) => Date.parse(`${String(at || '').slice(0, 19)}Z`);
 const SAME_PUNCH_MS = 2 * 60 * 1000;
 const MAX_SHIFT_MS = 16 * 3600 * 1000;   // the server's 16-hour pairing guard (staleOpenShift)
 
+// How far this device's clock runs ahead of the server's (0 when it does not, or
+// the server did not say): a press from "the future" is stamped with the server's time.
+const aheadMs = (status) => Math.max(0, Date.now() - (msOf(status?.nowUtc) || Date.now()));
+
 // Did the punch actually land? Asked whenever the outcome is ambiguous, so we
 // never park (and later replay) a punch that already committed. Only THIS
 // punch counts: yesterday's clock-in that was never closed is an `in` too.
 async function landedPunch(kind, pressedAt) {
   try {
     const s = await api.timeStatus();
-    return s?.lastPunch?.kind === kind && msOf(s.lastPunch.at) >= msOf(pressedAt) - SAME_PUNCH_MS ? s : null;
+    return s?.lastPunch?.kind === kind && msOf(s.lastPunch.at) >= msOf(pressedAt) - aheadMs(s) - SAME_PUNCH_MS ? s : null;
   } catch { return null; }
 }
 
@@ -90,10 +94,11 @@ function placeOf(p, status) {
   const all = [...Object.values(status.days || {}).flatMap((d) => d?.punches || []), ...(status.lastPunch ? [status.lastPunch] : [])]
     .filter((x) => x.at).sort((a, b) => msOf(a.at) - msOf(b.at));
   const at = msOf(p.at);
+  const onServer = at - aheadMs(status);
   const after = all.find((x) => msOf(x.at) > at);
   const before = all.filter((x) => msOf(x.at) <= at).pop();
   return {
-    recorded: after?.kind === p.kind || all.some((x) => x.kind === p.kind && Math.abs(msOf(x.at) - at) <= SAME_PUNCH_MS),
+    recorded: after?.kind === p.kind || all.some((x) => x.kind === p.kind && [at, onServer].some((t) => Math.abs(msOf(x.at) - t) <= SAME_PUNCH_MS)),
     // A break start with something after it has nobody left to end it.
     fits: !!before && !(after && p.kind === 'break_start') && (NEXT_ALLOWED[before.kind] || []).includes(p.kind) && (p.kind === 'in' || at - msOf(before.at) <= MAX_SHIFT_MS),
     late: !!after,
@@ -269,9 +274,6 @@ async function _replayPending() {
       offline_queue: true, queued_at: p.queued_at || p.at,
       note: 'Recorded offline - Nexus could not reach the server when this punch was made.',
     });
-    // The Time Sheet was locked or with the manager: the server filed it as a
-    // request for the manager to approve instead of recording it.
-    if (punch?.requested || punch?.status === 'pending') return { requested: true, entry: p };
     return { restored: true, backfilled: true, punch, entry: p };
   } catch (e) {
     if (isUnknownOutcome(e)) { writePending(p); return null; }   // unreachable again - next load
@@ -283,6 +285,9 @@ async function _replayPending() {
     // or the sequence moved on: either way it is no longer ours to carry.
     // One with a code is a reason (a shift left open, a clock-out scheduled), not a match.
     if (e.status === 409 && !e.detail?.code) return { dropped: true, entry: p, stale: true };
+    // The Time Sheet was locked or with the manager: the server filed it as a
+    // request for the manager to approve instead of recording it.
+    if (e.detail?.code === 'sent_as_request') return { requested: true, entry: p };
     // The server answered and said no (too old to backfill, bad request): it can
     // never succeed on a later try, so stop carrying it and tell the caller.
     return { dropped: true, entry: p, error: e };

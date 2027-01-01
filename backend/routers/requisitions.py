@@ -242,6 +242,13 @@ def create_requisition(
     # so honour a client-supplied email; default to the verified submitter.
     payload["employee_email"] = (data.employee_email or submitter_email).lower().strip()
     on_behalf = bool(payload["employee_email"]) and payload["employee_email"] != submitter_email
+    # Nobody decides their own (_refuse_own_request), so it is never sent to them to decide either.
+    own = {submitter_email, payload["employee_email"]} - {""}
+    approver = (data.approver_email or "").lower().strip()
+    if approver in own:
+        raise HTTPException(400, "Pick another manager to approve this - nobody approves a request they made or that is for them.")
+    approver = approver or next((m for m in (_manager_of(db, payload["employee_email"] or submitter_email),
+                                             _manager_of(db, submitter_email)) if m and m not in own), "")
     import auth
     req = models.Requisition(
         **payload, id=server_id, status="pending_manager",
@@ -262,7 +269,7 @@ def create_requisition(
         # The chosen approver, else the requester's own manager (Neil, Oct 14
         # 2026: no more "all managers" broadcast when none was picked). With
         # neither on file it still goes to all managers - someone must decide.
-        recipient=((data.approver_email or "").lower().strip() or _manager_of(db, payload["employee_email"] or submitter_email)),
+        recipient=approver,
         title="New Purchase Requisition",
         body=f"{data.employee_name} ({data.employee_dept}) requested {data.quantity}× {data.item}."
              + (f" Submitted by {submitter_name}." if on_behalf else "")

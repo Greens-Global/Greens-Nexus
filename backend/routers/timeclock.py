@@ -1429,6 +1429,7 @@ def my_status(tz_offset_min: int = 0, user: dict = Depends(get_current_user), db
         "staleOpenSince": (last.at if _stale_open_shift(last) else None),
         "days": summaries,
         "todayUtc": today,
+        "nowUtc": _now_iso(),          # a device whose clock is off still recognizes its own punch (punchQueue.js)
         "geofencedSites": sites,
         # Require Location to Punch (Oct 19 2026): the clients block a punch
         # with no location up front instead of letting the server refuse it.
@@ -1884,9 +1885,9 @@ OFFLINE_PARK_WINDOW = timedelta(hours=1)
 MANUAL_SOURCES = ("manual", "self_manual", "offline")
 
 
-def _use_punch_request(message: str):
+def _use_punch_request(message: str, code: str = "use_punch_request"):
     # 400, not 409: the offline queue reads a 409 as "it landed already".
-    raise HTTPException(400, {"code": "use_punch_request", "message": message})
+    raise HTTPException(400, {"code": code, "message": message})
 
 
 @router.post("/punch/manual")
@@ -1971,7 +1972,7 @@ def _ask_for_offline_punch(db: Session, email: str, body: SelfPunchIn, local_dat
                           action={**_timecard_action(db, email, local_date), "sub": "hr-time-requests", "punchRequestId": req.id})
         db.commit()
     _use_punch_request(f"Your {_kind_label(req.punch_kind)} at {t} on {d} was saved offline but could not be added to your "
-                       "Time Sheet, so it was sent to your manager as a punch fix request.")
+                       "Time Sheet, so it was sent to your manager as a punch fix request.", "sent_as_request")
 
 
 def _early_punch_alert(db: Session, row, email: str) -> None:
@@ -2012,8 +2013,8 @@ def _notify_offline_punch(db: Session, row) -> None:
 def my_timesheet(start: str = "", end: str = "",
                  user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     _mine = _period_punches(db, user["email"], start, end)
-    return {"days": _day_summaries(_mine, _round_min(db, user["email"]), break_cfg=_break_cfg_for(db, user["email"]),
-                                   geo=_live_geo(db, user["email"], _mine)),
+    return {"days": _inside(_day_summaries(_mine, _round_min(db, user["email"]), break_cfg=_break_cfg_for(db, user["email"]),
+                                           geo=_live_geo(db, user["email"], _mine)), start, end),
             # My HR hides its hours widgets for salaried/exempt people (Charmi, Aug 21)
             "timeTrackingExempt": is_time_tracking_exempt(db, user["email"])}
 
@@ -2040,6 +2041,12 @@ def _left_before(emp, start: str) -> bool:
             left = (e.get("effectiveDate") or e.get("at") or "")[:10]
             return bool(left) and left < (start or "")
     return True   # no dated record of leaving: left long ago
+
+
+def _inside(days: dict, start: str, end: str) -> dict:
+    """Day summaries of the period alone: an overnight shift's clock-out is
+    dated the next day, which is not a day of this period."""
+    return {d: v for d, v in days.items() if (not start or d >= start) and (not end or d <= end)}
 
 
 def _team_rows(db: Session, start: str, end: str, only_emails=None, include_fixed: bool = False) -> list:
@@ -2123,13 +2130,23 @@ def _team_rows(db: Session, start: str, end: str, only_emails=None, include_fixe
     if only_emails is not None:
         roster &= set(only_emails)
 
+    # A finalized period keeps the rules it was finalized with, here as on the card (_rules_for).
+    finals = {a.employee_email: a for a in db.query(TimeApproval).filter(
+        TimeApproval.kind == "final", TimeApproval.revoked == 0, TimeApproval.period_start <= start,
+        TimeApproval.period_end >= end).all()} if start and end else {}
     rows = []
     for email in sorted(set(by_emp) | roster):
         plist = by_emp.get(email, [])
         rmin, _bp = _rules_of(_co_of.get((email or "").lower(), ""))
+        kept = _kept_rules(finals.get(email))
+        if kept:
+            _rd = kept.get("rounding") or {}
+            rmin = (_rd.get("nearestMin") or 0) if _rd.get("enabled") else 0
+            _bp = {**_bp, **(kept.get("breaks") or {})}
         days = _day_summaries(plist, rmin,
                               break_cfg={**_bp, "enabled": _bp["enabled"] and _rules.get(email, "ca") == "ca"},
                               geo=_live_geo(db, email, plist, _geo_pre)) if plist else {}
+        days = _inside(days, start, end)
         rows.append({
             "email": email,
             "name": names.get(email) or email.split("@")[0].replace(".", " ").title(),
@@ -13174,16 +13191,21 @@ def _time_rules(db: Session, company_id: str) -> dict:
             "breaks": _breakpolicy_cfg(db, company_id)}
 
 
-def _rules_for(db: Session, em: str, fin_snap=None) -> dict:
-    """The rules a card is worked out by: the ones its period was finalized
-    with, else the person's company's today. A period finalized before they
-    were kept (12/31/2026) still reads today's, as it always has."""
-    now = _time_rules(db, _company_of(db, em))
+def _kept_rules(fin_snap) -> dict:
+    """The rules a finalized period was closed with ({} = not finalized, or before they were kept)."""
     try:
         kept = json.loads((fin_snap.note if fin_snap is not None else "") or "{}").get("timeRules")
     except (TypeError, ValueError, AttributeError):
         kept = None
-    return {k: {**v, **(kept.get(k) or {})} for k, v in now.items()} if isinstance(kept, dict) else now
+    return kept if isinstance(kept, dict) else {}
+
+
+def _rules_for(db: Session, em: str, fin_snap=None) -> dict:
+    """The rules a card is worked out by: the ones its period was finalized
+    with, else the person's company's today. A period finalized before they
+    were kept (12/31/2026) still reads today's, as it always has."""
+    now, kept = _time_rules(db, _company_of(db, em)), _kept_rules(fin_snap)
+    return {k: {**v, **(kept.get(k) or {})} for k, v in now.items()}
 
 
 def _compute_timecard(db: Session, em: str, start: str, end: str, round_min: Optional[int] = None,
@@ -16066,20 +16088,20 @@ def decide_timeoff(req_id: str, body: TimeOffDecision,
     return out
 
 
-def _take_back_leave(db: Session, row, actor: str) -> SimpleNamespace:
+def _take_back_leave(db: Session, row, actor: str, whole: bool = False) -> SimpleNamespace:
     """Cancel approved leave, whoever asks: nothing of a leave that is over;
     one already started keeps the days taken and ends yesterday; else whole.
-    Answers what was canceled, shaped like the request."""
+    `whole`: a Mark Out that was a mistake comes off all its days, one that has
+    passed included (Neil, 12/31/2026). Answers what was canceled, shaped like
+    the request."""
     em = (row.employee_email or "").strip().lower()
     today = _employee_today(db, em)
     old_end = row.end_date or row.start_date
-    # A Mark Out is a manager's word, not leave anybody asked for: a wrong one
-    # comes off whole, on a day that has passed too (Neil, 12/31/2026).
-    marked = bool(row.requested_by) and row.requested_by == row.approver and not (row.leave_kind or "") and em != actor
-    if old_end < today and not marked:
+    whole = whole and time_off_marks.is_mark_out(row)
+    if old_end < today and not whole:
         raise HTTPException(409, "This time off is already over." + (
             " Ask your manager or HR if the days are wrong." if em == actor else ""))
-    started = bool(row.start_date) and row.start_date < today and not marked
+    started = bool(row.start_date) and row.start_date < today and not whole
     cut_from = today if started else row.start_date
     _guard_leave_pay(db, row, cut_from, actor)
     if started:
@@ -16106,6 +16128,8 @@ def cancel_timeoff(req_id: str, user: dict = Depends(get_current_user), db: Sess
         raise HTTPException(403, "You can only cancel your own requests.")
     if row.status not in ("pending", "approved"):
         raise HTTPException(409, f"Already {row.status}")
+    if time_off_marks.is_no_show(row.type):
+        raise HTTPException(403, "Did Not Show was marked by your manager or HR. If it is wrong, ask them to take it back.")
     was_approved = row.status == "approved"
     gone = row
     if was_approved:
@@ -16147,6 +16171,7 @@ def cancel_timeoff(req_id: str, user: dict = Depends(get_current_user), db: Sess
 # employee when the manager Shares the week).
 class ManagerCancelIn(BaseModel):
     reason: Optional[str] = ""
+    whole: bool = False                # a Mark Out made by mistake: all of its days come off
 
 
 def _usual_shift_days(db: Session, email: str, lo: str, hi: str) -> Optional[dict]:
@@ -16201,7 +16226,7 @@ def manager_cancel_timeoff(req_id: str, body: ManagerCancelIn, bt: BackgroundTas
         raise HTTPException(403, "Only HR or the employee can cancel Bereavement or Reproductive Loss leave.")
     if row.leave_kind == bereavement.FAMILY_MEDICAL and not (body.reason or "").strip():
         raise HTTPException(400, "Say why - the employee and HR read it.")
-    gone = _take_back_leave(db, row, me)
+    gone = _take_back_leave(db, row, me, whole=body.whole)
     started, cut_from, old_end = gone.started, gone.start_date, gone.end_date
     reason = (body.reason or "").strip()[:400]
     manager = _display_name(db, me)
@@ -16990,6 +17015,11 @@ def add_time_undo(batch_id: str, user: dict = Depends(require_team_write), db: S
     if not rows:
         raise HTTPException(404, "Nothing left to undo for this batch.")
     em = _add_time_scope(db, user, rows[0].employee_email)
+    _lock_time_sheet(db, em)
+    rows = (db.query(TimePunch).filter(TimePunch.batch_id == batch_id, TimePunch.voided == 0)
+            .populate_existing().all())      # as they are now that nobody else can change them
+    if not rows:
+        raise HTTPException(404, "Nothing left to undo for this batch.")
     _refuse_own_time(user, em, _OWN_EDIT)
     if batch_id.startswith(_DUP_PREFIX):
         # HR's Add Time From Record (Oct 27 2026) may have replaced punches -

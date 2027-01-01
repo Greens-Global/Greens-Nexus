@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import PaperworkNotice from '../components/PaperworkNotice';
+import { DID_NOT_SHOW } from '../components/MarkOutSheet';
 import { useRole } from '../contexts/RoleContext';
 import TimesheetsToReview from '../components/TimesheetsToReview';
 import { reasonLook, REQUEST_TIMEOFF_TYPES } from '../lib/timeOffReasons';
@@ -1916,7 +1917,8 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
                   not already rejected/cancelled (Pranshu, Sep 16 - there was no
                   way to take a request back once filed). */}
               {/* Approved leave that is over was taken: nothing left to cancel. */}
-              {(r.status === 'pending' || (r.status === 'approved' && leaveEnd(r) >= localDay())) && (
+              {/* Did Not Show is the manager's or HR's to take back, never theirs. */}
+              {(r.status === 'pending' || (r.status === 'approved' && leaveEnd(r) >= localDay() && r.type !== DID_NOT_SHOW)) && (
                 <button onClick={() => cancelTimeoff(r)} disabled={toCancelling === r.id}
                   title="Cancel this request"
                   style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 4, background: 'none', border: 'none',
