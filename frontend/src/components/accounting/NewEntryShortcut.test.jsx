@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-// + Journal Entry in the top bar, the bolt and C then J (Neil, 12/30/2026): only
+// + Entry in the top bar, the bolt and C then J (Neil, 12/30/2026): only
 // for the people who may write to Intacct, and one way to start behind all three.
 vi.mock('@azure/msal-react', () => ({ useMsal: () => ({ instance: {}, accounts: [{ name: 'Pat Lee', username: 'pat@example.com' }] }) }));
 vi.mock('../../bffAuth', () => ({ BFF_MODE: false, bffLogout: vi.fn() }));
@@ -52,6 +52,7 @@ describe('New Journal Entry from the top bar', () => {
     expect(button()).toBeNull();
     cleanup();
     bar('accounting');
+    expect(button().textContent).toBe('Entry');
     fireEvent.click(button());
     expect((await screen.findByRole('dialog', { name: 'New Journal Entry' })).textContent).toContain('{"journal":""}');
     fireEvent.click(screen.getByText('Leave'));
