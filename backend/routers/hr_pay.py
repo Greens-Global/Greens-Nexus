@@ -348,15 +348,15 @@ def rate_history_out(db: Session, emp: NexusEmployee) -> list:
 
 
 class RevealIn(BaseModel):
-    what: str                    # nationalId | bank
+    what: str                    # nationalId | docNumber | bank
     id:   Optional[str] = ""     # which bank account
 
 
 @router.post("/employees/{eid}/reveal")
 def reveal_number(eid: str, body: RevealIn, user: dict = Depends(hr.require_hr_read), db: Session = Depends(get_db)):
-    """The whole National ID or one bank account number, on a press of Show
-    (Neil, 12/29/2026). Each one is recorded before it is answered. The ID is
-    for whoever edits the record in HR's own view; an account number is pay:
+    """The whole National ID, right-to-work document number or one bank account
+    number, on a press of Show (Neil, 12/29/2026). Each one is recorded before
+    it is answered. The ID and the document are for whoever edits the record in HR's own view; an account number is pay:
     the Pay & Benefits grant and the fresh sign-in."""
     people_guard.refuse_acting(user, "Showing a number")
     if body.what not in person_secrets.SHOWN:
@@ -373,8 +373,8 @@ def reveal_number(eid: str, body: RevealIn, user: dict = Depends(hr.require_hr_r
         import auth
         if is_team_scope(scope) or not (int(user.get("level", 0) or 0) >= auth._LEVELS["administrator"]
                                         or auth._module_level(user["email"], "hr", db) >= 2):
-            raise HTTPException(403, "Only HR shows a National ID")
-        value = person_secrets.national_id(row)
+            raise HTTPException(403, "Only HR shows this number")
+        value = (person_secrets.doc_number if body.what == "docNumber" else person_secrets.national_id)(row)
     if not value:
         raise HTTPException(404, "No number on file")
     person_secrets.note_shown(db, user, row, body.what)

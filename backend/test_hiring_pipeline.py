@@ -774,7 +774,7 @@ class TranscriptRefusalTests(unittest.TestCase):
                 hi._fetch_transcript(None, models.HrInterview(id="x", join_url="https://teams/x"))
         finally:
             hi._graph_token, hi._graph_meeting_ids, hi.httpx.get = real
-        self.assertEqual(ctx.exception.status_code, 502)
+        self.assertEqual(ctx.exception.status_code, 424)
         self.assertIn("OnlineMeetingTranscript.Read.All", ctx.exception.detail)
 
 

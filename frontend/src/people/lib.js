@@ -65,6 +65,8 @@ export const PICK_BOX = { height: 38, padding: '0 13px', borderRadius: 10, fontS
 export const FL = { fontSize: 12, fontWeight: 500, color: 'var(--muted)', display: 'block', marginBottom: 6 };
 export const BOX = { width: '100%', boxSizing: 'border-box' };
 export const DATE_BOX = { width: '100%', boxSizing: 'border-box', height: 38, padding: '0 12px', border: '1px solid var(--line)', borderRadius: 10, fontSize: 13, background: 'var(--card)' };
+// A box its reader may not change looks it: style.css gives a disabled field no look of its own.
+export const LOCKED_LOOK = { backgroundColor: 'var(--mist)', color: 'var(--muted)', WebkitTextFillColor: 'var(--muted)', opacity: 1, cursor: 'not-allowed' };
 export const HINT = { fontSize: 12, color: 'var(--muted)', marginTop: 4 };
 export const GRID = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 14, marginTop: 10 };
 

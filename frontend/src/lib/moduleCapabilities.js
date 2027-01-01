@@ -30,7 +30,7 @@ export const MODULE_CAPABILITIES = {
   },
   hr: {
     viewer: 'The People list and profiles.',
-    editor: 'Also add and edit people and HR records, hiring and checklists. Never offboards or changes the status of someone above their own tier, an Administrator or themselves.',
+    editor: 'Also add and edit people and HR records, hiring and checklists. Never offboards or changes the status or work email of someone above their own tier, an Administrator or themselves.',
     full:   'HR for the company - approvals, letters, leave, finalizing Time Sheets, confidential HR tickets and company-wide edits.',
     tiers:  {
       manager: 'sees only their own team in People, and never pay. A backup manager with no People access of their own borrows the level of the manager they stand in for, over the people they back up',
