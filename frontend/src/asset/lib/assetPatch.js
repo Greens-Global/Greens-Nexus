@@ -4,7 +4,8 @@
 // stay as they are; a value with no slot yet goes into the group PT puts it in.
 import { PT } from './propertyFields.js';
 import { ASSET_SCHEMAS, inferAssetKind } from './vehicleFields.js';
-import { normLabel } from './format.js';
+import { normLabel, toNumber } from './format.js';
+import { UNDOABLE_FIELD_KEYS } from './navigation.js';
 
 const STAGE_FIELD = (() => { for (const g of PT) for (const f of g.fields) if (f.type === 'stage') return { label: f.label, group: g.group }; return { label: 'Development Stage', group: '' }; })();
 const SNAP_SKIP = new Set(['company', 'egnyte', 'facility', 'worksites']);
@@ -38,3 +39,19 @@ export function patchAssetRow(asset, patch) {
   return { ...asset, ...patch, snapshot };
 }
 
+/** An edited log entry's changes put back: { row, reversed }. The snapshot goes back with the row
+ *  (a size is read from its words), a size's number is read from those words again, and Private is
+ *  a yes or no, not the word "false". `reversed` is empty when nothing in the entry can be undone. */
+export function revertChanges(asset, changes) {
+  const patch = {};
+  const numbers = {};
+  const reversed = [];
+  (changes || []).forEach((c) => {
+    const key = UNDOABLE_FIELD_KEYS[c.field];
+    if (key == null) return;
+    patch[key] = key === 'private' ? String(c.from) === 'true' : c.from ?? '';
+    if (['acreage', 'nrsf', 'gsf'].includes(key)) numbers[key] = toNumber(c.from);
+    reversed.push({ field: c.field, from: c.to, to: c.from });
+  });
+  return { row: reversed.length ? { ...patchAssetRow(asset, patch), ...numbers } : asset, reversed };
+}

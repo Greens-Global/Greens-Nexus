@@ -152,11 +152,11 @@ describe('Right to Work and Consents, as read', () => {
 
   it('what is on file reads as facts, and the consents as two sentences', async () => {
     const { default: ComplianceTab } = await import('./ComplianceTab');
-    const e = { ...ANA, compliance: { workAuth: 'work_visa', docType: 'visa', docNumber: 'H1B-22', issueDate: '2024-02-01', status: 'verified',
+    const e = { ...ANA, compliance: { workAuth: 'work_visa', docType: 'visa', docNumberLast4: '1B22', issueDate: '2024-02-01', status: 'verified',
       consents: { bgCheck: true, dataProcessing: true, handbook: false } } };
     render(<ComplianceTab e={e} canEdit onSaved={() => {}} toastErr={vi.fn()} />);
     expect(screen.getByText('Work Authorization').parentElement.textContent).toContain('Work Visa - verified');
-    expect(screen.getByText('Document').parentElement.textContent).toContain('Visa · H1B-22');
+    expect(screen.getByText('Document').parentElement.textContent).toMatch(/Visa ·•••• 1B22Show$/);   // never the whole number
     expect(screen.getByText('Issued').parentElement.textContent).toContain('02/01/2024');
     expect(screen.getByText('Not on file: doc expiry.')).toBeTruthy();
     expect(screen.getByText('On file: background check, data processing.')).toBeTruthy();

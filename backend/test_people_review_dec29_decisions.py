@@ -521,6 +521,7 @@ class ProvisionMoves(Base):
         self.patch(hr, "_graph_token", lambda: "tok")
         self.patch(m365_link, "lookup", lambda token, addr: [])
         self.patch(m365_profile_sync, "sync_photos", lambda *a, **k: 0)
+        self.patch(hr, "_entra_writes_enabled", lambda: True)          # the live site: Provision works nowhere else
         made = SimpleNamespace(is_success=True, json=lambda: {"id": "NEW-1"}, text="")
         self.patch(hr.httpx, "post", mock.Mock(return_value=made))
         self._set("e-ben", work_email=self.OLD)

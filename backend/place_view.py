@@ -329,10 +329,12 @@ def on_site(db, user: dict, prop, read: "_Reads | None" = None):
 
 # ── The tasks filed at the place ─────────────────────────────────────────────
 
-def tasks(db, user: dict, facility_id: str, read: "_Reads | None" = None):
+def tasks(db, user: dict, facility_id: str, read: "_Reads | None" = None, prop=None):
     """The open tasks in the facility's Tasks project (Settings > Operations >
     Cubby Tasks maps a facility to its project), by Tasks' own visibility
-    rule. None = no project, or one this caller cannot see."""
+    rule. None = no project, or one this caller cannot see. Overdue is asked
+    on the place's own day, like On Site - never the UTC one, which is
+    tomorrow from late afternoon in California."""
     import cubby_tasks
     from routers import task_util
     fid = (facility_id or "").strip()
@@ -371,7 +373,7 @@ def tasks(db, user: dict, facility_id: str, read: "_Reads | None" = None):
         if not manager and not task_util.task_is_visible(t, user, visible):
             continue
         rows.append(t)
-    today = datetime.now(timezone.utc).date().isoformat()
+    today = read.today(prop) if prop is not None else read.once("today:", lambda: _local_today(db, None))
     rows.sort(key=lambda t: (t.due_on or "9999-12-31", t.created_at or ""))
     return {"projectId": pid, "projectName": project.name or "", "open": len(rows),
             "overdue": sum(1 for t in rows if t.due_on and t.due_on < today),
@@ -446,7 +448,7 @@ def for_property(db, user: dict, prop) -> dict:
         "connected": connected(db, user, prop),
         "operations": operations(db, user, fid),
         "onSite": on_site(db, user, prop),
-        "tasks": tasks(db, user, fid),
+        "tasks": tasks(db, user, fid, prop=prop),
         "marketing": marketing(db, user, prop),
         "underwriting": underwriting(db, user, prop, fid),
     }
@@ -525,7 +527,7 @@ def for_facility(db, user: dict, facility_id: str, read: "_Reads | None" = None)
         "property": {"id": prop.id, "name": property_links.display_name(prop)} if named else None,
         "tickets": tickets(db, user, prop, read),
         "jobs": jobs(db, user, prop, read),
-        "tasks": tasks(db, user, fid, read),
+        "tasks": tasks(db, user, fid, read, prop),
         "onSite": on_site(db, user, prop, read) if prop is not None else None,
     }
 

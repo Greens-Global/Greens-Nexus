@@ -555,7 +555,80 @@ class PreventiveTests(unittest.TestCase):
         svc = self._svc(sid)
         self.assertEqual(svc.next_due, MS.local_today(self.db, "c1").isoformat())
         out = MS.run_preventive(self.db, MS.local_today(self.db, "c1"))
-        self.assertEqual(out["filed"] + out["collided"], 1)                      # never stuck
+        self.assertEqual(out["filed"] + out["collided"], 1)
+        if out["collided"]:                                                      # never stuck: due the next day instead
+            day = MS.local_today(self.db, "c1") + timedelta(days=1)
+            self.assertEqual(self._svc(sid).next_due, day.isoformat())
+            self.assertEqual(MS.run_preventive(self.db, day)["filed"], 1)
+            self.assertEqual(self._svc(sid).next_due, "")                        # its ticket is open: waiting again
+
+    def test_a_deleted_ticket_on_the_due_day_never_stops_a_floating_schedule(self):
+        """01/01/2027: the same-day scan blanked the date for good."""
+        day = MS.local_today(self.db, "c1")
+        sid = self._schedule(kind="floating", next_due=day.isoformat(), recurrence_unit="day", recurrence_every=30)
+        MS.run_preventive(self.db, day)
+        [t] = self._tickets(sid)
+        t.deleted_at, t.deleted_by = "2026-11-03T10:00:00Z", ADMIN["email"]
+        self.db.commit()
+        self.assertEqual(MS.run_preventive(self.db, day)["collided"], 1)
+        self.assertEqual(self._svc(sid).next_due, (day + timedelta(days=1)).isoformat())
+        self.assertEqual(MS.run_preventive(self.db, day + timedelta(days=1))["filed"], 1)
+
+    def test_month_end_work_stays_at_the_end_of_the_month(self):
+        """01/01/2027: a schedule on the 31st moved to the 28th after February, for good."""
+        d, seen = date(2027, 1, 31), []
+        for _ in range(4):
+            d = MS.advance(d, "month", 1, 31)
+            seen.append(d.isoformat())
+        self.assertEqual(seen, ["2027-02-28", "2027-03-31", "2027-04-30", "2027-05-31"])
+        self.assertEqual(MS.advance(date(2027, 2, 28), "month", 1), date(2027, 3, 28))   # set for the 28th
+        y = TODAY.year + 1
+        sid = self._schedule(next_due=f"{y}-01-31")
+        self.assertEqual(self._svc(sid).due_day, 31)
+        MS.run_preventive(self.db, date(y, 1, 31))
+        self.assertEqual(self._svc(sid).next_due[5:7], "02")
+        # the form sends the date it shows with every save: that alone keeps the 31st...
+        P.update_service("gst", sid, P.ServicePatch(subject="Renamed", next_due=self._svc(sid).next_due,
+                                                    rev=self._svc(sid).updated_at), user=ADMIN, db=self.db)
+        self.assertEqual(self._svc(sid).due_day, 31)
+        MS.run_preventive(self.db, date(y, 3, 1))
+        self.assertEqual(self._svc(sid).next_due, f"{y}-03-31")
+        # ...and a date the person picks is the new day.
+        P.update_service("gst", sid, P.ServicePatch(next_due=f"{y}-04-15", rev=self._svc(sid).updated_at),
+                         user=ADMIN, db=self.db)
+        self.assertEqual(self._svc(sid).due_day, 15)
+
+    def test_nothing_is_filed_at_a_property_in_the_trash(self):
+        sid = self._schedule(next_due=iso(0))
+        self.db.add(models.PropertyMaintenanceService(
+            id="svc", property_asset_id="gst", parent_ticket_id="par", template={"subject": "HVAC", "company_id": "c1"},
+            next_due=iso(-1), recurrence_unit="month", recurrence_every=1, active=1, kind=""))
+        p = self.db.get(models.PropertyAsset, "gst")
+        p.payload = {**p.payload, "deleted": True}
+        self.db.commit()
+        self.assertEqual(MS.run_due(self.db, TODAY), {"reminded": 0, "opened": 0})
+        out = MS.run_preventive(self.db, TODAY)
+        self.assertEqual((out["filed"], out["skipped"]), (0, 0))
+        self.assertEqual(self.db.query(models.TaskTicket).count(), 0)
+        p = self.db.get(models.PropertyAsset, "gst")                            # restored: both pick up again
+        p.payload = {**p.payload, "deleted": False}
+        self.db.commit()
+        self.assertEqual(MS.run_due(self.db, TODAY)["opened"], 1)
+        self.db.commit()
+        self.assertEqual(MS.run_preventive(self.db, TODAY)["filed"], 1)
+        self.assertEqual(len(self._tickets(sid)), 1)
+
+    def test_an_edit_to_the_vehicle_is_not_a_new_reading(self):
+        """01/01/2027: a new plate made an old odometer field the newest reading."""
+        truck = self.db.get(models.PropertyAsset, "truck")
+        self._log(60000, iso(-5))
+        truck.updated_at = f"{iso(0)}T12:00:00+00:00"
+        self.db.commit()
+        self.assertEqual(MS.asset_reading(self.db, truck, "odometer"), 60000)
+        # the field itself typed anew after the log is the newest (a replaced odometer)
+        truck.payload = {**truck.payload, "odometer": "120", "meterAt": {"odometer": f"{iso(-1)}T20:00:00+00:00"}}
+        self.db.commit()
+        self.assertEqual(MS.asset_reading(self.db, truck, "odometer"), 120)
 
     def test_l4_one_failing_schedule_never_stops_the_scan(self):
         from unittest import mock

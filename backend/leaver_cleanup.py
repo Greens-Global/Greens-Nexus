@@ -19,7 +19,7 @@ Uses DATABASE_URL like the app. Take a backup first.
 import argparse
 import json
 
-from sqlalchemy import String, cast, func
+from sqlalchemy import String, and_, cast, func, or_
 
 import database
 import models
@@ -79,6 +79,19 @@ def works_elsewhere(db, emp) -> bool:
     E = models.NexusEmployee
     return db.query(E.id).filter(func.lower(E.work_email) == _low(emp.work_email), E.id != emp.id,
                                  E.status != "offboarded").first() is not None
+
+
+def account_in_use(db, emp) -> bool:
+    """Is this record's Microsoft 365 account somebody's who still works here? The
+    other record at the address uses it - unless that one is linked to an account
+    of its own, and this is an older, separate one. Nothing is blocked, renamed or
+    released on an account in use (People review, 01/01/2027)."""
+    E, mine = models.NexusEmployee, _low(emp.m365_id)
+    em = _low(emp.work_email)
+    here = db.query(E.work_email, E.m365_id).filter(
+        E.id != emp.id, E.status != "offboarded",
+        or_(and_(em != "", func.lower(E.work_email) == em), and_(mine != "", func.lower(E.m365_id) == mine))).all()
+    return any(not mine or not _low(m) or _low(m) == mine for _, m in here)
 
 
 def drop_access(db, emp, actor: str = "", reason: str = "Left the company", via: str = "offboard") -> dict:

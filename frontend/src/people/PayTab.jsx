@@ -13,7 +13,7 @@ import { ensureStepUp, isStepUpRequired, StepUpNeeded } from '../stepup/StepUp';
 import MealWaiverCard from '../components/MealWaiverCard';
 import { useTabDraft } from './useTabDraft';
 import { Row, TabHead, Field, EditWords, TabSaveRow, ReadFacts, SecretValue } from './shared';
-import { BOX, DATE_BOX, GRID, HINT, maskId } from './lib';
+import { BOX, DATE_BOX, GRID, HINT, maskId, LOCKED_LOOK } from './lib';
 import { formatHoursWords } from '../lib/hoursText';
 import { openFile } from '../lib/openFile';
 
@@ -55,7 +55,6 @@ const baseAsks = (c) => (c?.payBasis === 'salary' ? `Amount per pay period - ${S
 // like the live ones beside it. One look for every locked box on this tab -
 // the page's quiet surface, muted ink that still reads, no pointer.
 // (The color alone, not `background`: a select keeps its arrow.)
-const LOCKED_LOOK = { backgroundColor: 'var(--mist)', color: 'var(--muted)', WebkitTextFillColor: 'var(--muted)', opacity: 1, cursor: 'not-allowed' };
 const boxStyle = (isLocked) => (isLocked ? { ...BOX, ...LOCKED_LOOK } : BOX);
 // What locks with the amount once pay is on file (Neil, 12/29/2026).
 const LOCKED_WITH_PAY = ['payBasis', 'frequency', 'currency'];

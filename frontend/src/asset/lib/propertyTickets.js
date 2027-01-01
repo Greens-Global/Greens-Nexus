@@ -3,7 +3,7 @@
 // build from GET /property-assets/{id}/tickets. Nothing here writes the
 // workspace: ticket rows are derived, never saved into the maintenance
 // collection (see backend property_links.py).
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../api.js';
 import { formatDate } from '../../lib/datetime.js';
 import { nexusCsvEsc } from './csvExport.js';
@@ -17,12 +17,17 @@ export const TICKET_STATUS = {
 export const TICKET_PRIORITY = { urgent: ['Urgent', 'red'], high: ['High', 'orange'], medium: ['Medium', 'blue'], low: ['Low', 'mut'] };
 export const money = (v, currency = 'USD') => (v ? formatCost(v, currency) : '');
 export function usePropertyTickets(propertyId) {
-  const [state, setState] = useState({ loading: true, error: null, data: null });
+  const [state, setState] = useState({ id: '', error: null, data: null });
+  const now = useRef(propertyId);
+  useEffect(() => { now.current = propertyId; }, [propertyId]);
   const load = useCallback(() => {
     if (!propertyId) return;
+    // An answer for the property before this one is dropped; a failed refresh keeps this
+    // property's own last list, never another's.
+    const take = (next) => { if (now.current === propertyId) setState(next); };
     api.getPropertyTickets(propertyId)
-      .then((data) => setState({ loading: false, error: null, data }))
-      .catch((error) => setState((s) => ({ loading: false, error, data: s.data })));
+      .then((data) => take({ id: propertyId, error: null, data }))
+      .catch((error) => take((s) => ({ id: propertyId, error, data: s.id === propertyId ? s.data : null })));
   }, [propertyId]);
   useEffect(() => { load(); }, [load]);
   // A ticket raised anywhere (Support, Tickets, a walkthrough) refreshes it,
@@ -34,7 +39,8 @@ export function usePropertyTickets(propertyId) {
     document.addEventListener('visibilitychange', onVisible);
     return () => { window.removeEventListener('nexus:tickets-changed', onChange); document.removeEventListener('visibilitychange', onVisible); };
   }, [load, propertyId]);
-  return { ...state, reload: load };
+  const mine = state.id === propertyId;
+  return { loading: !mine, error: mine ? state.error : null, data: mine ? state.data : null, reload: load };
 }
 
 /** Tickets the asset manager added to THIS property's maintenance record, as

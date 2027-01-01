@@ -6,11 +6,7 @@ import { inferAssetKind } from './vehicleFields.js';
 import { cityRegion, typeLabel } from './portfolioCards.js';
 import { companyName, companyIdOf } from './companies.js';
 import { measuresOf } from './portfolioQuery.js';
-
-const cell = (v) => {
-  const s = String(v ?? '');
-  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-};
+import { nexusCsvEsc } from './csvExport.js';
 
 export function portfolioCsvText(list, all = [], companies = [], metrics = {}) {
   const head = ['Name', 'Kind', 'Type', 'Stage', 'City and State', 'Address', 'Owner', 'Asset Manager', 'Company', 'Parcels', 'Acres', 'Rentable SF', 'Units', 'Occupied'];
@@ -26,7 +22,7 @@ export function portfolioCsvText(list, all = [], companies = [], metrics = {}) {
       typeof occ === 'number' ? `${Math.round(occ * 100)}%` : '',
     ];
   });
-  return [head, ...rows].map((r) => r.map(cell).join(',')).join('\r\n');
+  return [head, ...rows].map((r) => r.map(nexusCsvEsc).join(',')).join('\r\n');
 }
 
 export function exportPortfolioCsv(list, all, companies, metrics) {

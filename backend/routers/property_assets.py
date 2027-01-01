@@ -115,6 +115,28 @@ def _carry_over(payload: Dict[str, Any], existing: Dict[str, Any], keys) -> None
             payload["geo"] = geo
 
 
+# The readings kept on the asset itself (maintenance_services.METERS).
+_METER_FIELDS = ("odometer", "hours")
+
+
+def _stamp_meters(payload: Dict[str, Any], existing: Dict[str, Any], now: str) -> None:
+    """`meterAt` says when each reading on the asset last CHANGED, so a meter
+    schedule never takes an old odometer for a new one because something else
+    on the vehicle was edited (maintenance_services.asset_reading). The
+    server's alone: what a tab sends under that key is ignored."""
+    had = existing.get("meterAt") if isinstance(existing.get("meterAt"), dict) else {}
+    at = {}
+    for k in _METER_FIELDS:
+        v = str(payload.get(k) if payload.get(k) is not None else "").strip()
+        if v and v != str(existing.get(k) if existing.get(k) is not None else "").strip():
+            at[k] = now
+        elif v and had.get(k):
+            at[k] = had[k]
+    payload.pop("meterAt", None)
+    if at:
+        payload["meterAt"] = at
+
+
 # The flat child collections the module persists alongside properties + logs.
 # vservice/odometer are the vehicle & equipment service/maintenance + odometer logs.
 COLLECTIONS = ["warranties", "inspections", "documents", "ahj", "utilities", "vendors",
@@ -441,11 +463,12 @@ def _check_company(db: Session, scope: "_Scope", existing, payload: Dict[str, An
 # business - it holds the files rather than guess).
 #
 # Connecting is ONE TIME (Neil, 11/05/2026): any editor of the asset connects
-# an unpinned asset; once pinned, only an Asset Management OWNER (the Owner
-# grant on property-asset, or a Super Administrator) may change or clear it.
+# an unpinned asset; once pinned, only a FULL grant on property-asset (Owner,
+# until that level was retired into Full) or a Super Administrator may change
+# or clear it.
 
 _EGNYTE_KEY = "egnyteFolder"
-_REPIN_REFUSED = "This asset's Egnyte folder is connected - only an Asset Management Owner can change it."
+_REPIN_REFUSED = "This asset's Egnyte folder is connected - only someone with Full access to Asset Management can change it."
 
 
 def may_repin_egnyte(db: Session, user) -> bool:
@@ -1011,6 +1034,7 @@ def _apply_changes(ch: Changes, db: Session, user, job_property: str = ""):
             if existing is None:
                 refused_new.add(pid)
             continue
+        _stamp_meters(payload, (existing.payload or {}) if existing is not None else {}, now)
         revs[pid] = now
         if existing is None:
             db.add(PropertyAsset(id=pid, name=str(payload.get("name") or ""), manager=str(payload.get("manager") or ""),
@@ -1024,6 +1048,9 @@ def _apply_changes(ch: Changes, db: Session, user, job_property: str = ""):
             existing.payload = payload
             existing.updated_at = now
             existing.updated_by = email
+    # Assets a Delete Forever did NOT remove - someone restored or changed them
+    # meanwhile: the records the tab asked to delete with them stay too.
+    kept: set = set()
     for pid in ch.properties.delete:
         existing = db.get(PropertyAsset, str(pid))
         if existing is None:
@@ -1032,6 +1059,7 @@ def _apply_changes(ch: Changes, db: Session, user, job_property: str = ""):
         if (_stale(existing, ch.properties.deleteRevs.get(str(pid)))
                 and not _filled_since(fill, existing, ch.properties.deleteRevs.get(str(pid)))):
             conflicts.append(existing.id)
+            kept.add(existing.id)
             continue
         # Delete Forever is only for an asset already in the Trash; a live one
         # is moved there instead (the client re-pulls and sees it). The
@@ -1042,6 +1070,7 @@ def _apply_changes(ch: Changes, db: Session, user, job_property: str = ""):
             existing.updated_by = email
             revs[existing.id] = now
             trashed.append(existing.id)
+            kept.add(existing.id)
             continue
         db.query(PropertyRecord).filter(PropertyRecord.property_id == existing.id).delete()
         db.delete(existing)
@@ -1075,7 +1104,7 @@ def _apply_changes(ch: Changes, db: Session, user, job_property: str = ""):
                 existing.updated_at = now
         for rid in ops.delete:
             existing = db.get(PropertyRecord, str(rid))
-            if existing is None:
+            if existing is None or existing.property_id in kept:
                 continue
             guard(existing.property_id, db.get(PropertyAsset, existing.property_id) if existing.property_id else None)
             if _stale(existing, ops.deleteRevs.get(str(rid))):
@@ -1089,7 +1118,7 @@ def _apply_changes(ch: Changes, db: Session, user, job_property: str = ""):
         if not lid or db.get(PropertyActivityLog, lid) is not None:
             continue
         pid = str(entry.get("propertyId") or "")
-        if pid in lost:
+        if pid in lost or str(entry.get("recordId") or "") in lost:
             continue                      # the change it describes did not land
         guard(pid, db.get(PropertyAsset, pid) if pid else None)
         db.add(PropertyActivityLog(id=lid, property_id=pid, payload=entry, created_at=str(entry.get("ts") or now)))
@@ -1105,7 +1134,10 @@ def _apply_changes(ch: Changes, db: Session, user, job_property: str = ""):
     meta.updated_by = email
     meta.updated_at = now
     db.commit()
-    return {"ok": True, "_ts": ts_ms, "conflicts": conflicts, "trashed": trashed, "revs": revs, "refused": refused}
+    return {"ok": True, "_ts": ts_ms, "conflicts": conflicts, "trashed": trashed, "revs": revs, "refused": refused,
+            # Connections a restored asset came back without, because another
+            # property took them while it was in the Trash: {id, message}.
+            "dropped": places.dropped}
 
 
 @router.get("/property-assets/metrics")

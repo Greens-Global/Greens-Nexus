@@ -113,11 +113,12 @@ export function queueOps(ops, debounceMs = 800) {
   pushTimer = setTimeout(flush, debounceMs);
 }
 
-function notifySaveFailed(status, message, soft) {
+/** `refused` = the server turned down single rows and `message` is its own sentence. */
+function notifySaveFailed(status, message, soft, refused = false) {
   try {
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('nexus:asset-save-failed', {
-        detail: { status, message: message || '', soft: !!soft, at: Date.now() },
+        detail: { status, message: message || '', soft: !!soft, refused, at: Date.now() },
       }));
     }
   } catch { /* event dispatch is best-effort */ }
@@ -178,12 +179,17 @@ export function flush() {
         for (const coll of ROW_COLLECTIONS) for (const row of (batch[coll] && batch[coll].upsert) || []) if (ids.has(row.id)) rows.push({ coll, ...row });
         keepConflicts(rows);
         const first = refused.find((x) => x.status !== 409) || refused[0];
-        notifySaveFailed(first.status, first.message, false);
+        notifySaveFailed(first.status, first.message, false, true);
       }
       if (conflicts.length) notifyConflicts(conflicts, batch);
+      // A restored asset came back without a connection another property holds now.
+      const dropped = (r && r.dropped) || [];
+      for (const d of dropped) {
+        try { window.dispatchEvent(new CustomEvent('nexus:asset-save-note', { detail: { message: d.message || '' } })); } catch { /* best-effort */ }
+      }
       // A conflict (the server kept someone else's row), a refused row, or a live
       // asset a Delete Forever only moved to the Trash: the tab takes the server's copy.
-      if (conflicts.length || trashed.length || refused.length) pullAfterFlush = true;
+      if (conflicts.length || trashed.length || refused.length || dropped.length) pullAfterFlush = true;
       if (!opsEmpty(pending)) pushTimer = setTimeout(flush, 200);
       else if (pullAfterFlush) {
         pullAfterFlush = false;

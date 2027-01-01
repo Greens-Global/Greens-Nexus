@@ -349,6 +349,48 @@ class RowSaveTests(unittest.TestCase):
         self.assertEqual(out["trashed"], ["a"])
         self.assertEqual(out["conflicts"], [])
 
+    def test_delete_forever_keeps_the_records_of_an_asset_it_did_not_remove(self):
+        """01/01/2027: restored while the confirm was open, the asset stayed and
+        its records went for good."""
+        first = self._changes(properties={"upsert": [{"id": "a", "name": "A", "deleted": True}]},
+                              warranties={"upsert": [{"id": "w1", "propertyId": "a", "scope": "Roof"}]})["revs"]
+        back = self._changes(properties={"upsert": [{"id": "a", "name": "A", "_rev": first["a"]}]})["revs"]
+        purge = {"warranties": {"delete": ["w1"], "deleteRevs": {"w1": first["w1"]}}}
+        # the tab still holds the row as it was in the Trash: a conflict
+        out = self._changes(properties={"delete": ["a"], "deleteRevs": {"a": first["a"]}}, **purge)
+        self.assertEqual(out["conflicts"], ["a"])
+        self.assertIsNotNone(self.db.get(models.PropertyRecord, "w1"))
+        # the tab has pulled the restored row: it only goes back to the Trash
+        out = self._changes(properties={"delete": ["a"], "deleteRevs": {"a": back["a"]}}, **purge)
+        self.assertEqual(out["trashed"], ["a"])
+        self.assertIsNotNone(self.db.get(models.PropertyRecord, "w1"))
+        # and from the Trash the two go together, as before
+        self._changes(properties={"delete": ["a"], "deleteRevs": {"a": out["revs"]["a"]}}, **purge)
+        self.assertIsNone(self.db.get(models.PropertyAsset, "a"))
+        self.assertIsNone(self.db.get(models.PropertyRecord, "w1"))
+
+    def test_a_refused_record_change_leaves_no_log_entry(self):
+        self._changes(properties={"upsert": [{"id": "a", "name": "A"}]},
+                      warranties={"upsert": [{"id": "w1", "propertyId": "a", "scope": "Roof"}]})
+        out = self._changes(warranties={"upsert": [{"id": "w1", "propertyId": "a", "scope": "Gate", "_rev": "old"},
+                                                   {"id": "w2", "propertyId": "a", "scope": "HVAC"}]},
+                            logs={"append": [{"id": "l1", "propertyId": "a", "recordId": "w1", "ts": "2026-12-01"},
+                                             {"id": "l2", "propertyId": "a", "recordId": "w2", "ts": "2026-12-01"}]})
+        self.assertEqual(out["conflicts"], ["w1"])
+        self.assertEqual([x.id for x in self.db.query(models.PropertyActivityLog).all()], ["l2"])
+
+    def test_a_reading_is_stamped_when_it_changes_and_only_then(self):
+        rev = self._changes(properties={"upsert": [{"id": "v", "name": "Van", "odometer": "50,000", "hours": ""}]})["revs"]["v"]
+        at = self.db.get(models.PropertyAsset, "v").payload["meterAt"]
+        self.assertEqual(list(at), ["odometer"])
+        rev = self._changes(properties={"upsert": [{"id": "v", "name": "Van", "plate": "8ABC", "odometer": "50,000",
+                                                    "meterAt": {"odometer": "2099-01-01"}, "_rev": rev}]})["revs"]["v"]
+        self.assertEqual(self.db.get(models.PropertyAsset, "v").payload["meterAt"], at)   # a plate moves nothing; a tab's stamp is ignored
+        rev = self._changes(properties={"upsert": [{"id": "v", "name": "Van", "odometer": "51,000", "_rev": rev}]})["revs"]["v"]
+        self.assertNotEqual(self.db.get(models.PropertyAsset, "v").payload["meterAt"], at)
+        self._changes(properties={"upsert": [{"id": "v", "name": "Van", "odometer": "", "_rev": rev}]})
+        self.assertNotIn("meterAt", self.db.get(models.PropertyAsset, "v").payload)
+
     def test_a_viewer_cannot_save_rows(self):
         from fastapi import Request
         viewer = {"email": "vic@greensglobal.com", "role": "employee", "level": 1}

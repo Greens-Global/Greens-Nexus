@@ -101,6 +101,10 @@ export const UNDOABLE_FIELD_KEYS = {
   Zoning: 'zoning',
   'Flood Zone': 'floodZone',
   Private: 'private',
+  // Mark Paid, Mark Renewed and Add Date (Dates, the Overview) say "Undo is in Activity".
+  'Due Dates': 'taxDue',
+  'Policy Expiration': 'insExpiration',
+  'Registration Expiration': 'regExpiration',
 };
 
 /** Stage badge tone. Compound stages ("Stabilized - Renovation") use the base stage's tone. */
