@@ -7,7 +7,6 @@ test replaces there.
 """
 import json
 import re
-import threading
 import uuid
 import workflows
 from database import get_db
@@ -731,9 +730,15 @@ def create_employee_from_candidate(db: Session, cand: HrCandidate, actor: str,
         emp.backup_manager_email = (d.get("backup_manager_email") or "").strip().lower() or emp.backup_manager_email
         emp.employment_type = d.get("employment_type") or emp.employment_type or "full_time"
         emp.status, emp.updated_at = "onboarding", now
-        if emp.m365_id and hr._entra_writes_enabled():      # leaving renamed the account "Z #Inactive ..."
-            threading.Thread(target=hr._rename_back, daemon=True,
-                             args=(emp.m365_id, f"{emp.first_name} {emp.last_name or ''}".strip())).start()
+        # Leaving closed Nexus to them, blocked their Microsoft 365 sign-in and
+        # renamed the account. Once the hire is saved - a signing request
+        # commits after its sealed copies go - all three are undone.
+        import after_saved
+        eid = emp.id
+        after_saved.run_when_saved(
+            db, lambda s: s.query(NexusEmployee.id).filter(NexusEmployee.id == eid,
+                                                           NexusEmployee.status == "onboarding").first() is not None,
+            lambda: hr.open_account_again(eid), tries=300, label="rehire's account")
     else:
         # A hiring packet built from Documents may have printed a number
         # already (Oct 14): use it while it is still free.

@@ -22,6 +22,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 import person_phones
+from person_lookup import own_record
 import person_secrets
 from phone_format import standard
 import person_zone
@@ -43,8 +44,7 @@ def _now() -> str:
 
 
 def _me(db: Session, email: str) -> NexusEmployee:
-    row = (db.query(NexusEmployee)
-           .filter(func.lower(NexusEmployee.work_email) == email.lower()).first())
+    row = own_record(db, email)
     if not row:
         raise HTTPException(404, "No HR record is linked to your account yet - ask HR to add you.")
     return row
@@ -119,7 +119,7 @@ def my_paperwork(user: dict = Depends(get_current_user), db: Session = Depends(g
     hired before Nexus sent packets, or when nothing was ever sent to them -
     that last one is HR's to fix, never the person's to be warned about."""
     import hr_paperwork
-    emp = (db.query(NexusEmployee).filter(func.lower(NexusEmployee.work_email) == user["email"].lower()).first())
+    emp = own_record(db, user["email"])
     st = hr_paperwork.state(db, emp)
     if not st or st["status"] == "missing":
         return {"pending": False}
@@ -267,7 +267,7 @@ def upload_my_photo(file: UploadFile = File(...),
         content=data, timeout=60,
     )
     if not resp.is_success:
-        raise HTTPException(502, f"Storage upload failed: {resp.text[:200]}")
+        raise HTTPException(424, f"Storage upload failed: {resp.text[:200]}")
     old = e.photo_url or ""
     e.photo_url = f"{_SUPABASE_URL}/storage/v1/object/public/{_AVATAR_BUCKET}/{path}"
     e.updated_at = _now()
@@ -906,7 +906,7 @@ def upload_my_signature_logo(file: UploadFile = File(...),
         content=data, timeout=60,
     )
     if not resp.is_success:
-        raise HTTPException(502, f"Storage upload failed: {resp.text[:200]}")
+        raise HTTPException(424, f"Storage upload failed: {resp.text[:200]}")
     e.signature_logo_url = f"{_SUPABASE_URL}/storage/v1/object/public/{_AVATAR_BUCKET}/{path}"
     e.updated_at = _now()
     db.commit()
@@ -1207,7 +1207,7 @@ def upload_request_attachment(file: UploadFile = File(...),
                       headers={**_storage_headers(), "Content-Type": file.content_type or "application/octet-stream"},
                       content=data, timeout=60)
     if not resp.is_success:
-        raise HTTPException(502, f"Storage upload failed: {resp.text[:200]}")
+        raise HTTPException(424, f"Storage upload failed: {resp.text[:200]}")
     return {"path": path, "name": file.filename or safe}
 
 
@@ -1265,7 +1265,7 @@ def download_my_paystub(did: str, user: dict = Depends(get_current_user), db: Se
     resp = httpx.post(f"{_SUPABASE_URL}/storage/v1/object/sign/{_DOC_BUCKET}/{row.storage_path}",
                       headers=_storage_headers(), json={"expiresIn": 300}, timeout=20)
     if not resp.is_success:
-        raise HTTPException(502, "Could not create download link")
+        raise HTTPException(424, "Could not create download link")
     return {"url": f"{_SUPABASE_URL}/storage/v1{resp.json()['signedURL']}", "expiresIn": 300}
 
 
@@ -1286,7 +1286,7 @@ def download_my_document(rid: str, user: dict = Depends(get_current_user), db: S
     resp = httpx.post(f"{_SUPABASE_URL}/storage/v1/object/sign/{_DOC_BUCKET}/{req.final_pdf_path}",
                       headers=_storage_headers(), json={"expiresIn": 300}, timeout=20)
     if not resp.is_success:
-        raise HTTPException(502, "Could not create download link")
+        raise HTTPException(424, "Could not create download link")
     _log(db, rid, "downloaded", f"by {user['email']} (self-service)")
     # A sealed PDF with a sensitive field (a federal form's SSN or bank
     # number) is audited each time it is opened (Neil, 11/02/2026) - the same
@@ -1379,12 +1379,12 @@ def _egnyte_bytes(svc, path: str) -> bytes:
                  403: "Egnyte did not allow that file to be opened.",
                  404: "That file is no longer in Egnyte - reload to see what is there now.",
                  429: "Egnyte is busy just now - try again in a minute."}
-        raise HTTPException(424 if exc.status == 401 else exc.status,
+        raise HTTPException(424 if exc.status in (401, 502) else exc.status,   # a 502's words never reach the screen
                             words.get(exc.status, "Could not get that file from Egnyte - try again in a moment."))
     except httpx.TimeoutException:
         raise HTTPException(504, "Egnyte did not answer in time - try again in a moment.")
     except httpx.HTTPError:
-        raise HTTPException(502, "Could not reach Egnyte just now - try again in a moment.")
+        raise HTTPException(424, "Could not reach Egnyte just now - try again in a moment.")
 
 
 def _file_disposition(disposition: str, name: str) -> str:

@@ -517,9 +517,21 @@ export function OrgChartTab({ employees, externals = [], entities = [], canEdit 
       const to = st.target && byEmail.get(st.target);
       setDragGhost({ name: fullName(st.person), to: to ? fullName(to) : '', x: m.clientX, y: m.clientY });
     };
-    const up = () => {
+    const stop = () => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', cancel);
+    };
+    // The system took the touch back (a notification, an app switch): nothing
+    // was dropped. Left listening, the NEXT touch's lift took this person out
+    // of the reporting line (People review, 01/01/2027).
+    const cancel = () => {
+      stop();
+      dragRef.current = null;
+      setDragGhost(null); setDraggingId(null); setOverKey(null);
+    };
+    const up = () => {
+      stop();
       const st = dragRef.current; dragRef.current = null;
       setDragGhost(null);
       if (st && st.dragging) {
@@ -544,6 +556,7 @@ export function OrgChartTab({ employees, externals = [], entities = [], canEdit 
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', cancel);
   };
 
   const dnd = { draggingId, setDraggingId, overKey, setOverKey, drop, onCardPointerDown, canEdit };
