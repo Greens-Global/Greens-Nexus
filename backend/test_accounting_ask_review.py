@@ -325,6 +325,32 @@ class LegacyNewEntryTests(_Base):
         self.assertEqual(r["offsets"], {})
         self.assertIn(ENTRY_A, r["errors"])
 
+    def test_a_line_sent_as_another_entitys_is_refused(self):
+        """Review, 01/01/2027: only the entity the browser sent was checked. L1 is 15000's."""
+        _as(LIMITED)                                                    # entity 56000 only
+        self.assertEqual(self.client.put("/accounting/ask/lines/note", json={**body(entity="56000"), "note": "x"}).status_code, 403)
+        self.assertEqual(self.client.put("/accounting/ask/lines/answer-by", json={**body(entity="56000"), "person": ""}).status_code, 403)
+        self.assertEqual(self.client.post("/accounting/ask/lines/reclass", json={**body(entity="56000"), "toAccount": "61000"}).status_code, 403)
+        self.assertEqual(self.client.put("/accounting/ask/lines/note", json={**body("L3", entity="56000", entry="IA-9"), "note": "mine"}).status_code, 200)
+
+    def test_an_answer_that_never_came_is_checked_never_pushed_again(self):
+        _as(ANSWER)
+        rv = self.client.post("/accounting/ask/lines/reclass", json={**body(), "toAccount": "61000"}).json()
+        assumptions.AMA_PUSH_TO_INTACCT = True
+        intacct_client.configured = lambda: True
+        sent = []
+
+        def lost(entry):
+            sent.append(entry)
+            raise intacct_client.IntacctUnsure("Intacct did not answer in time.")
+        intacct_client.create_gl_batch = lost
+        _as(BOOK)
+        r = self.client.post(f"/accounting/ask/reviews/{rv['id']}/push", json={})
+        self.assertEqual(r.status_code, 424, r.text)
+        self.assertIn("Check In Intacct", r.json()["detail"])
+        self.assertEqual(self.client.post(f"/accounting/ask/reviews/{rv['id']}/push", json={}).status_code, 409)
+        self.assertEqual(len(sent), 1)
+
     def test_gl_accounts_leave_out_the_ama_account(self):
         _as(ANSWER)
         codes = [a["code"] for a in self.client.get("/accounting/ask/gl-accounts").json()["accounts"]]

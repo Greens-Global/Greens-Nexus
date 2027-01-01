@@ -196,6 +196,20 @@ def _locked(profile_id: str) -> HTTPException:
                                                   "message": "This file is locked. Request a one-time code to open it."})
 
 
+def require_open(request: Request, user: dict, profile_id: str) -> None:
+    """file_gate for a route that names the file in its query (the ledger
+    picker): given to the caller, and opened with a code in this session."""
+    db = SessionLocal()
+    try:
+        check_file(db, user, profile_id)
+        if not db.query(models.PfsProfile.id).filter(models.PfsProfile.id == profile_id).first():
+            raise HTTPException(status_code=404, detail="Profile not found.")
+        if LOCK_ENABLED and not active_grant(db, user["email"], profile_id, session_hash(request)):
+            raise _locked(profile_id)
+    finally:
+        db.close()
+
+
 # ── Which files a person may see (Neil, 10/14: "WHICH PFS they can see, not
 # all or none, and then viewer/editor") ─────────────────────────────────────
 # nexus_access_scopes rows with module "pfs" (scope_type "pfs_file", scope_id =
@@ -428,7 +442,8 @@ def verify(file_id: str, body: VerifyBody, request: Request, background: Backgro
            .filter(models.PfsAccessChallenge.email == email, models.PfsAccessChallenge.profile_id == file_id,
                    models.PfsAccessChallenge.session_hash == sess, models.PfsAccessChallenge.consumed_at == "",
                    models.PfsAccessChallenge.code_hash != "")
-           .order_by(models.PfsAccessChallenge.created_at.desc()).first())
+           .order_by(models.PfsAccessChallenge.created_at.desc())
+           .with_for_update().first())      # guesses sent together are counted one after another
     if row is None:
         raise HTTPException(status_code=400, detail="Ask for a code first.")
     expires = _parse(row.expires_at)

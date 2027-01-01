@@ -191,6 +191,20 @@ class ReclassifyTests(base._Base):
         self.assertEqual(orig["undoneBy"]["state"], "Pushed - confirmed in Intacct")
         self.assertEqual(self.client.post(f"/accounting/reclassify/batches/{st['batch']['id']}/undo").status_code, 409)  # it already has an Undo
 
+    def test_undo_says_when_a_department_was_empty_before(self):
+        # A push cannot empty a field: said, never an Undo that changes nothing (review, 01/01/2027).
+        assumptions.AMA_PUSH_TO_INTACCT = True
+        line = self._line("L1b")
+        line["department"] = ""
+        st = self._stage(["L1b"], {"department": {"id": "4500", "name": "Storage"}})
+        self._push_now(st["reviewIds"])
+        line["department"] = "4500"
+        sent = len(self.fake.updates())
+        r = self.client.post(f"/accounting/reclassify/batches/{st['batch']['id']}/undo")
+        self.assertEqual(r.status_code, 409, r.text)
+        self.assertIn("Department on entry", r.json()["detail"])
+        self.assertEqual(len(self.fake.updates()), sent)
+
     def test_undo_waits_when_the_books_have_not_caught_up(self):
         assumptions.AMA_PUSH_TO_INTACCT = True
         st = self._stage(["L1b"], {"account": "11050"})

@@ -244,6 +244,18 @@ class Rules(unittest.TestCase):
         ln = {"recordNo": "8011", "lineNo": "1", "accountNo": "63501", "amount": float(cents_), "write": w, "uncarried": [], "uncarriedValues": {}, "kept": {}}
         return {"charge": {"recordNo": "801", "recordId": "AMZ-1", "date": "2026-09-30", "state": state, "description": "Amazon", "card": "22204", "lines": [ln]}, "recordNo": "801"}
 
+    def test_a_card_line_intacct_allocates_stays_as_it_is(self):
+        c = self.charge()
+        c["charge"]["lines"][0]["write"]["ALLOCATION"] = "50-50"
+        d = ee.base_draft(c)
+        d["lines"][0]["account"] = "62411"
+        self.assertIn("card-split", codes(c, d))
+
+    def test_a_day_after_the_closed_date_is_open_only_when_intacct_says(self):
+        def state(opens):
+            return ee.period("2026-12-15", ["15001"], "2026-11-30", PARENTS, opens)["state"]
+        self.assertEqual([state({}), state({"15000": "2026-12-01"}), state({"15000": "2027-01-01"})], ["unknown", "open", "closed"])
+
     def test_a_card_charge_splits_but_always_adds_up_to_the_banks(self):
         c = self.charge()
         d = ee.base_draft(c)
@@ -732,6 +744,15 @@ class Editor(base._Base):
         self.assertEqual([f["key"] for f in h[0]["changes"]["lines"][0]["fields"]], ["account"])
         b = self.call(f"{d['id']}/put-back", rev=d["rev"], versionId=h[0]["id"])
         self.assertEqual(b["draft"]["lines"][0]["account"], "63501")
+
+    def test_balances_need_a_location(self):
+        # A blank one reads as every entity's ledger (review, 01/01/2027).
+        for pairs in ("61000|", "|15000", "61000|15000,61000|"):
+            r = self.client.post("/accounting/entry-editor/balances", json={"date": "2026-12-31", "pairs": pairs})
+            self.assertEqual(r.status_code, 400, r.text)
+        self.assertEqual(self.client.post("/accounting/entry-editor/balances", json={"date": "2026-12-31", "pairs": "61000|15000"}).status_code, 200)
+        _as(ANSWER)                                   # may not post
+        self.assertEqual(self.client.post("/accounting/entry-editor/balances", json={"date": "2026-12-31", "pairs": "61000|15000"}).status_code, 403)
 
     def test_a_card_charge_is_split_on_its_transaction(self):
         self.fake.card_summary()

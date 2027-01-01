@@ -900,6 +900,17 @@ class EndpointTests(unittest.TestCase):
         self.assertEqual(self.client.put(f"/accounting/loans/{lid}", json={"creditLimit": -1}).status_code, 400)
         self.assertEqual(self.client.post("/accounting/loans/manual", json={**body, "creditLimit": -1}).status_code, 400)
 
+    def test_one_account_is_one_loan(self):
+        """A second loan on FL1's account would read its balance again (review, 01/01/2027)."""
+        _as(EDITOR)
+        r = self.client.post("/accounting/loans/manual", json={"lender": "Again", "entityCode": "15000", "glAccount": "27100"})
+        self.assertEqual(r.status_code, 409, r.text)
+        self.assertIn("F&M Bank", r.json()["detail"])
+        self.assertEqual(self.saves, [])
+        self.loans.append({**self.loans[0], "id": "FL2", "gl_account": "27200"})
+        self.assertEqual(self.client.put("/accounting/loans/FL2", json={"glAccount": "27100"}).status_code, 409)
+        self.assertEqual(self.client.put("/accounting/loans/FL2", json={"lender": "Renamed"}).status_code, 200)
+
     def test_manual_loan(self):
         _as(EDITOR)
         r = self.client.post("/accounting/loans/manual", json={"lender": "Rajesh Family Trust", "entityCode": "12000", "loanNo": "RFT-1", "originalPrincipal": 300000, "balance": 250000,

@@ -185,6 +185,8 @@ class EndpointTests(unittest.TestCase):
                     return {"ok": True, "rows": page, "total": len(rows)}
                 # The accounting app with item 06: each summary line's charges in its place.
                 return {"ok": True, "rows": [x for r in page for x in self.charges.get(r["line_id"], [r])], "total": len(rows), "page_lines": len(page)}
+            if path.endswith("/entry"):
+                return {"ok": True, "entry": {"id": clean["id"]}, "lines": [{**r, "id": r["line_id"]} for r in self.lines if r["entry_id"] == clean["id"]]}
             return {"ok": True}
 
         self._get, accounting._acct_get = accounting._acct_get, fake_get
@@ -256,7 +258,7 @@ class EndpointTests(unittest.TestCase):
         return self.client.post("/accounting/ask/threads", json={
             "entityCode": entity, "question": question, "accountant": accountant, "lineId": line_id, "entryNo": "GJ-100",
             "accountNo": account, "accountTitle": dict(CHART).get(account, ""), "date": "2026-09-15", "debit": 125.0, "credit": 0.0,
-            "description": f"Line {line_id}", "memo": "Snapshot memo", "entryId": str(uuid.uuid4())})
+            "description": f"Line {line_id}", "memo": "Snapshot memo", "entryId": next((r["entry_id"] for r in self.lines if r["line_id"] == line_id), str(uuid.uuid4()))})
 
     # ── AMA accounts and lines ──
     def test_accounts_found_by_title_and_lines_listed(self):
@@ -459,6 +461,29 @@ class EndpointTests(unittest.TestCase):
         self.assertEqual({x["entityCode"] for x in rows}, {"56000"})
         self.assertEqual([x["id"] for x in rows if x["kind"] == "thread"], [mine["id"]])
         self.assertEqual({c[1].get("location") for c in self.calls if c[0].endswith("/search")}, {"56000"})
+
+    def test_the_entity_a_browser_sends_is_checked_with_the_ledger(self):
+        # Review, 01/01/2027: L1 is a line of 15000, sent as 56000's.
+        _as(VIEWER)
+        theirs = self._ask().json()
+        _as(LIMITED)
+        self.assertEqual(self._ask(line_id="L1", entity="56000").status_code, 403)
+        _as(VIEWER)
+        self.assertEqual(self.client.get(f"/accounting/ask/threads/{theirs['id']}").json()["replies"], 0)
+
+    def test_an_account_read_in_part_judges_no_question(self):
+        # More lines than the cap: the one asked about is past it, and still there.
+        _as(VIEWER)
+        t = self._ask().json()
+        cap, ask.LINE_CAP = ask.LINE_CAP, 1
+        mine = self.lines.pop(0)
+        self.lines += [ln(f"N{i}", entry=f"GJ-N{i}") for i in range(1200)] + [mine]
+        try:
+            accounting._ACCT_CACHE.clear()
+            row = next(x for x in self.client.get("/accounting/ask/items?from=2026-01-01&to=2026-12-31").json()["rows"] if x["id"] == t["id"])
+            self.assertFalse(row["reclassed"])
+        finally:
+            ask.LINE_CAP = cap
 
     def test_reclassed_line(self):
         _as(VIEWER)

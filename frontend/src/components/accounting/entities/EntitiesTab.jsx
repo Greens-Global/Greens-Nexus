@@ -1,3 +1,4 @@
+import { pacificToday } from '../../../lib/pacificToday';
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../../../api';
 import { SkeletonBlocks } from '../../AsyncState';
@@ -146,7 +147,7 @@ export default function EntitiesTab({ onOpen }) {
   const open = (code) => onOpen?.(code);
   const balanceSheet = (ev, code) => {
     ev.stopPropagation();
-    const to = figuresDay || new Date().toISOString().slice(0, 10);
+    const to = figuresDay || pacificToday();
     requestStatement({ entities: [code], from: `${to.slice(0, 4)}-01-01`, to, report: 'balance-sheet' });
   };
   const FIG_WORDS = { cash: 'cash', liabilities: 'liabilities', bookEquity: 'book equity' };

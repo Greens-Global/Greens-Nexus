@@ -34,6 +34,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy.exc import IntegrityError
 
+import company_time
 import models
 from auth import require_module_grant
 from database import SessionLocal
@@ -65,7 +66,7 @@ def check_period(period: str) -> str:
     p = (period or "").strip()
     if not _PERIOD.match(p):
         raise HTTPException(status_code=400, detail="The month must look like 2026-09.")
-    if p > date.today().isoformat()[:7]:
+    if p > company_time.today().isoformat()[:7]:
         raise HTTPException(status_code=400, detail="A month that has not started cannot be reconciled.")
     return p
 

@@ -22,9 +22,13 @@ SYNC_EVERY_SEC = 10 * 60
 def qualifying_emails() -> list[str]:
     """Everyone who may open the accounting app: any group grant on the
     'accounting-app' module at any level, plus administrator/owner roles (they
-    bypass module grants everywhere, so they must also be able to launch)."""
+    bypass module grants everywhere) - and, of those, only the people Launch lets
+    in: nobody limited to certain entities. ONE rule with Launch
+    (accounting.allowed_entities): an Administrator is limited too (Neil,
+    11/02/2026), and this used to add every one of them back."""
     from database import SessionLocal
-    from auth import _LEVELS
+    from auth import _LEVELS, level_for
+    from routers.accounting import allowed_entities
     import models
 
     db = SessionLocal()
@@ -37,15 +41,13 @@ def qualifying_emails() -> list[str]:
             .all()
         )
         emails.update(e.lower() for (e,) in rows if e)
-        # Anyone limited to certain entities stays out (Neil, Sep 25): the
-        # accounting app shows every entity to everyone it lets in, so their
-        # way to the ledger is Reports in Nexus, where the limit is enforced.
-        limited = db.query(models.NexusAccessScope.email).filter(models.NexusAccessScope.module_id == "accounting").all()
-        emails.difference_update(e.lower() for (e,) in limited if e)
         admin_roles = [name for name, lvl in _LEVELS.items() if lvl >= _LEVELS["administrator"]]
         rows = db.query(models.NexusRole.email).filter(models.NexusRole.role.in_(admin_roles)).all()
         emails.update(e.lower() for (e,) in rows if e)
-        return sorted(emails)
+        # Anyone limited to certain entities stays out (Neil, Sep 25): the
+        # accounting app shows every entity to everyone it lets in, so their
+        # way to the ledger is Reports in Nexus, where the limit is enforced.
+        return sorted(e for e in emails if allowed_entities({"email": e, "level": level_for(e, db)}, db) is None)
     finally:
         db.close()
 

@@ -270,6 +270,7 @@ export function GlCell({ row, isBookkeeper, reclassMode = AMA_RECLASS_MODE_DEFAU
   const [hi, setHi] = useState(0);
   const [box, setBox] = useState(null);
   const [at, setAt] = useState(null);
+  const moved = useRef(false);      // an arrow key has picked a line of the open list
   // The chart is read the first time a cell opens, once for every cell.
   const gl = useGlAccounts(open);
   const skipSet = useMemo(() => new Set([...(skip || []), row.accountNo || '']), [skip, row.accountNo]);
@@ -320,9 +321,11 @@ export function GlCell({ row, isBookkeeper, reclassMode = AMA_RECLASS_MODE_DEFAU
   };
   const keys = (e) => {
     e.stopPropagation();
-    if (e.key === 'ArrowDown') { e.preventDefault(); setOpen(true); setHi((h) => Math.min(h + 1, shown.length - 1)); }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); setHi((h) => Math.max(h - 1, 0)); }
-    else if (e.key === 'Enter') { e.preventDefault(); if (open && shown[hi]) save(shown[hi]); }
+    if (e.key === 'ArrowDown') { e.preventDefault(); setOpen(true); setHi((h) => (moved.current || q.trim() ? Math.min(h + 1, shown.length - 1) : 0)); moved.current = true; }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); moved.current = true; setHi((h) => Math.max(h - 1, 0)); }
+    // Enter takes an account only after something was typed or an arrow moved to
+    // one: on its own it is "next", and it saved the chart's first account.
+    else if (e.key === 'Enter') { e.preventDefault(); if (open && shown[hi] && (q.trim() || moved.current)) save(shown[hi]); else setOpen(false); }
     else if (e.key === 'Escape') { setOpen(false); setQ(''); e.currentTarget.blur(); }
   };
   const label = rv?.status && !fresh && !waiting ? reclassLabel(rv) : '';
@@ -349,7 +352,7 @@ export function GlCell({ row, isBookkeeper, reclassMode = AMA_RECLASS_MODE_DEFAU
         aria-label={`Pick GL Account for ${row.entryNo || row.accountNo || 'line'}`}
         value={open ? q : shownText} placeholder="Type a GL number"
         title={error || (current ? shownText : 'Type a GL number or name, then pick it from the list')}
-        onFocus={() => { setQ(''); setOpen(true); }} onBlur={() => setTimeout(() => setOpen(false), 120)}
+        onFocus={() => { moved.current = false; setHi(0); setQ(''); setOpen(true); }} onBlur={() => setTimeout(() => setOpen(false), 120)}
         onChange={(e) => { setQ(e.target.value); setOpen(true); clear(); }} onKeyDown={keys}
         style={{ ...control, height: 26, fontSize: 13, flex: '1 1 auto', minWidth: 120, width: '100%',
           ...(current && !open ? { fontWeight: 600 } : null), ...(error ? { borderColor: 'var(--bad-fg, #dc2626)' } : null) }} />

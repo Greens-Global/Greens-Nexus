@@ -1376,8 +1376,8 @@ export const api = {
     req(`/pfs/profiles/${encodeURIComponent(id)}/statements`, { method: "POST", body: JSON.stringify({ asof, format, delivery }) }),
   getPfsStatements: (id) => req(`/pfs/profiles/${encodeURIComponent(id)}/statements`),
   getPfsSavedStatement: (statementId) => req(`/pfs/statements/${encodeURIComponent(statementId)}`),
-  getPfsLedgerEntities: () => req("/pfs/ledger/entities"),
-  getPfsLedgerAccounts: (entity, asof) => req(`/pfs/ledger/accounts?entity=${encodeURIComponent(entity)}&asof=${asof}`),
+  getPfsLedgerEntities: (profileId = '') => req(`/pfs/ledger/entities${profileId ? `?profile=${encodeURIComponent(profileId)}` : ''}`),
+  getPfsLedgerAccounts: (entity, asof, profileId) => req(`/pfs/ledger/accounts?entity=${encodeURIComponent(entity)}&asof=${asof}&profile=${encodeURIComponent(profileId)}`),
   // "Move to...": a line's section and category, nothing else (Charmi, 10/01).
   movePfsLine: (id, lineId, section, category) =>
     req(`/pfs/profiles/${encodeURIComponent(id)}/lines/${encodeURIComponent(lineId)}/move`, { method: "PATCH", body: JSON.stringify({ section, category }) }),

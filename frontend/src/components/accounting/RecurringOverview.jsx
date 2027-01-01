@@ -1,3 +1,4 @@
+import { pacificToday } from '../../lib/pacificToday';
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../../api';
 import { formatDate } from '../../lib/datetime';
@@ -51,7 +52,7 @@ export default function RecurringOverview() {
   const { mre, mri, names, loading, failed } = state;
   const table = useMemo(() => byEntity(mre, mri, names), [mre, mri, names]);
   const asOf = mre?.asOf || mri?.asOf || '';
-  const items = useMemo(() => attention(mre, mri, asOf || new Date().toISOString().slice(0, 10), { money: formatAmount, day: formatDate }), [mre, mri, asOf]);
+  const items = useMemo(() => attention(mre, mri, asOf || pacificToday(), { money: formatAmount, day: formatDate }), [mre, mri, asOf]);
   if (loading) return <SkeletonBlocks count={5} />;
   if (!mre && !mri) return <p role="alert" style={{ fontSize: 14, color: TONE.bad }}>Recurring income and expenses could not be read. Try again in a moment.</p>;
 

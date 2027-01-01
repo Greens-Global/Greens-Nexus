@@ -39,7 +39,7 @@ EDITOR = "editor.oct7.test@greensglobal.com"
 VIEWER = "viewer.oct7.test@greensglobal.com"
 PERSON = "archana.oct7.test@greensglobal.com"     # no grant yet
 EVERYONE = (OWNER, EDITOR, VIEWER, PERSON)
-GROUPS = {"grp-oct7-editor": ("pfs:editor", EDITOR), "grp-oct7-viewer": ("pfs:viewer", VIEWER)}
+GROUPS = {"grp-oct7-editor": ("pfs:editor,accounting:viewer", EDITOR), "grp-oct7-viewer": ("pfs:viewer", VIEWER)}
 
 BOOKS = {
     "67001": [("asset", "11222", "GA - OP - FSB - 1485", 10_000.00), ("asset", "10000", "GA - Cash", 500.00)],
