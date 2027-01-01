@@ -351,6 +351,9 @@ export function Collections({ data, scope, trend, many, range, focus, go, ages =
           [`${count(stats.failed)} failed payments`, 'Show the failed payments', () => go('collections', 'failed')],
         ]} />
 
+      {data.pastDue.unlisted > 0 && (
+        <p className="ops-note">{money(data.pastDue.unlisted, { compact: true })} past due is left out: those stores are run by another operator, whose reports do not list tenants.</p>
+      )}
       <div className="ops-grid-2">
         <Card title="Past Due by Age" sub="Days past due. Select a bar to narrow the page to it, and again to undo.">
           <AgingChart buckets={data.pastDue.chart || data.pastDue.buckets} picked={ages} onPick={(key) => go('collections', null, { age: ages.length === 1 && ages[0] === key ? [] : [key] })} />

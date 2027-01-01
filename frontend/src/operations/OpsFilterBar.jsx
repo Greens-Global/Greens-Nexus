@@ -123,20 +123,20 @@ function Filters({ defs, data, value, onChange }) {
   );
 }
 
-const isoToday = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-
-function Period({ range, period, from, to, onChange }) {
+// `first` and `last`: the days the figures cover. The arrows stop there - a day
+// with no figures would read as a real zero.
+function Period({ range, period, from, to, onChange, first, last }) {
   const custom = period === CUSTOM;
   const words = (p) => `${p.label}${p.key === range.key ? ` · ${formatDate(range.from)} - ${formatDate(range.to)}` : ''}`;
   const now = custom ? 'Custom Dates' : words(PERIODS.find((p) => p.key === period) || PERIODS[0]);
-  const step = (dir) => {
-    const [a, b] = stepRange(period === 'this-month' ? 'mtd' : 'custom', range.from, range.to, dir);
-    onChange({ period: CUSTOM, from: a, to: b });
-  };
-  const atEnd = range.to >= isoToday();
+  const next = (dir) => stepRange(['this-month', 'this-year'].includes(period) ? period : 'custom', range.from, range.to, dir);
+  const step = (dir) => { const [a, b] = next(dir); onChange({ period: CUSTOM, from: a, to: b }); };
+  const atEnd = !!last && range.to >= last;
+  const atStart = !!first && next(-1)[0] < first;
+  const dim = (off) => ({ ...arrow, ...(off ? { opacity: 0.45, cursor: 'default' } : null) });
   return (
     <div role="group" aria-label="Period and Dates" style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexWrap: custom ? 'wrap' : 'nowrap', minWidth: 0 }}>
-      <button type="button" style={arrow} onClick={() => step(-1)} aria-label="Previous period" title="Previous period"><ChevronLeft size={14} /></button>
+      <button type="button" style={dim(atStart)} disabled={atStart} onClick={() => step(-1)} aria-label="Previous period" title={atStart ? `Daily figures start ${formatDate(first)}` : 'Previous period'}><ChevronLeft size={14} /></button>
       <select value={period} onChange={(e) => onChange(e.target.value === CUSTOM ? { period: CUSTOM, from: range.from, to: range.to } : { period: e.target.value })}
         aria-label="Period" style={{ ...control, ...fitSelect(now, { max: 300 }) }}>
         {PERIODS.map((p) => <option key={p.key} value={p.key}>{words(p)}</option>)}
@@ -149,7 +149,7 @@ function Period({ range, period, from, to, onChange }) {
           <span style={{ ...control, display: 'flex', alignItems: 'center' }}><DateField value={to || ''} onChange={(v) => v && onChange({ to: v, from: !from || v < from ? v : from })} placeholder="MM/DD/YYYY" title="To" style={{ width: '100%' }} /></span>
         </>
       )}
-      <button type="button" style={{ ...arrow, ...(atEnd ? { opacity: 0.45, cursor: 'default' } : null) }} disabled={atEnd} onClick={() => step(1)} aria-label="Next period" title="Next period"><ChevronRight size={14} /></button>
+      <button type="button" style={dim(atEnd)} disabled={atEnd} onClick={() => step(1)} aria-label="Next period" title="Next period"><ChevronRight size={14} /></button>
     </div>
   );
 }
@@ -171,12 +171,12 @@ export function MonthStepper({ months, value, onChange }) {
 }
 
 // `lead` replaces the period (a month), `properties` the list the picker offers.
-export default function OpsFilterBar({ page, data, filters = {}, onFilters, facilities = [], properties = null, ids, onIds, one = null, onOne, showPeriod, range, period, from, to, onPeriod, lead = null, own = null, slotRef = null, trailing }) {
+export default function OpsFilterBar({ page, data, filters = {}, onFilters, facilities = [], properties = null, ids, onIds, one = null, onOne, showPeriod, range, period, from, to, first, last, onPeriod, lead = null, own = null, slotRef = null, trailing }) {
   const defs = PAGE_FILTERS[page] || [];
   return (
     <ControlBar className="ops-fbar" role="group" aria-label="Filters" trailing={<div className="acct-bar-end">{trailing}</div>}>
       {lead}
-      {showPeriod && <Period range={range} period={period} from={from} to={to} onChange={onPeriod} />}
+      {showPeriod && <Period range={range} period={period} from={from} to={to} first={first} last={last} onChange={onPeriod} />}
       {one !== null
         ? <FacilityPicker facilities={facilities} value={one} onChange={onOne} allowAll={false} />
         : <PropertyPicker properties={properties || asProperties(facilities)} ids={ids} onChange={onIds} note="Every Operations page follows this choice." />}

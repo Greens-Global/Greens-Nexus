@@ -29,7 +29,7 @@ import OpsFilterBar, { OpsBarSlot, Seg } from '../operations/OpsFilterBar';
 import SavedViews from '../operations/SavedViews';
 import { activeCount, narrow, PAGE_DEFAULTS } from '../operations/pageFilters';
 import { DEFAULT_CARDS } from '../operations/OpsTabs';
-import { useOpsDashboard } from '../operations/opsPrefs';
+import { useOpsDashboard, useSavedViews } from '../operations/opsPrefs';
 import { readFacility, rememberFacility, takeHandoff } from '../operations/facilityChoice';
 import FacilityPlaceLine from '../operations/FacilityPlaceLine';
 import { placeAttention, useFacilityPlaces } from '../operations/facilityPlaces';
@@ -340,6 +340,7 @@ export default function FacilityOperations({ activeSub, onSubChange }) {
   // same places and days. [] = every property. (It was the Dashboard's own
   // filter bar, B1, with a separate State and Facility pick on the other tabs.)
   const [dash, patchDash] = useOpsDashboard();
+  const [savedViews, changeViews] = useSavedViews();
   const isDash = screen === 'overview';
   const dashIds = useMemo(() => (Array.isArray(dash.ids) ? dash.ids.filter((id) => everyFacility.some((f) => f.id === id)) : []),
     [dash.ids, everyFacility]);
@@ -386,7 +387,7 @@ export default function FacilityOperations({ activeSub, onSubChange }) {
   const setFilters = useCallback((page, picks) => setPageFilters((s) => ({ ...s, [page]: picks })), []);
   const data = useMemo(() => narrow(screen, whole, pageFilters[sub]), [screen, sub, whole, pageFilters]);
   const bar = useMemo(() => ({ slot: barSlot, page: sub, all: pageFilters, set: setFilters }), [barSlot, sub, pageFilters, setFilters]);
-  const views = useMemo(() => (Array.isArray(dash.views) ? dash.views.filter((v) => leaves.includes(v?.sub)) : []), [dash.views, leaves]);
+  const views = useMemo(() => savedViews.filter((v) => leaves.includes(v?.sub)), [savedViews, leaves]);
   const openView = (v) => {
     setFocus(null);
     if (v.one) keepPicked(v.one);
@@ -400,11 +401,13 @@ export default function FacilityOperations({ activeSub, onSubChange }) {
   const placeIds = useMemo(() => shownScope.filter((f) => !isThirdParty(f)).map((f) => f.id), [shownScope]);
   const places = useFacilityPlaces(placeIds);
   const placeRows = useMemo(() => placeAttention(shownScope, places), [shownScope, places]);
+  const asOf = (everyFacility.find((f) => !isThirdParty(f)) || everyFacility[0])?.asOf;
+  // The first day with daily figures: Cubby's, or the operator's own when no Cubby store is shown.
+  const firstDay = ((shownScope.find((f) => !isThirdParty(f)) || shownScope[0])?.moves?.daily || [])[0]?.date;
   const range = useMemo(() => {
-    const asOf = (everyFacility.find((f) => !isThirdParty(f)) || everyFacility[0])?.asOf;
     if (customOk) return { key: CUSTOM, label: 'Custom Range', from: dash.from, to: dash.to };
     return periodRange(dashPeriod === CUSTOM ? 'this-month' : dashPeriod, asOf);
-  }, [everyFacility, customOk, dash.from, dash.to, dashPeriod]);
+  }, [asOf, customOk, dash.from, dash.to, dashPeriod]);
 
   // A figure or a chart's bar that opens a list. `picks` go into the page's own Filters, so the
   // bar says what is narrowed. Coming from another page the list covers just what the figure
@@ -477,13 +480,13 @@ export default function FacilityOperations({ activeSub, onSubChange }) {
           {/* One line: what the page covers on the left; finding, Customize, when it was read and the view on the right. */}
           <OpsFilterBar page={screen} data={whole} filters={filters} onFilters={(f) => setFilters(sub, f)}
             facilities={everyFacility} ids={dashIds} onIds={(ids) => patchDash({ ids })} one={oneTab ? shown : null} onOne={pickShown}
-            showPeriod={!NO_PERIOD.has(screen)} range={range} period={dashPeriod} from={dash.from} to={dash.to} onPeriod={patchDash}
+            showPeriod={!NO_PERIOD.has(screen)} range={range} period={dashPeriod} from={dash.from} to={dash.to} first={firstDay} last={asOf} onPeriod={patchDash}
             slotRef={setBarSlot}
             own={PAGE_VIEWS[PAGE_OF[sub]] && <Seg label="Show" options={PAGE_VIEWS[PAGE_OF[sub]]} value={sub} onChange={(k) => onSubChange?.(k)} />}
             trailing={<>
               <SavedViews views={views} pageName={(k) => pageNameOf(tabs, k)} onOpen={openView}
                 now={() => ({ sub, filters, ids: dashIds, one: oneTab ? shown : '', period: dashPeriod, from: dash.from || '', to: dash.to || '' })}
-                onChange={(next) => patchDash((cur) => ({ views: next(Array.isArray(cur.views) ? cur.views : []) }))} />
+                onChange={changeViews} />
               {(screen !== 'site-map' || !mapSearch) && screen !== 'tenants' && <Lookup />}
               {barEnd(isDash && <CustomizeDashboard cards={dashCards} onCards={(cards) => patchDash({ cards })} />)}
             </>} />
@@ -533,7 +536,7 @@ export default function FacilityOperations({ activeSub, onSubChange }) {
           )}
           {screen === 'pricing' && (
             <Suspense fallback={<LoadingState size="section" label="Loading pricing insights" minHeight={320} />}>
-              <PricingInsights facility={single && !isThirdParty(single) ? single : null} onPick={pickOne} onGo={onSubChange} section={view} onSection={onView('pricing')} />
+              <PricingInsights facility={single && !isThirdParty(single) ? single : null} onPick={pickOne} onGo={(tab) => go(tab, null)} section={view} onSection={onView('pricing')} />
             </Suspense>
           )}
           </OpsBarSlot.Provider>

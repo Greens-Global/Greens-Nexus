@@ -142,3 +142,8 @@ paths:
   (`SavedViews.jsx`) keeps page, filters, properties and period in the person's
   profile. Page filters reset when Operations closes;
   the properties and the period are kept (Neil: yes to both).
+  Saved views have their own profile key (`ops-views`, read again before every
+  write); at 40 a new one is refused, never an old one dropped. The period
+  arrows stop at the first and last day with daily figures. Stores another
+  operator runs send past due by age with no tenants: `narrow` keeps that money
+  under an age, and the page says what a tenant filter leaves out.

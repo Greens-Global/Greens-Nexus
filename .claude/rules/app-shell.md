@@ -103,6 +103,11 @@ paths:
   the rail and 26px in the phone menu, so its drawn width is the module
   icons' width, centered on their column, with "Nexus" starting where the
   module names start (`.sidebar .dk-mark`, `.mobile-menu-brand` in style.css).
+- **Header menus hold still (12/31/2026, `components/ModuleTabs.jsx`):** a side
+  menu stays open while the pointer crosses other rows (250 ms), a click never
+  closes one that hovering opened, and with one menu open pointing at the next
+  tab opens its own. `columns: true` on a tab draws its groups side by side in
+  one menu - Operations' Revenue Management only; Accounting keeps its side menus.
 - **Quick Actions is the bolt (Neil, 11/12/2026, mock
   https://claude.ai/artifact/KKVpfc4ZqEjyaTUF3DDoDj):** the green bolt in
   the top header (where the "+" Create menu was, Oct 29 2026) starts things

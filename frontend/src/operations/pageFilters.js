@@ -46,19 +46,28 @@ export function narrow(page, data, picked) {
       && (!picked.lock?.length || (!r.movedOut && has(picked.lock, onOff(r.overlocked))))
       && has(picked.who, r.movedOut ? 'former' : 'current'));
     const rows = anyAge.filter((r) => owes(r, picked.age));
-    const byAge = (list) => Object.fromEntries(AGING.map((a) => [a.key, sum(list, (r) => r.buckets?.[a.key])]));
+    // A store another operator runs reports its past due by age only, with no tenants: an age
+    // still counts that money; a filter about a tenant cannot, and the page says so (`unlisted`).
+    const aboutTenant = ['autopay', 'lock', 'who'].some((k) => picked[k]?.length);
+    const noNames = Object.fromEntries(AGING.map((a) => [a.key, Math.max(0, (data.pastDue.buckets?.[a.key] || 0) - sum(data.pastDue.rows, (r) => r.buckets?.[a.key]))]));
+    const bulk = (k) => (aboutTenant ? 0 : noNames[k]);
+    const bulkIn = (k) => (has(picked.age, k) ? bulk(k) : 0);
+    const byAge = (list, more) => Object.fromEntries(AGING.map((a) => [a.key, sum(list, (r) => r.buckets?.[a.key]) + more(a.key)]));
     // The chart keeps every age (`chart`), so the next bar can be picked from it.
-    return { ...data, pastDue: { ...data.pastDue, rows, total: sum(rows, (r) => r.amount), tenants: rows.length,
-      buckets: byAge(rows), chart: byAge(anyAge) } };
+    return { ...data, pastDue: { ...data.pastDue, rows, tenants: rows.length,
+      total: sum(rows, (r) => r.amount) + sum(AGING, (a) => bulkIn(a.key)), buckets: byAge(rows, bulkIn), chart: byAge(anyAge, bulk),
+      unlisted: aboutTenant ? sum(AGING, (a) => noNames[a.key]) : 0 } };
   }
   if (page === 'units') {
     const ofType = (rows, pick) => (picked.type?.length ? rows.filter((r) => picked.type.includes(pick(r))) : rows);
     const unitTypes = ofType(data.unitTypes, (t) => t.name);
     const belowStreet = ofType(data.belowStreet, (r) => r.type);
     const offMarket = ofType(data.offMarket, (r) => r.type).filter((r) => has(picked.reason, r.reason));
-    if (!picked.type?.length) return { ...data, offMarket };
-    const storage = unitTypes.filter((t) => t.kind !== 'mailbox');
-    const units = Object.fromEntries(['total', 'rented', 'vacant', 'unavailable', 'movingIn'].map((k) => [k, sum(storage, (t) => t[k])]));
+    const off = picked.reason?.length ? { unavailable: offMarket.length } : null;
+    if (!picked.type?.length) return { ...data, offMarket, units: { ...data.units, ...off } };
+    // Mailboxes are counted apart from storage, unless they are all that was picked.
+    const storage = unitTypes.some((t) => t.kind !== 'mailbox') ? unitTypes.filter((t) => t.kind !== 'mailbox') : unitTypes;
+    const units = { ...Object.fromEntries(['total', 'rented', 'vacant', 'unavailable', 'movingIn'].map((k) => [k, sum(storage, (t) => t[k])])), ...off };
     return { ...data, unitTypes, belowStreet, offMarket, units, area: { total: 0, rented: 0 },
       rent: { ...data.rent, vacantPotential: sum(storage, (t) => t.vacantPotential), belowStreetCount: belowStreet.length, belowStreetGap: sum(belowStreet, (r) => r.street - r.rent) } };
   }
