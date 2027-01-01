@@ -159,5 +159,62 @@ class ReferentialIntegrityTests(unittest.TestCase):
                           BackgroundTasks(), user=USER, db=self.db)
         self.assertEqual(out["followerIds"], ["a.b@greensglobal.com"])
 
+    # ── sections, the 01/01/2027 review ──────────────────────────────────
+    def _section(self, n, **kw):
+        s = models.TaskSection(id=gen_id(), project_id="", name="Doing", position=0, created_at=now_iso())
+        self.db.add(s)
+        self.db.commit()
+        return s.id, [self._task(section_id=s.id, created_by=USER["email"], **kw).id for _ in range(n)]
+
+    def test_deleting_a_section_releases_a_task_in_the_trash_too(self):
+        sid, [tid] = self._section(1, deleted_at=now_iso())
+        delete_section(sid, user=USER, db=self.db)
+        t = self.db.query(models.Task).execution_options(include_deleted=True).filter_by(id=tid).one()
+        self.assertEqual(t.section_id, "")
+        self.assertTrue(t.deleted_at)
+        self.assertEqual(self.db.query(models.TaskActivity).filter_by(entity_id=tid, type="field_changed").count(), 1)
+
+    def test_deleting_a_big_section_costs_no_more_statements_and_one_ping(self):
+        from unittest import mock
+        from sqlalchemy import event
+        import routers.tasks as tasks_router
+        counts, pings = [], []
+        for n in (3, 40):
+            sid, ids = self._section(n)
+            seen = []
+
+            def spy(conn, cursor, statement, params, context, many):
+                seen.append(statement)
+            db = database.SessionLocal()
+            event.listen(database.engine, "before_cursor_execute", spy)
+            try:
+                with mock.patch.object(tasks_router, "fire_task_event", side_effect=lambda *a: pings.append(a)):
+                    delete_section(sid, user=USER, db=db)
+            finally:
+                event.remove(database.engine, "before_cursor_execute", spy)
+                db.close()
+            counts.append(len(seen))
+            self.assertEqual(self.db.query(models.TaskActivity).filter(
+                models.TaskActivity.entity_id.in_(ids), models.TaskActivity.type == "field_changed").count(), n)
+            self.assertEqual(self.db.query(models.WorkflowEvent).filter(
+                models.WorkflowEvent.subject_id.in_(ids)).count(), n)
+        self.assertLessEqual(counts[1], counts[0] + 1, counts)
+        self.assertEqual(pings, [("", "bulk"), ("", "bulk")])
+
+    def test_a_negative_page_is_read_as_the_first(self):
+        from routers.tasks import get_task_inbound_log, get_task_notify_log, global_activity
+        t = self._task()
+        for _ in range(3):
+            self.db.add(models.TaskActivity(id=gen_id(), entity_kind="task", entity_id=t.id, type="created", at=now_iso()))
+            self.db.add(models.TaskEmailLog(id=gen_id(), task_id=t.id, idempotency_key=gen_id(), created_at=now_iso()))
+            self.db.add(models.TaskInboundEmail(id=gen_id(), task_id=t.id, internet_message_id=gen_id(), processed_at=now_iso()))
+        self.db.commit()
+        # Postgres refuses a negative LIMIT or OFFSET outright (a 500); SQLite reads it as no limit.
+        self.assertEqual(len(global_activity(limit=-5, db=self.db)), 1)
+        boss = {"email": "boss@greensglobal.com", "level": 5}
+        for read in (get_task_notify_log, get_task_inbound_log):
+            self.assertEqual(len(read(task_id=t.id, status="", limit=-5, offset=-5, user=boss, db=self.db)["rows"]), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

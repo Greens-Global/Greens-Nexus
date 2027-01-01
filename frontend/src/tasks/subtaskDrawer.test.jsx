@@ -546,6 +546,31 @@ describe('Save as Template on a task with no subtasks', () => {
   });
 });
 
+// Neil, 01/01/2027: a template saved from a private task is its maker's alone.
+describe('Save as Template on a private task', () => {
+  const open = (main, kid) => {
+    const subs = kid ? [{ ...sub, id: 's', parentTaskId: 'l', ...kid }] : [];
+    const t = { ...parent, id: 'l', subtaskIds: subs.map((x) => x.id), ...main };
+    state = { ...makeStore(), tasks: [t, ...subs], taskById: { l: t, s: subs[0] }, saveTaskAsTemplate: vi.fn(), deleteTemplate: vi.fn() };
+    render(<TaskDetailDrawer taskId="l" onClose={() => {}} />);
+    fireEvent.click(screen.getByTitle('More Actions'));
+    fireEvent.click(screen.getByText('Save as Template'));
+    return within(screen.getByRole('dialog', { name: /Save as Template/ }));
+  };
+  it('says who will see it', () => {
+    expect(open({ accessLevel: 'restricted' }).getByText(/This task is private, so only you will see this template/)).toBeTruthy();
+  });
+  it('says so for a private subtask, while subtasks are kept', () => {
+    const dialog = open({ accessLevel: 'org' }, { accessLevel: 'restricted' });
+    expect(dialog.getByText('A subtask is private, so only you will see this template.')).toBeTruthy();
+    fireEvent.click(dialog.getByLabelText(/Subtasks/));
+    expect(dialog.queryByText(/only you will see/)).toBeNull();
+  });
+  it('says nothing on an open task', () => {
+    expect(open({ accessLevel: 'org' }, { accessLevel: 'org' }).queryByText(/only you will see/)).toBeNull();
+  });
+});
+
 describe('Duplicate on a task with no subtasks', () => {
   it('still lists Subtasks and Recurrence, greyed out with the reason', () => {
     const lone = { ...parent, id: 'l', subtaskIds: [] };

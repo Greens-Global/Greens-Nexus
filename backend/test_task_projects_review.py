@@ -17,9 +17,10 @@ from sqlalchemy import event  # noqa: E402
 
 import database  # noqa: E402
 import models  # noqa: E402
+from routers import task_config as C  # noqa: E402
 from routers import task_projects as P  # noqa: E402
 from routers import tasks as T  # noqa: E402
-from routers.task_util import gen_id, now_iso, visible_project_ids  # noqa: E402
+from routers.task_util import gen_id, now_iso, project_role_for, visible_project_ids  # noqa: E402
 
 models.Base.metadata.create_all(bind=database.engine)
 
@@ -35,7 +36,9 @@ class Base(unittest.TestCase):
     def setUp(self):
         self.db = database.SessionLocal()
         for m in (models.Task, models.TaskProject, models.TaskPortfolio, models.TaskProjectTemplate, models.TaskTeam,
-                  models.TaskActivity, models.NexusEmployee):
+                  models.TaskActivity, models.NexusEmployee, models.TaskCustomField, models.TaskCustomStatus,
+                  models.TaskTemplate, models.TaskIntakeForm, models.TaskMemberRequest, models.TaskAutomationRule,
+                  models.TaskComment):
             self.db.query(m).execution_options(include_deleted=True).delete()
         for u in (OWNER, ANA, OUTSIDER):
             self.db.add(models.NexusEmployee(id=gen_id(), first_name="X", last_name="Y", work_email=u["email"], status="active"))
@@ -67,6 +70,16 @@ class Base(unittest.TestCase):
 
     def titles(self, user):
         return {t["title"] for t in T.list_tasks(user=user, db=self.db)}
+
+    def statements(self, fn):
+        seen = []
+        hook = lambda *a: seen.append(a[2])   # noqa: E731
+        event.listen(database.engine, "before_cursor_execute", hook)
+        try:
+            fn()
+        finally:
+            event.remove(database.engine, "before_cursor_execute", hook)
+        return seen
 
     def refused(self, status, fn, *a, **k):
         with self.assertRaises(HTTPException) as e:
@@ -265,6 +278,258 @@ class CopyTests(Base):
         self.assertEqual(out["ownerId"], OWNER["email"])
         self.assertIn(out["id"], visible_project_ids(self.db, ANA["email"]))
         self.assertIn(out["id"], [x["id"] for x in P.list_projects(user=ANA, db=self.db)])
+
+
+MANAGER = {"email": "boss" + D, "level": 3}
+
+
+class SharePanelTests(Base):
+    """The Tasks review, 01/01/2027: two people sharing one project."""
+    def setUp(self):
+        super().setUp()
+        self.p = self.project(access_level="restricted")
+        self.pid = self.p["id"]
+
+    def role(self, who):
+        self.db.expire_all()
+        return project_role_for(self.db, who["email"], self.db.get(models.TaskProject, self.pid))
+
+    def put(self, who, role, user=OWNER):
+        return P.set_project_member(self.pid, who["email"], P.MemberRoleBody(role=role), user=user, db=self.db)
+
+    def test_two_people_adding_at_once_both_land(self):
+        self.put(ANA, "viewer")
+        out = self.put(OUTSIDER, "editor", user=MANAGER)
+        self.assertEqual(out["memberRoles"], {ANA["email"]: "viewer", OUTSIDER["email"]: "editor"})
+        self.assertEqual((self.role(ANA), self.role(OUTSIDER)), ("viewer", "editor"))
+        self.put(ANA, "commenter")
+        self.assertEqual(self.role(ANA), "commenter")
+
+    def test_an_older_tab_sending_its_whole_map_leaves_the_others_roles_alone(self):
+        P.update_project(self.pid, P.ProjectBody(member_roles={ANA["email"]: "viewer"}), user=OWNER, db=self.db)
+        # Opened before Ana was added, so she is not in what it sends.
+        P.update_project(self.pid, P.ProjectBody(member_roles={OUTSIDER["email"]: "editor"}), user=MANAGER, db=self.db)
+        self.assertEqual((self.role(ANA), self.role(OUTSIDER)), ("viewer", "editor"))
+        # Its way of taking somebody off still takes them off.
+        P.update_project(self.pid, P.ProjectBody(member_roles={OUTSIDER["email"]: "editor"}, member_emails=[OUTSIDER["email"]]),
+                         user=MANAGER, db=self.db)
+        self.assertIsNone(self.role(ANA))
+
+    def test_a_person_taken_off_really_loses_access(self):
+        self.db.get(models.TaskProject, self.pid).member_emails = ["Ana" + D]   # as an old sync wrote it
+        self.db.commit()
+        self.put(ANA, "editor")
+        self.assertEqual(self.role(ANA), "editor")
+        out = P.remove_project_member(self.pid, ANA["email"], user=OWNER, db=self.db)
+        self.assertEqual((out["memberIds"], out["memberRoles"]), ([], {}))
+        self.assertIsNone(self.role(ANA))
+        self.assertNotIn(self.pid, visible_project_ids(self.db, ANA))
+        self.put(OUTSIDER, "viewer", user=MANAGER)          # somebody else's next save
+        self.assertIsNone(self.role(ANA))
+
+    def test_only_the_owner_or_a_manager_shares(self):
+        self.put(ANA, "editor")
+        self.refused(403, P.set_project_member, self.pid, OUTSIDER["email"], P.MemberRoleBody(role="viewer"), user=ANA)
+        self.refused(403, P.remove_project_member, self.pid, OWNER["email"], user=ANA)
+        self.refused(422, P.set_project_member, self.pid, ANA["email"], P.MemberRoleBody(role="boss"), user=OWNER)
+
+    def test_two_people_filling_in_two_fields_both_land(self):
+        for f in ("site", "code"):
+            self.db.add(models.TaskCustomField(id=f, name=f, type="text", applies_to='["project"]'))
+        self.db.commit()
+        for sent in ({"site": "Irvine"}, {"code": "12"}):
+            P.update_project(self.pid, P.ProjectBody(custom_field_values=sent), user=OWNER, db=self.db)
+        out = P.update_project(self.pid, P.ProjectBody(custom_field_values={"code": ""}), user=OWNER, db=self.db)
+        self.assertEqual(out["customFieldValues"], {"site": "Irvine"})
+
+
+class GuestListTests(Base):
+    """What else of the company's a guest's Tasks screens were handed."""
+    def setUp(self):
+        super().setUp()
+        self.mine, self.other = self.project(name="Mine"), self.project(name="Other")
+        P.update_project(self.mine["id"], P.ProjectBody(member_roles={GUEST["email"]: "editor"}), user=OWNER, db=self.db)
+
+    def team(self, name, **kw):
+        t = models.TaskTeam(id=gen_id(), name=name, approval_status="approved", created_at=now_iso(),
+                            **{"member_emails": [ANA["email"]], "project_ids": [], **kw})
+        self.db.add(t)
+        self.db.commit()
+        return t.id
+
+    def test_teams(self):
+        self.team("Hidden", project_ids=[self.other["id"]])
+        self.team("On Mine", project_ids=[self.mine["id"], self.other["id"]])
+        self.team("With Me", member_emails=[GUEST["email"], ANA["email"]])
+        named = self.team("Named")
+        self.task(project_id=self.mine["id"], team_id=named)
+        got = {t["name"]: (t["projectIds"], t["memberIds"]) for t in P.list_teams(user=GUEST, db=self.db)}
+        self.assertEqual(got, {"On Mine": ([self.mine["id"]], [ANA["email"]]),
+                               "With Me": ([], [GUEST["email"], ANA["email"]]), "Named": ([], [])})
+        self.assertEqual(len(P.list_teams(user=OUTSIDER, db=self.db)), 4)   # everyone inside, as before
+
+    def test_a_subtask_of_their_projects_task_still_names_its_team(self):
+        named = self.team("Named")
+        top = self.task(project_id=self.mine["id"])
+        self.task(parent_task_id=self.task(parent_task_id=top), team_id=named)
+        self.assertEqual([t["id"] for t in P.list_teams(user=GUEST, db=self.db)], [named])
+
+    def test_custom_fields(self):
+        for fid, pids in (("everywhere", []), ("mine", [self.mine["id"], self.other["id"]]), ("other", [self.other["id"]])):
+            self.db.add(models.TaskCustomField(id=fid, name=fid, type="text", project_ids=pids))
+        self.db.commit()
+        got = {f["id"]: f["projectIds"] for f in C.list_custom_fields(user=GUEST, db=self.db)}
+        self.assertEqual(got, {"everywhere": [], "mine": [self.mine["id"]]})
+        # A task they only follow, in a project they are not on, keeps its columns.
+        self.task(project_id=self.other["id"], follower_emails=[GUEST["email"]])
+        got = {f["id"]: f["projectIds"] for f in C.list_custom_fields(user=GUEST, db=self.db)}
+        self.assertEqual(got["other"], [self.other["id"]])
+        self.assertEqual(len(C.list_custom_fields(user=OUTSIDER, db=self.db)), 3)
+
+    def test_rules_forms_requests_and_templates(self):
+        C.create_rule(C.RuleBody(name="R", trigger={"type": "created"}, actions=[{"type": "set_priority", "value": "low"}]),
+                      user=MANAGER, db=self.db)
+        for pid in (self.mine["id"], self.other["id"], ""):
+            C.create_intake_form(C.IntakeFormBody(title=f"form {pid}", target_project_id=pid), user=MANAGER, db=self.db)
+        tid = self.team("Crew")
+        P.raise_member_request(P.MemberRequestBody(team_id=tid, user_email=ANA["email"]), user=OUTSIDER, db=self.db)
+        P.raise_member_request(P.MemberRequestBody(team_id=tid, user_email=GUEST["email"]), user=GUEST, db=self.db)
+        tpl = C.create_template(C.TemplateBody(name="Inside"), user=MANAGER, db=self.db)
+        reads = (C.list_rules, C.list_intake_forms, P.list_member_requests, C.list_templates)
+        self.assertEqual([len(f(user=OUTSIDER, db=self.db)) for f in reads], [1, 3, 2, 1])
+        self.assertEqual([len(f(user=GUEST, db=self.db)) for f in reads], [0, 1, 1, 0])
+        self.refused(404, C.use_template, tpl["id"], C.UseTemplateBody(), BackgroundTasks(), user=GUEST)
+
+
+class SameNamedFieldTests(Base):
+    """A copy of a project keeps its values when another project has a field
+    (or a status) of the same name with options of its own."""
+    def field(self, fid, project, options, name="Phase", **kw):
+        self.db.add(models.TaskCustomField(id=fid, name=name, type=kw.pop("type", "select"), options=options,
+                                           project_ids=[project["id"]], **kw))
+        self.db.commit()
+
+    def copied(self, out):
+        self.db.expire_all()
+        return self.db.query(models.Task).filter(models.Task.project_id == out["id"]).one()
+
+    def dup(self, p, **kw):
+        return P.duplicate_project(p["id"], P.DuplicateProjectBody(name="Copy", **kw), user=OWNER, db=self.db)
+
+    def test_the_copy_takes_its_own_projects_field(self):
+        a, b = self.project(name="A"), self.project(name="B")
+        self.field("0-b", b, ["x", "y"])
+        self.field("9-a", a, ["Design", "Build"])
+        self.task(project_id=a["id"], custom_field_values={"9-a": "Design"})
+        out = self.dup(a)
+        self.assertEqual(self.copied(out).custom_field_values, {"9-a": "Design"})
+        self.assertEqual(self.db.get(models.TaskCustomField, "0-b").project_ids, [b["id"]])
+        self.assertEqual(self.db.get(models.TaskCustomField, "9-a").project_ids, [a["id"], out["id"]])
+
+    def test_a_template_whose_field_is_gone_matches_by_options_or_makes_its_own(self):
+        a, b = self.project(name="A"), self.project(name="B")
+        self.field("9-a", a, [{"id": "o1", "label": "Design"}, {"id": "o2", "label": "Build"}])
+        self.task(project_id=a["id"], custom_field_values={"9-a": "o2"})
+        tpl = P.create_project_template(P.ProjectTemplateBody(project_id=a["id"]), user=OWNER, db=self.db)
+        self.db.delete(self.db.get(models.TaskCustomField, "9-a"))
+        self.field("0-b", b, ["x", "y"])
+        use = lambda n: P.use_project_template(tpl["id"], P.UseTemplateBody(name=n), user=OWNER, db=self.db)   # noqa: E731
+        t = self.copied(use("First"))
+        (made, value), = t.custom_field_values.items()
+        self.assertEqual((made != "0-b", value), (True, "o2"))
+        self.assertEqual(list(self.copied(use("Second")).custom_field_values), [made])   # one column, not two
+        # One with the same options under other ids holds the value too.
+        self.db.delete(self.db.get(models.TaskCustomField, made))
+        self.field("1-c", b, [{"id": "n1", "label": "build"}, {"id": "n2", "label": "Design"}])
+        self.assertEqual(self.copied(use("Third")).custom_field_values, {"1-c": "n1"})
+
+    def test_a_status_is_the_projects_own_too(self):
+        a, b = self.project(name="A"), self.project(name="B")
+        for sid, p in (("0-b", b), ("9-a", a)):
+            self.db.add(models.TaskCustomStatus(id=sid, label="Waiting", project_ids=[p["id"]], position=0))
+        self.task(project_id=a["id"], status="9-a")
+        self.assertEqual(self.copied(self.dup(a, reset_status=False)).status, "9-a")
+
+
+class BigProjectTests(Base):
+    """A big copy, and a big purge, in a bounded number of statements."""
+    def big(self, n):
+        p = self.project(name=f"Big {n}")
+        self.db.add(models.TaskCustomField(id=f"cost-{n}", name="Cost", type="number", project_ids=[p["id"]]))
+        for i in range(n):
+            self.db.add(models.Task(id=f"{n}-{i:03d}", code=f"OLD-{n}-{i}", title="x", project_id=p["id"], access_level="org",
+                                    custom_field_values={f"cost-{n}": i}, assignee_emails=[ANA["email"], LEFT],
+                                    follower_emails=[], created_at=now_iso()))
+        self.db.commit()
+        return p
+
+    def copy(self, p):
+        out = {}
+        seen = self.statements(lambda: out.update(P.duplicate_project(p["id"], P.DuplicateProjectBody(name="Copy"), user=OWNER, db=self.db)))
+        at = next(i for i, s in enumerate(seen) if "nexus_counters" in s)
+        return out, len(seen), len(seen) - at
+
+    def test_a_copy_holds_the_task_code_counter_for_a_moment(self):
+        (_, few, few_held), (out, many, many_held) = self.copy(self.big(5)), self.copy(self.big(120))
+        self.assertEqual((few, few_held), (many, many_held))
+        self.assertLess(many_held, 15)
+        rows = self.db.query(models.Task).filter(models.Task.project_id == out["id"]).all()
+        codes = {t.id: t.code for t in rows}
+        self.assertEqual(len(set(codes.values())), 120)
+        self.assertTrue(all(c.startswith("TASK-") for c in codes.values()))
+        self.assertEqual({t.custom_field_values["cost-120"] for t in rows}, set(range(120)))
+        said = self.db.query(models.TaskActivity).filter(models.TaskActivity.type == "people_not_added",
+                                                         models.TaskActivity.entity_id.in_(list(codes))).all()
+        self.assertEqual({a.entity_id: a.entity_code for a in said}, codes)
+
+    def purge(self, n):
+        p = self.big(n)
+        kid = self.task(parent_task_id=f"{n}-000", title="Kid")
+        self.task(parent_task_id=kid, title="Grandkid")
+        self.db.add(models.TaskComment(id=gen_id(), task_id=kid, body="x", author_email=ANA["email"], created_at=now_iso()))
+        self.db.commit()
+        P.delete_project(p["id"], user=OWNER, db=self.db)
+        return len(self.statements(lambda: P.purge_from_recycle_bin("project", p["id"], user=OWNER, db=self.db)))
+
+    def test_a_projects_tasks_are_purged_together(self):
+        few = self.purge(5)
+        many = self.purge(120)
+        self.assertEqual(few, many)
+        self.assertLess(many, 40)
+        for m in (models.Task, models.TaskComment):
+            self.assertEqual(self.db.query(m).execution_options(include_deleted=True).count(), 0)
+        purged = self.db.query(models.TaskActivity).filter(models.TaskActivity.type == "purged").count()
+        self.assertEqual(purged, 125)   # one line a task, its subtasks under it
+
+
+class SmallerTests(Base):
+    def test_fill_in_teams_passes_over_a_personal_team(self):
+        p = self.project()
+        t = self.task(project_id=p["id"])
+        P.create_team(P.TeamBody(name="My crew", project_ids=[p["id"]]), user=OWNER, db=self.db)
+        self.assertEqual(P.backfill_task_teams(apply=True, user=MANAGER, db=self.db)["filled"], 0)
+        real = P.create_team(P.TeamBody(name="Crew", project_ids=[p["id"]]), user=MANAGER, db=self.db)
+        self.assertEqual(P.backfill_task_teams(apply=True, user=MANAGER, db=self.db)["filled"], 1)
+        self.assertEqual(self.row(t).team_id, real["id"])
+
+    def test_an_id_already_in_use_is_a_conflict_not_a_crash(self):
+        rule = {"trigger": {"type": "created"}, "actions": [{"type": "set_priority", "value": "low"}]}
+        pid, tid = self.project()["id"], P.create_team(P.TeamBody(name="T"), user=MANAGER, db=self.db)["id"]
+        for fn, body in ((P.create_project, P.ProjectBody(id="same", name="x")),
+                         (P.create_portfolio, P.PortfolioBody(id="same", name="x")),
+                         (P.create_team, P.TeamBody(id="same", name="x")),
+                         (P.create_project_template, P.ProjectTemplateBody(id="same", name="x")),
+                         (P.raise_member_request, P.MemberRequestBody(id="same", team_id=tid, user_email=ANA["email"])),
+                         (C.create_saved_view, C.SavedViewBody(id="same", name="x")),
+                         (C.create_rule, C.RuleBody(id="same", name="x", **rule)),
+                         (C.create_template, C.TemplateBody(id="same", name="x")),
+                         (C.create_intake_form, C.IntakeFormBody(id="same", title="x", target_project_id=pid)),
+                         (C.create_custom_field, C.CustomFieldBody(id="same", name="x"))):
+            with self.subTest(fn.__name__):
+                self.assertEqual(fn(body, user=MANAGER, db=self.db)["id"], "same")
+                self.refused(409, fn, body, user=MANAGER)
+        P.delete_project("same", user=MANAGER, db=self.db)      # in the Recycle Bin it still has its id
+        self.refused(409, P.create_project, P.ProjectBody(id="same", name="x"), user=MANAGER)
 
 
 if __name__ == "__main__":

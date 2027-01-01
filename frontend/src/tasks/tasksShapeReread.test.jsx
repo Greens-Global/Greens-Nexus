@@ -53,6 +53,13 @@ describe('the module stays current while it is open', () => {
     expect(store.projects).toBe(held);
   });
 
+  it('the projects of a deleted portfolio are on none at once (01/01/2027)', async () => {
+    net.projects = () => Promise.resolve([{ id: 'p1', name: 'Ops', portfolioId: 'pf' }, { id: 'p2', name: 'Roof', portfolioId: 'pf2' }]);
+    await act(async () => { render(<TasksProvider><Probe /></TasksProvider>); });
+    await act(async () => { await store.deletePortfolio('pf'); });
+    expect(store.projects.map((p) => p.portfolioId)).toEqual([null, 'pf2']);
+  });
+
   it("drops an answer that was on its way when the person's own change landed", async () => {
     vi.useFakeTimers();
     net.projects = () => Promise.resolve([{ id: 'p1', name: 'Ops' }]);

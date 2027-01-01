@@ -4,7 +4,8 @@
 // Renders nothing when the selection is empty; the parent owns `selected`.
 import { useLayoutEffect, useRef, useState } from 'react';
 import { CalendarDays, Copy, Tag, Trash2, X } from 'lucide-react';
-import { bulkFieldsFor, duplicateTaskData, deleteSelectedTasks } from './lib';
+import { bulkFieldsFor, deleteSelectedTasks } from './lib';
+import { newBatchId } from './batchPaste';
 import { NX, FONT, btn, input as inputStyle } from './theme';
 import { SearchSelect } from './components';
 import BulkDatesPanel from './BulkDatesPanel';
@@ -33,6 +34,7 @@ export default function BulkActionBar({ selected, clearSel, store, people, locke
   // Copies are made one at a time: a second press meanwhile made a second set.
   const [duplicating, setDuplicating] = useState(false);
   const copying = useRef(false);
+  const copyId = useRef({ of: '', id: '' });   // the press being copied, and for which tasks
   // One line on a computer (Neil, 12/22/2026): when the words do not fit the
   // list the bar sits over, Dates, Duplicate and Delete become their icons
   // and the label buttons shorten - they come back once there is room.
@@ -79,16 +81,30 @@ export default function BulkActionBar({ selected, clearSel, store, people, locke
   const duplicate = async () => {
     if (copying.current) return;
     copying.current = true; setDuplicating(true);
+    // In the order the list holds them, made by the server in one go: each
+    // copy where its original is, a subtask's under the same main task.
     const picked = tasks.filter((t) => selected.has(t.id));
-    // A copy can be refused - say a project now requires a field the
-    // original never had (Oct 13 2026) - and that used to vanish silently.
-    const failed = [];
-    for (const t of picked) {
-      await store.createTask(duplicateTaskData(t)).catch((e) => { failed.push(`"${t.title}": ${e?.message || 'could not be copied'}`); });
+    // One id per press, kept until the server answered: pressed again after a
+    // lost connection, it never makes a second set of copies.
+    const ids = picked.map((t) => t.id);
+    if (copyId.current.of !== ids.join()) copyId.current = { of: ids.join(), id: newBatchId() };
+    try {
+      const r = await store.duplicateTasks(ids, copyId.current.id);
+      copyId.current = { of: '', id: '' };
+      // A copy can be refused - say a project now requires a field the
+      // original never had (Oct 13 2026) - and that used to vanish silently.
+      const failed = r?.errors || [];
+      if (failed.length) {
+        dialog.alert(`${failed.length} of ${picked.length} could not be duplicated:\n`
+          + failed.slice(0, 5).map((f) => `${f.title ? `"${f.title}": ` : ''}${f.errors?.[0] || 'could not be copied'}`).join('\n'));
+      }
+      clearSel();
+    } catch (e) {
+      if (e?.status) copyId.current = { of: '', id: '' };
+      dialog.alert(e?.message || 'The tasks could not be duplicated.');
+    } finally {
+      copying.current = false; setDuplicating(false);
     }
-    if (failed.length) dialog.alert(`${failed.length} of ${picked.length} could not be duplicated:\n${failed.slice(0, 5).join('\n')}`);
-    copying.current = false; setDuplicating(false);
-    clearSel();
   };
   // Phones: the bar takes the floating MobileTaskBar's slot (the parent hides
   // that bar while anything is selected) - same offset above the module nav,

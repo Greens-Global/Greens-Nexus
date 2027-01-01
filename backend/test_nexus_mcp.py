@@ -431,6 +431,13 @@ def test_search_takes_words_in_any_order_and_lists_a_project_or_a_person():
     # A project's tasks, by its name or its id: open ones unless asked.
     assert [t["id"] for t in _tool(ana, "search_tasks", project="gs fairfield")[1]["tasks"]] == ["t1", "t2"]
     assert [t["id"] for t in _tool(ana, "search_tasks", project="p1", state="completed")[1]["tasks"]] == ["t3"]
+    # A repeat nobody did is closed, not completed.
+    _add(m.Task(id="t9", code="TASK-99", title="Nobody did this", project_id="p1", status="missed", completed=True,
+                assignee_email=ANA, assignee_emails=[ANA], created_by=ANA, created_at="2026-01-07"))
+    assert [t["id"] for t in _tool(ana, "search_tasks", project="p1", state="completed")[1]["tasks"]] == ["t3"]
+    with database.SessionLocal() as db:
+        db.query(m.Task).filter(m.Task.id == "t9").delete()
+        db.commit()
     everything = _tool(ana, "search_tasks", project="p1", state="all", limit=2)[1]
     assert everything["total"] == 3 and everything["next_offset"] == 2
     assert len(_tool(ana, "search_tasks", project="p1", state="all", limit=2, offset=2)[1]["tasks"]) == 1

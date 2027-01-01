@@ -57,8 +57,12 @@ describe('Escape on a subtask while typing in a field', () => {
     fireEvent.change(box, { target: { value: 'PO-4471' } });
     fireEvent.keyDown(box, { key: 'Escape' });
     expect(title()).toBe(parent.title);
-    // Leaving the box later must not write the subtask's words on the main task.
-    await act(async () => { poBox()?.blur(); });
+    // The main task's box holds its own (nothing), and being in it and leaving
+    // it writes nothing. Focused first: blur() on a box without focus does
+    // nothing, so this used to pass whatever the box held.
+    expect(poBox().value).toBe('');
+    await act(async () => { poBox().focus(); });
+    await act(async () => { poBox().blur(); });
     const wrote = state.updateTask.mock.calls.filter(([, p]) => p?.customFieldValues);
     expect(wrote).toEqual([['s', { customFieldValues: { 'cf-po': 'PO-4471' } }]]);
   });

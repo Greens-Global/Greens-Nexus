@@ -8,8 +8,8 @@ import { Check, CheckCircle2, CornerDownRight, Download, Paperclip, Pencil, Pin,
 import { NX, FONT, btn } from './theme';
 import { Avatar, AttachmentViewer, PersonDot, useImageZoom } from './components';
 import { formatTime } from '../lib/datetime';
-import { fmtDateTime, parseImportedAuthor, richBodyHtml, COMMENT_REACTIONS, isAudioAttachment } from './lib';
-import RichDescription, { isEmptyDoc } from './RichDescription';
+import { fmtDateTime, parseImportedAuthor, richBodyHtml, COMMENT_REACTIONS, isAudioAttachment, isBlankDoc } from './lib';
+import RichDescription from './RichDescription';
 import AnchoredMenu from '../components/AnchoredMenu';
 import LoadingButton from '../ui/LoadingButton';
 import { draftKey, getDraft, hasWords, useTaskDraft } from './taskDrafts';
@@ -244,7 +244,7 @@ function ReplyComposer({ taskId = '', rootId, people, onPost, onCancel, recordLi
   const posted = useRef(false);
   // True once the reply posted; throws when it did not (the reason is under the box).
   const send = async () => {
-    if (isEmptyDoc(body) || busy || posted.current) return false;
+    if (isBlankDoc(body) || busy || posted.current) return false;
     setBusy(true);
     setError('');
     try { await onPost(body); posted.current = true; return true; }
@@ -261,9 +261,9 @@ function ReplyComposer({ taskId = '', rootId, people, onPost, onCancel, recordLi
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 6 }}>
         <span style={{ fontSize: 11, color: NX.faint }}>Everyone in this thread is told. ⌘/Ctrl+Enter to post.</span>
         <button onClick={() => { clearDraft(); onCancel(); }} style={{ ...btn('ghost'), marginLeft: 'auto', padding: '5px 10px', fontSize: 12 }}>Cancel</button>
-        <LoadingButton className="" onClick={() => send().then((ok) => (ok ? close : false))} disabled={isEmptyDoc(body) || busy}
+        <LoadingButton className="" onClick={() => send().then((ok) => (ok ? close : false))} disabled={isBlankDoc(body) || busy}
           busyLabel="Posting…" doneLabel="Posted"
-          style={{ ...btn('primary'), padding: '5px 10px', fontSize: 12, opacity: isEmptyDoc(body) || busy ? 0.5 : 1 }}>Reply</LoadingButton>
+          style={{ ...btn('primary'), padding: '5px 10px', fontSize: 12, opacity: isBlankDoc(body) || busy ? 0.5 : 1 }}>Reply</LoadingButton>
       </div>
     </div>
   );

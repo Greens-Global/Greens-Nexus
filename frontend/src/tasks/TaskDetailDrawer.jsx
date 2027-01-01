@@ -14,8 +14,8 @@ import TaskSheetDesk from './taskSheet/TaskSheetDesk';
 import { commentStamp, useTaskComments } from './taskSheet/threadModel';
 import {
   ArrowLeft, ArrowRightToLine, CornerDownRight, GripVertical, Copy, CheckCircle2, Circle, XCircle, ChevronDown, ChevronRight,
-  Diamond, Repeat, ThumbsUp, Trash2, Link2, X, Clock, ShieldCheck,
-  Paperclip, Download, Pin, Pencil, Plus,
+  Diamond, Repeat, ThumbsUp, Trash2, Link2, X, ShieldCheck,
+  Paperclip, Download, Plus,
   RotateCcw, ThumbsDown, Share2, MoreHorizontal, UserPlus, Globe, Lock, Check, Ban, Ticket, LayoutTemplate, Sigma, MoveRight,
   History, Upload, HardDrive, Image as ImageIcon, AudioLines, Warehouse, ExternalLink, HardHat,
   MessagesSquare, FolderOpen, Rows3,
@@ -27,7 +27,7 @@ import { useTasks } from './TasksContext';
 import { formulaEngineFor } from './formula';
 import { FormulaValue } from './FormulaColumn';
 import { isAudioAttachment } from './lib';
-import { fmtDate as fmtDateRaw, fmtDateTime, filesFromPaste, teamInProject, fieldOption, uploadTaskAttachment, uploadTaskAttachmentVersion, taskAssignees, fieldsForTask, requiredByProjectsOf, isBlankValue, orderSubtasks, reorderedPositions, taskTracksTime, duplicateTaskData, threadComments, taskRoleFor, roleAtLeast, richBodyHtml, sameDoc } from './lib';
+import { fmtDate as fmtDateRaw, fmtDateTime, filesFromPaste, teamInProject, fieldOption, uploadTaskAttachment, uploadTaskAttachmentVersion, taskAssignees, fieldsForTask, requiredByProjectsOf, isBlankValue, orderSubtasks, reorderedPositions, taskTracksTime, duplicateTaskData, threadComments, taskRoleFor, roleAtLeast, richBodyHtml, sameDoc, recurrencePatch, notAddedText, isBlankDoc, storeInlineImages } from './lib';
 
 // Drawer shows an em-dash for an unset date rather than an empty cell.
 const fmtDate = (iso) => (iso ? fmtDateRaw(iso) : '-');
@@ -39,7 +39,7 @@ import { useListNav } from '../lib/listNav';
 import { hasCodes, searchOptions } from './entityCodes';
 import { useFrequentCollaborators, frequentRows } from './frequentPeople';
 import TeamPicks, { pickableTeams, firstTeamPick, toggleRoster } from './teamPicks';
-import RichDescription, { isEmptyDoc } from './RichDescription';
+import RichDescription from './RichDescription';
 import { myProjectIds } from './ProjectPicker';
 import DueBadge from './DueBadge';
 import DueNegotiation from './DueNegotiation';
@@ -49,6 +49,7 @@ import { ShowOnCardSelect } from './CardPreview';
 import { IMAGE_MODE, isCoverCandidate } from './boardLayout';
 import CommentThread from './CommentThread';
 import { draftKey, getDraft, hasWords, useTaskDraft, useTaskDrafts, clearDraftsFor, clearDraft } from './taskDrafts';
+import { useKeptText } from './useKeptText';
 import { isBypassing } from '../lib/dialogGuard';
 import { useExit, MOTION } from '../lib/motion';
 import { useSheetStack } from '../lib/sheetStack';
@@ -58,11 +59,10 @@ import { toDownloadUrl } from '../lib/storageView';
 import { openNotificationTarget } from '../lib/openTarget';
 import { useRole } from '../contexts/RoleContext';
 import { dialog } from '../ui/dialog';
-import LoadingButton, { usePressed } from '../ui/LoadingButton';
 import { VersionChip, VersionsModal, EgnyteLinkRow, EgnyteLinkPicker, WebLinkRow, WebLinkModal } from './attachmentParts';
 import { currentVersionsOf, isEgnyteLink, canVersion } from './egnyteLinks';
 import { isWebLink } from './webLinks';
-import { shareRules, mayOpenUp } from './shareRules';
+import { shareRules, mayOpenUp, taskSight } from './shareRules';
 import { ticketNo } from '../tickets/ticketMeta';
 import MentionedIn from '../components/MentionedIn';
 import FromRecord from '../components/FromRecord';
@@ -85,6 +85,13 @@ import AwayHint from '../components/AwayHint';
 const TYPING_BOX = 'input:not([type="checkbox"]):not([type="radio"]), textarea, select, [contenteditable]:not([contenteditable="false"])';
 export const DEP_TYPES = { FS: 'Finish → Start', SS: 'Start → Start', FF: 'Finish → Finish', SF: 'Start → Finish' };
 export const VIEW_ONLY_TITLE = 'You can view this task but not change it';
+// The phone header's mark for who can open the task (shareRules.taskSight).
+const SIGHT_TITLE = {
+  company: 'Everyone in your organization can see this task',
+  project: 'Private - the people on this task and its project, and managers, can see it',
+  people: 'Private - the people on this task and managers can see it',
+  me: 'Private - only you and managers can see this task',
+};
 // An approval state as a Title Case chip ("changes_requested" -> "Changes Requested").
 const APPROVAL_LABELS = { pending: 'Pending', approved: 'Approved', rejected: 'Rejected', changes_requested: 'Changes Requested' };
 export const approvalLabel = (s) => APPROVAL_LABELS[s]
@@ -255,7 +262,7 @@ const CreateTicketModal = lazy(() => import('../tickets/TicketsView').then((m) =
 // focusComment ({ id, threadId }, Oct 21 2026): open on the Comments and land
 // on that comment, briefly highlighted - the Tasks Home Updates card opens a
 // mention or a comment handed to me there, not at the top of the task.
-export default function TaskDetailDrawer({ taskId, onClose, onEdit, initialTab = 'overview', zIndex = 3500, onBackToTicket = null, focusComment = null }) {
+export default function TaskDetailDrawer({ taskId, onClose, initialTab = 'overview', zIndex = 3500, onBackToTicket = null, focusComment = null }) {
   const store = useTasks();
   const { taskById, tasks, teams, projects, projectName, teamName, nameOf, myEmail, updateTask, deleteTask, createTask, getComments, addComment, offerUndo } = store;
   // Externals included: Assignee and Collaborators are who does the work, and
@@ -402,6 +409,9 @@ export default function TaskDetailDrawer({ taskId, onClose, onEdit, initialTab =
   // the drawer says it is not there - it used to render nothing at all.
   const [looked, setLooked] = useState(null);   // the id that was asked about
   const { refetchTasks } = store;
+  // What changed since the last read, never the whole workspace: a file added
+  // or removed (its counts on the lists), the other end of a dependency.
+  const refetchLight = () => { Promise.resolve(refetchTasks?.()).catch(() => {}); };
   const missing = !task && !store.loading && store.allTasksLoaded !== false;
   useEffect(() => {
     if (!missing || looked === activeId) return undefined;
@@ -510,10 +520,9 @@ export default function TaskDetailDrawer({ taskId, onClose, onEdit, initialTab =
       document.body,
     );
   }
-  // Shared the moment the task has a project or a collaborator - the same rule
-  // My Tasks used for its Task Visibility column before that column was removed
-  // in favor of this indicator.
-  const shared = (task.followerIds || []).length > 0 || !!task.projectId;
+  // Who can open it: its access level, its project's and the people on it
+  // (shareRules.taskSight, the server's rule).
+  const sight = taskSight(task, { projects, taskById, email: myEmail });
   // Discuss in Teams: the people on the task (lib/teamsLinks.js is the rule).
   const teamsChatOf = { emails: [...taskAssignees(task), ...(task.followerIds || [])], personById: peopleByEmail, myEmail, nameOf,
     topic: task.title, link: `${window.location.origin}/tasks?task=${encodeURIComponent(task.id)}` };
@@ -538,8 +547,9 @@ export default function TaskDetailDrawer({ taskId, onClose, onEdit, initialTab =
     }
     const taskIdNow = activeId;
     const result = updateTask(taskIdNow, p);
+    const others = () => { if (p.blockedByIds) refetchLight(); };
     Promise.resolve(result).then(
-      () => offerUndo('Changes saved', () => updateTask(taskIdNow, prev).catch(() => {})),
+      () => { others(); offerUndo('Changes saved', () => updateTask(taskIdNow, prev).then(others).catch(() => {})); },
       () => {},
     );
     return result;
@@ -556,10 +566,13 @@ export default function TaskDetailDrawer({ taskId, onClose, onEdit, initialTab =
       if (parts.subtasks) {
         const before = task.customFieldValues || {};
         const changed = Object.fromEntries(Object.entries(values).filter(([k, v]) => !sameValue(v, before[k])));
+        const notAdded = [];
         for (const sub of subtasks) {
           await createTask(duplicateWith(sub, { parts, values: changed },
-            { title: sub.title, parentTaskId: copy.id, position: sub.position })).catch(() => {});
+            { title: sub.title, parentTaskId: copy.id, position: sub.position }))
+            .catch((e) => { notAdded.push({ title: sub.title, error: e?.message || '' }); });
         }
+        if (notAdded.length) dialog.alert(notAddedText(notAdded), { title: 'Some Subtasks Were Not Added' });
         if (task.subtaskOrder) updateTask(copy.id, { subtaskOrder: task.subtaskOrder }).catch(() => {});
       }
       offerUndo(`Duplicated "${(task.title || '').slice(0, 40)}"`, () => deleteTask(copy.id));
@@ -570,15 +583,14 @@ export default function TaskDetailDrawer({ taskId, onClose, onEdit, initialTab =
     }
   };
 
+  // The server keeps the other task's end of the edge (_sync_reciprocal_
+  // dependencies); `patch` reads it back so that task's screen shows it too.
   const addDependency = (dep) => {
     patch({ blockedByIds: [...(task.blockedByIds || []), dep.id], dependencyTypes: { ...(task.dependencyTypes || {}), [dep.id]: 'FS' } });
-    updateTask(dep.id, { blockingIds: [...(dep.blockingIds || []), activeId] });
   };
   const removeDependency = (depId) => {
     const dt = { ...(task.dependencyTypes || {}) }; delete dt[depId];
     patch({ blockedByIds: (task.blockedByIds || []).filter((x) => x !== depId), dependencyTypes: dt });
-    const dep = taskById[depId];
-    if (dep) updateTask(depId, { blockingIds: (dep.blockingIds || []).filter((x) => x !== activeId) });
   };
   const setDependencyType = (depId, type) => {
     patch({ dependencyTypes: { ...(task.dependencyTypes || {}), [depId]: type } });
@@ -636,8 +648,7 @@ export default function TaskDetailDrawer({ taskId, onClose, onEdit, initialTab =
       blockedBy={blockedBy} depCandidates={depCandidates} addDependency={addDependency} removeDependency={removeDependency} setLag={setLag} setScheduleMode={setScheduleMode}
       setDependencyType={setDependencyType}
       subtasks={subtasks} createTask={createTask} updateTask={updateTask} onOpenSub={openSub} onMoveSub={setMoving}
-      nameOf={nameOf} myEmail={myEmail} getComments={getComments} addComment={addComment} refresh={store.refresh}
-      onViewAllComments={() => {}}
+      nameOf={nameOf} myEmail={myEmail} refresh={refetchLight}
       onOpenTicket={openTicket}
       onLeaveForJob={onClose}
     />
@@ -659,12 +670,12 @@ export default function TaskDetailDrawer({ taskId, onClose, onEdit, initialTab =
               task={task} parent={parent} activeId={activeId} trail={trail} taskById={taskById}
               canEdit={canEdit} canComment={canComment} canEditProject={canEditProject} canEditTask={canEditTask}
               people={people} nameOf={nameOf} myEmail={myEmail} projectName={projectName} teamName={teamName} teams={teams} projects={projects}
-              subtasks={subtasks} createTask={createTask} updateTask={updateTask} getComments={getComments} addComment={addComment} refresh={store.refresh} patch={patch}
+              subtasks={subtasks} createTask={createTask} updateTask={updateTask} getComments={getComments} addComment={addComment} refresh={refetchLight} patch={patch}
               blockedBy={blockedBy} blocking={blocking} depCandidates={depCandidates} addDependency={addDependency} removeDependency={removeDependency}
               setDependencyType={setDependencyType} setLag={setLag} setScheduleMode={setScheduleMode}
-              shared={shared} teamsChatOf={teamsChatOf} focusComment={focusHere} initialTab={startTab} composerFocus={composerFocus}
+              sight={sight} teamsChatOf={teamsChatOf} focusComment={focusHere} initialTab={startTab} composerFocus={composerFocus}
               onMarkComplete={markComplete} onShare={() => setShareOpen(true)}
-              onBack={() => (trail.length ? goBack() : requestClose())} onOpenParent={() => goBack()} onClose={onClose} onEdit={onEdit}
+              onBack={() => (trail.length ? goBack() : requestClose())} onOpenParent={() => goBack()} onClose={onClose}
               onDuplicate={() => setDuplicating(true)} onMove={() => setMoving(activeId)} onConvert={() => setConverting(true)}
               onSaveTemplate={() => setSavingTemplate(true)} onDelete={deleteHere}
               onOpenSub={openSub} onMoveSub={setMoving} onOpenTicket={openTicket} onLeave={onClose}
@@ -697,15 +708,10 @@ export default function TaskDetailDrawer({ taskId, onClose, onEdit, initialTab =
                 taskSheet/TaskSheetDesk.jsx). */}
             {canEdit && <button onClick={() => setShareOpen(true)} title="Share" style={{ ...btn('outline'), padding: '6px 10px', fontSize: 12, color: NX.dim }}><Share2 size={14} /> Share</button>}
             {/* Who can see this task, in the slot the Like button used to hold.
-                An INDICATOR, not a control: visibility here is derived (a task
-                is shared the moment it has a project or a collaborator, the
-                same rule My Tasks reads), so there is nothing single to toggle -
-                add a project or a collaborator and it turns. */}
-            <span title={shared
-              ? 'Shared - people on this task\u2019s project and its collaborators can see it'
-              : 'Only me - this task has no project and no collaborators yet'}
-              style={{ ...btn('ghost'), padding: 7, color: shared ? NX.green : NX.dim, cursor: 'default' }}>
-              {shared ? <Globe size={16} /> : <Lock size={16} />}
+                An INDICATOR, not a control: Share beside it changes it. */}
+            <span role="img" aria-label={SIGHT_TITLE[sight]} title={SIGHT_TITLE[sight]}
+              style={{ ...btn('ghost'), padding: 7, color: sight === 'company' ? NX.green : NX.dim, cursor: 'default' }}>
+              {sight === 'company' ? <Globe size={16} /> : <Lock size={16} />}
             </span>
             {/* My Day (Oct 22 2026): the person's own list - any task they can see. */}
             <MyDayToggle task={task} />
@@ -714,7 +720,6 @@ export default function TaskDetailDrawer({ taskId, onClose, onEdit, initialTab =
               {(close) => (
                 <>
                   {teamsChat && <MenuItem icon={<MessagesSquare size={14} />} onClick={() => { close(); window.open(teamsChat.url, '_blank', 'noopener,noreferrer'); }}>Discuss in Teams</MenuItem>}
-                  {onEdit && canEdit && <MenuItem icon={<Pencil size={14} />} onClick={() => { onEdit(activeId); close(); }}>Edit Task</MenuItem>}
                   {/* Filed as a task when it is really a request for a team
                       (Neil, 10/05: "employees ... may still do it as a task"). */}
                   {canEdit && <MenuItem icon={<Copy size={14} />} onClick={() => { close(); setDuplicating(true); }}>Duplicate Task</MenuItem>}
@@ -743,7 +748,7 @@ export default function TaskDetailDrawer({ taskId, onClose, onEdit, initialTab =
             {parent && (
               <button onClick={() => goBack()} title={`Back to ${parent.title}`} aria-label="Back to main task" style={{ ...btn('ghost'), padding: 4, color: NX.faint }}><ArrowLeft size={18} /></button>
             )}
-            <TitleInput key={activeId} value={task.title} completed={task.completed} readOnly={!canEdit} onCommit={(v) => v.trim() && v !== task.title && patch({ title: v.trim() })} />
+            <TitleInput key={activeId} task={task} readOnly={!canEdit} onCommit={(v) => patch({ title: v })} />
             <span style={{ display: 'inline-flex', flexShrink: 0 }}>
               <FieldHistoryButton field="title" label="Title" />
             </span>
@@ -909,6 +914,9 @@ function SaveTemplateModal({ task, subtasks, onClose }) {
   // of is greyed out and says why.
   const nothing = { subtasks: !subtasks.length && 'this task has none', recurrence: !task.recurrence?.freq && 'this task does not repeat' };
   const shown = TEMPLATE_PARTS.filter(([k]) => !nothing[k]);
+  // Neil, 01/01/2027: a template saved from a private task is its maker's alone.
+  const isPrivate = (t) => (t.accessLevel || 'org') !== 'org';
+  const privateStep = !isPrivate(task) && !!parts.subtasks && subtasks.some(isPrivate);
   const save = async () => {
     if (!name.trim() || busy) return;
     setBusy(true); setError('');
@@ -956,6 +964,13 @@ function SaveTemplateModal({ task, subtasks, onClose }) {
             Dates are kept relative to the due date, so a template starts on whatever date you pick. Comments, files and history are never copied.
           </span>
         </div>
+        {(isPrivate(task) || privateStep) && (
+          <div style={{ fontSize: 13, color: NX.dim }}>
+            {isPrivate(task)
+              ? 'This task is private, so only you will see this template, and tasks made from it are private too.'
+              : 'A subtask is private, so only you will see this template.'}
+          </div>
+        )}
         {error && <div role="alert" style={{ fontSize: 13, color: NX.redInk }}>{error}</div>}
       </div>
     </Modal>
@@ -1263,18 +1278,35 @@ export function ShareModal({ task, people, nameOf, patch, onClose, canKeepPrivat
 }
 
 // ── title (uncontrolled-ish, commits on blur/Enter) ─────────────────────────
-export function TitleInput({ value, completed, onCommit, readOnly = false }) {
-  const [v, setV] = useState(value);
-  useEffect(() => setV(value), [value]);
+// Left empty, it goes back to the name it had; refused, the words stay
+// (useKeptText) with the line below saying so.
+export function useTitleBox(task, onCommit) {
+  const box = useKeptText(`${task.id}:title`, task.title, onCommit);
+  return { ...box, leave: () => box.leave(box.words.trim() || task.title) };
+}
+export function NotSavedLine({ what, onRetry, style }) {
   return (
-    <input
-      value={v} readOnly={readOnly} aria-label="Task name"
-      onChange={(e) => setV(e.target.value)}
-      onBlur={() => { if (!readOnly) onCommit(v); }}
-      onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
-      className="nx-inline-edit"
-      style={{ width: '100%', border: 'none', fontFamily: FONT, fontSize: 18, fontWeight: 700, color: completed ? NX.faint : NX.ink, textDecoration: completed ? 'line-through' : 'none' }}
-    />
+    <div role="alert" data-testid={`${what}-not-saved`} style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8, fontSize: 12, color: NX.redInk, marginTop: 6, ...style }}>
+      <span>Your {what} was not saved. Your words are still here.</span>
+      <button type="button" onClick={onRetry} style={{ ...btn('outline'), padding: '3px 8px', fontSize: 12 }}>Try Again</button>
+    </div>
+  );
+}
+export function TitleInput({ task, onCommit, readOnly = false }) {
+  const { completed } = task;
+  const { words, type, leave, failed } = useTitleBox(task, onCommit);
+  return (
+    <div style={{ flex: 1, minWidth: 0 }}>
+      <input
+        value={words} readOnly={readOnly} aria-label="Task name"
+        onChange={(e) => type(e.target.value)}
+        onBlur={() => { if (!readOnly) leave(); }}
+        onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+        className="nx-inline-edit"
+        style={{ width: '100%', border: 'none', fontFamily: FONT, fontSize: 18, fontWeight: 700, color: completed ? NX.faint : NX.ink, textDecoration: completed ? 'line-through' : 'none' }}
+      />
+      {failed && <NotSavedLine what="title" onRetry={leave} />}
+    </div>
   );
 }
 
@@ -1591,22 +1623,16 @@ export function useSubtaskCascade({ task, subtasks, patch, updateTask, nameOf, c
 }
 
 // ── Overview ────────────────────────────────────────────────────────────────
-function OverviewTab({ task, patch, readOnly = false, canComment = true, canEditProject = true, canEditTask = null, people, projectName, teamName, teams, projects, blockedBy, depCandidates, addDependency, removeDependency, setDependencyType, setLag = null, setScheduleMode = null, subtasks, createTask, updateTask, onOpenSub, onMoveSub = null, nameOf, myEmail, getComments, addComment, refresh, onViewAllComments, onOpenTicket, onLeaveForJob }) {
+function OverviewTab({ task, patch, readOnly = false, canComment = true, canEditProject = true, canEditTask = null, people, projectName, teamName, teams, projects, blockedBy, depCandidates, addDependency, removeDependency, setDependencyType, setLag = null, setScheduleMode = null, subtasks, createTask, updateTask, onOpenSub, onMoveSub = null, nameOf, myEmail, refresh, onOpenTicket, onLeaveForJob }) {
   const isMobile = useIsMobile();
   // Whether the folding sections below have anything in them.
   const hasApproval = !!task.approvalStatus && task.approvalStatus !== 'none';
-  const hasComments = (task.commentIds || []).length > 0;
   const { statusMeta, statusOrder, statusOrderFor, customFields = [], tasks: allTasks = [], taskById = {} } = useTasks();
   // The task's own project, not the view's: this drawer opens from My Tasks and
   // from search, where no project is locked.
   const taskStatusOrder = statusOrderFor ? statusOrderFor(task.projectId) : statusOrder;
   const parent = task.parentTaskId ? taskById[task.parentTaskId] : null;
-  // Setting any recurrence flips the task to "Recurring"; clearing it reverts a
-  // still-recurring status back to Not Started.
-  const setRecurrence = (rec) => patch({
-    recurrence: rec,
-    status: rec?.freq ? 'recurring' : (task.status === 'recurring' ? 'not_started' : task.status),
-  });
+  const setRecurrence = (rec) => patch(recurrencePatch(task, rec));
   const repeatCtx = { subtask: !!task.parentTaskId, mainRule: parent?.recurrence || null };
   const sm = statusMeta[task.status] || {};
   const pm = PRIORITY_META[task.priority] || {};
@@ -1766,7 +1792,7 @@ function OverviewTab({ task, patch, readOnly = false, canComment = true, canEdit
           {blockedBy.map((b) => {
             const dt = (task.dependencyTypes || {})[b.id] || 'FS';
             return (
-              <div key={b.id} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+              <div key={`${task.id}:${b.id}`} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
                 <Pop width={210} trigger={(t) => (
                   <button onClick={t} style={{ display: 'flex', alignItems: 'center', gap: 5, border: `1px solid ${NX.border}`, borderRadius: 8, background: 'transparent', cursor: 'pointer', padding: '5px 9px', fontSize: 12, fontWeight: 600, color: NX.amber }}>
                     <Ban size={13} /> Blocked by · {dt} <ChevronDown size={11} />
@@ -1867,21 +1893,12 @@ function OverviewTab({ task, patch, readOnly = false, canComment = true, canEdit
         </Section>
       )}
 
-      {/* Approval, Comments (and Subtasks above): open when there is
-          something in them, folded when empty (Oct 13 2026). Keyed so the
+      {/* Approval (and Subtasks above): open when there is something in
+          them, folded when empty (Oct 13 2026). Keyed so the
           choice is made again for each task, and when content first appears. */}
       <Section key={`approval:${task.id}:${hasApproval}`} defaultOpen={hasApproval} title="Approval">
         <FieldsLock readOnly={readOnly}><Approval task={task} patch={patch} /></FieldsLock>
       </Section>
-
-      {/* Add comment - dropped on mobile: the Comments/All-activity block at the
-          bottom of the stacked layout already has a composer. */}
-      {!isMobile && (canComment || hasComments) && (
-        <Section key={`comments:${task.id}:${hasComments}`} defaultOpen={hasComments || hasWords(getDraft(draftKey(task.id, 'comment')))} title="Comments">
-          <QuickComment task={task} addComment={addComment} getComments={getComments}
-            nameOf={nameOf} myEmail={myEmail} onViewAll={onViewAllComments} canComment={canComment} canPin={canEditProject} />
-        </Section>
-      )}
 
       {/* Attachments */}
       <Section title="Attachments">
@@ -1893,11 +1910,6 @@ function OverviewTab({ task, patch, readOnly = false, canComment = true, canEdit
     </div>
   );
 }
-
-// Overview's comment block: the latest few comments for context, then the same
-// rich editor the description uses - with @mentions, which email the people
-// named (backend routers/tasks.py extract_mentions).
-const RECENT_COMMENTS = 3;
 
 // Shared by both comment composers (Overview's QuickComment and the dedicated
 // CommentsTab) - one implementation of "attach a file while writing a
@@ -2017,10 +2029,10 @@ export function FailedUploads({ failed, onRetry, onDismiss }) {
 // task-scoped) but a comment's attachment needs the comment's id first.
 //
 // Only for a paste that lands OUTSIDE the editor. The rich editor has its own
-// handlePaste that embeds an image inline and calls preventDefault, and that
+// handlePaste that takes an image and calls preventDefault, and that
 // event still bubbles out to this wrapper - so staging it again posted the same
-// screenshot twice, once inline in the body and once as an attachment card
-// below it. Deferring to the editor keeps the image where the writer put it.
+// screenshot twice. The editor stages it itself (RichDescription's
+// onStageFiles), so a paste it took is left to it.
 export function onPasteStage(e, setFiles) {
   if (e.defaultPrevented || e.nativeEvent?.defaultPrevented) return;
   const files = filesFromPaste(e);
@@ -2042,7 +2054,7 @@ export function useCommentDraft(taskId) {
     // A comment that did not post comes back in front of whatever was typed
     // or staged while it was on its way.
     restore: (sent) => set((cur) => ({
-      text: isEmptyDoc(cur.text) ? sent.text : `${sent.text}${cur.text}`,
+      text: isBlankDoc(cur.text) ? sent.text : `${sent.text}${cur.text}`,
       files: [...(sent.files || []), ...(cur.files || [])],
     })),
   };
@@ -2092,7 +2104,7 @@ function UnsentPrompt({ drafts, taskById, activeId, onKeep, onDiscard, onSent })
       const c = await addComment(d.taskId, text, { parent_id: d.parentId });
       if (c?.notReached?.length) said.push(notReachedText(c.notReached));
     } else if (d.kind === 'edit') {
-      await api.editTaskComment(d.commentId, { body: text });
+      await api.editTaskComment(d.commentId, { body: await storeInlineImages(text) });
     } else if (d.kind === 'checklist') {
       const res = await api.addTaskChecklistItems(d.taskId, { title: text.trim() });
       if (res?.task) applyServerTask?.(res.task);
@@ -2147,7 +2159,7 @@ function UnsentPrompt({ drafts, taskById, activeId, onKeep, onDiscard, onSent })
                   {d.taskId !== activeId && taskById[d.taskId] ? ` on ${taskById[d.taskId].title}` : ''}
                   {files ? ` - ${files} file${files === 1 ? '' : 's'} attached` : ''}
                 </div>
-                <div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{words || (files ? 'Files only' : '')}</div>
+                <div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{words || (files ? 'Files only' : 'A picture')}</div>
               </div>
             );
           })}
@@ -2194,120 +2206,6 @@ export function useFailureLine(taskId) {
   const [failed, setFailed] = useState(null);   // { taskId, text }
   const set = useCallback((text) => setFailed(text ? { taskId, text } : null), [taskId]);
   return [failed?.taskId === taskId ? failed.text : '', set];
-}
-
-function QuickComment({ task, addComment, getComments, nameOf, myEmail, onViewAll, canComment = true, canPin = true }) {
-  // The same draft as the Comments tab's box (useCommentDraft).
-  const { body, setBody, pending, setPending, clear: clearComment } = useCommentDraft(task.id);
-  const [rows, setRows] = useState(null);
-  const [busy, setBusy] = useState(false);
-  // Why the comment did not post - said under the box, the words stay in it.
-  const [postError, setPostError] = useFailureLine(task.id);
-  // A voice note still recording in the box: Comment waits for Stop.
-  const [voiceRec, setVoiceRec] = useState(false);
-  const people = usePeople();
-  const [attachments, reloadAttachments] = useCommentAttachments(task.id);
-  const uploads = useCommentUploads(task.id, reloadAttachments);
-
-  const load = useCallback(() => {
-    getComments?.(task.id).then((r) => setRows(r || [])).catch(() => setRows([]));
-  }, [getComments, task.id]);
-  useEffect(() => { load(); }, [load]);
-
-  // The button's ring and check: the box emptying is what says it posted.
-  const pressed = usePressed(busy, isEmptyDoc(body));
-  const submit = async () => {
-    if (isEmptyDoc(body) || busy) return;
-    pressed.press('post');
-    setBusy(true);
-    setPostError('');
-    let c;
-    try {
-      c = await addComment(task.id, body);
-    } catch (e) {
-      // Nothing else says so (the store does not): "Posting..." used to
-      // flip back with no word.
-      setPostError(commentFailure(e));
-      setBusy(false);
-      return;
-    }
-    try {
-      // Cleared once it posted - a refused comment keeps its words.
-      const files = pending;
-      clearComment();
-      if (files.length) await uploads.upload(c.id, files);
-      load();
-    } catch { /* a failed upload is listed under the box (FailedUploads) */ } finally { setBusy(false); }
-  };
-
-  // Same pin/edit/delete shape as the full Comments tab (CommentsTab) - this is
-  // a preview of the identical data, not a separate simplified view, so it
-  // needs the same actions rather than a read-only cut-down.
-  const handlers = useCommentHandlers(task, addComment, load, { canComment, canPin });
-
-  // Newest last, like a chat log - the composer sits directly under the most
-  // recent line so the thread reads top to bottom into the box you type in.
-  // Threads, not lines: a question and its replies stay together.
-  const all = rows || [];
-  const threads = threadComments(all);
-  const shown = threads.slice(-RECENT_COMMENTS);
-  const hidden = threads.length - shown.length;
-
-  return (
-    <div>
-      {shown.length > 0 && (
-        <div style={{ marginBottom: 10 }}>
-          {hidden > 0 && (
-            <button onClick={onViewAll} style={{ ...btn('ghost'), padding: 0, fontSize: 12, fontWeight: 600, color: NX.primaryInk, marginBottom: 6 }}>
-              View {hidden} earlier comment{hidden === 1 ? '' : 's'}
-            </button>
-          )}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            {/* Same CommentItem the Comments tab uses - this used to be its own
-                cut-down rendering that skipped parseImportedAuthor entirely, so
-                an Asana-synced comment showed as "asana-sync" with the raw
-                "[Asana · Name]" stamp still in the body instead of the real
-                author. Reusing the component means the two can't drift again. */}
-            {shown.map((th) => (
-              <CommentThread key={th.root.id} thread={th} taskId={task.id} nameOf={nameOf} myEmail={myEmail} people={people} attachments={attachments} recordLinks {...handlers} />
-            ))}
-          </div>
-          <button onClick={onViewAll} style={{ ...btn('ghost'), padding: 0, fontSize: 12, fontWeight: 600, color: NX.primaryInk, marginTop: 8 }}>
-            View all comments ({all.length})
-          </button>
-        </div>
-      )}
-      {/* data-nx-noguard: the draft store and the drawer's own prompt look
-          after this box, so the app-wide dialog guard does not ask too. */}
-      {canComment && <div data-nx-noguard onPaste={(e) => onPasteStage(e, setPending)}>
-        <RichDescription
-          value={body}
-          onChange={setBody}
-          onSubmit={submit}
-          mentionPeople={people}
-          recordLinks
-          minHeight={64}
-          onStageFiles={(fs) => setPending((p) => [...p, ...fs])}
-          onRecordingChange={setVoiceRec}
-        />
-      </div>}
-      <PendingAttachments files={pending} setFiles={setPending} />
-      <FailedUploads failed={uploads.failed} onRetry={uploads.retry} onDismiss={uploads.dismiss} />
-      {postError && <div role="alert" style={{ fontSize: 12, color: NX.redInk, marginTop: 6 }}>{postError}</div>}
-      {canComment && (
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 8, gap: 8 }}>
-          <span style={{ fontSize: 11, color: NX.faint }}>
-            Type <b>@</b> to mention someone - they'll get an email. ⌘/Ctrl+Enter to post.
-          </span>
-          <LoadingButton className="" {...pressed.of('post')} onClick={submit} disabled={isEmptyDoc(body) || busy || voiceRec} title={voiceRec ? STOP_VOICE_FIRST : undefined}
-            busyLabel="Posting…" doneLabel="Posted"
-            style={{ ...btn('primary'), opacity: (isEmptyDoc(body) || busy || voiceRec) ? 0.5 : 1, flexShrink: 0 }}>
-            Comment
-          </LoadingButton>
-        </div>
-      )}
-    </div>
-  );
 }
 
 // A description whose save is out or was refused, by person and task, until
@@ -2370,10 +2268,7 @@ export function DescriptionInput({ task, value, onCommit, refresh, ...rest }) {
         {...rest}
       />
       {notSaved && (
-        <div role="alert" data-testid="description-not-saved" style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8, fontSize: 12, color: NX.redInk, marginTop: 6 }}>
-          <span>Your description was not saved. Your words are still here.</span>
-          <button type="button" onClick={() => commit(v)} style={{ ...btn('outline'), padding: '3px 8px', fontSize: 12 }}>Try Again</button>
-        </div>
+        <NotSavedLine what="description" onRetry={() => commit(v)} />
       )}
     </>
   );
@@ -2454,8 +2349,10 @@ function CommentsTab({ task, nameOf, myEmail, getComments, addComment, focusComm
   const uploads = useCommentUploads(task.id, reloadAttachments);
   const [postError, setPostError] = useFailureLine(task.id);
   const [notReached, setNotReached] = useFailureLine(task.id);
+  // A picture or a file is a comment without a word.
+  const blank = isBlankDoc(body) && !pending.length;
   const submit = async () => {
-    if (isEmptyDoc(body)) return;
+    if (blank) return;
     const sent = { text: body, files: pending };
     clearComment();
     setPostError('');
@@ -2488,8 +2385,8 @@ function CommentsTab({ task, nameOf, myEmail, getComments, addComment, focusComm
           <span style={{ fontSize: 11, color: NX.faint }}>
             Type <b>@</b> to mention someone - they'll get an email.
           </span>
-          <button onClick={submit} disabled={isEmptyDoc(body) || voiceRec} title={voiceRec ? STOP_VOICE_FIRST : undefined}
-            style={{ ...btn('primary'), marginLeft: 'auto', opacity: isEmptyDoc(body) || voiceRec ? 0.5 : 1 }}>Send</button>
+          <button onClick={submit} disabled={blank || voiceRec} title={voiceRec ? STOP_VOICE_FIRST : undefined}
+            style={{ ...btn('primary'), marginLeft: 'auto', opacity: blank || voiceRec ? 0.5 : 1 }}>Send</button>
         </div>
       </div>}
       {readFailed && <CommentsNotLoaded onRetry={reload} kept={!!comments?.length} />}
@@ -2517,7 +2414,7 @@ export function useCommentHandlers(task, addComment, reload, { canComment = true
   const quiet = (p) => p.catch((e) => { if (e?.message) dialog.alert(e.message); });
   const all = {
     onPin: async (c) => { await quiet(api.editTaskComment(c.id, { pinned: !c.pinned })); reload(); },
-    onEdit: async (c, text) => { await api.editTaskComment(c.id, { body: text }); reload(); },
+    onEdit: async (c, text) => { await api.editTaskComment(c.id, { body: await storeInlineImages(text) }); reload(); },
     // Gone for good on the server, so a press and hold (ui/HoldButton.jsx);
     // a refusal ("This comment has replies...") is said under the button.
     onDelete: async (c) => {
@@ -2989,9 +2886,7 @@ export function SubtasksTab({ task, subtasks, createTask, updateTask, people, on
   const mainRule = task.recurrence?.freq ? task.recurrence : null;
   const repeats = !!mainRule && !rec.skip;
   const subRepeat = (value, onChange, seedDate) => repeatOption({ value, seedDate, onChange, subtask: true, mainRule });
-  const setSubRecurrence = (s, r) => updateTask(s.id, {
-    recurrence: r, status: r?.freq ? 'recurring' : (s.status === 'recurring' ? 'not_started' : s.status),
-  });
+  const setSubRecurrence = (s, r) => updateTask(s.id, recurrencePatch(s, r));
 
   // One add at a time (a ref: Enter twice lands before the first render),
   // and the row empties only once the subtask is in - a refused add keeps
@@ -3208,14 +3103,15 @@ export function TaskCustomFieldRows({ task, customFields, projectName, patch, la
   if (!fields.length) return null;
   const values = task.customFieldValues || {};
   return fields.map((f) => {
-    if (f.type === 'formula') return <FormulaFieldRow key={f.id} task={task} field={f} customFields={customFields} labelWidth={labelWidth} />;
+    if (f.type === 'formula') return <FormulaFieldRow key={`${task.id}:${f.id}`} task={task} field={f} customFields={customFields} labelWidth={labelWidth} />;
     const by = requiredByProjectsOf(f, task);
     const missing = by.length > 0 && isBlankValue(values[f.id]);
     const where = by.filter(Boolean).map((pid) => projectName(pid)).filter(Boolean).join(', ');
     return (
-      <Row key={f.id} labelWidth={labelWidth} label={<>{f.name}{by.length > 0 && <span style={{ color: NX.redInk }}> *</span>}</>}
+      // By task too: what is half typed on a subtask never stands on its main task.
+      <Row key={`${task.id}:${f.id}`} labelWidth={labelWidth} label={<>{f.name}{by.length > 0 && <span style={{ color: NX.redInk }}> *</span>}</>}
         history={f.readOnly ? undefined : f.id} historyLabel={f.name}>
-        <CustomFieldInput field={f} value={values[f.id]}
+        <CustomFieldInput field={f} value={values[f.id]} keepFor={task.id}
           onChange={(v) => patch({ customFieldValues: { ...values, [f.id]: v } })} />
         {missing && (
           <span role="status" style={{ fontSize: 12, color: NX.redInk, flexBasis: '100%' }}>
@@ -3227,7 +3123,23 @@ export function TaskCustomFieldRows({ task, customFields, projectName, patch, la
   });
 }
 
-export function CustomFieldInput({ field, value, onChange }) {
+/** A text or number field: saves when it is left, and only a real change (5 and
+ *  "5" are the same number). */
+function CustomTextInput({ field, value, onChange, keepFor }) {
+  const { words, type, leave, failed } = useKeptText(keepFor ? `${keepFor}:${field.id}` : '', String(value ?? ''), onChange);
+  return (
+    <>
+      <input type={field.type === 'number' ? 'number' : 'text'} value={words}
+        onChange={(e) => type(e.target.value)} onBlur={() => leave()}
+        style={{ ...inputStyle, width: 'auto', minWidth: 180, padding: '6px 9px', fontSize: 13 }} />
+      {failed && <NotSavedLine what={field.name || 'value'} onRetry={() => leave()} style={{ flexBasis: '100%', marginTop: 0 }} />}
+    </>
+  );
+}
+
+/** `keepFor`: the task a value is for - its typed words are kept when the save
+ *  is refused (a form's own field has nothing to keep). */
+export function CustomFieldInput({ field, value, onChange, keepFor = '' }) {
   const [v, setV] = useState(value ?? '');
   const people = usePeople();
   useEffect(() => setV(value ?? ''), [value]);
@@ -3320,11 +3232,5 @@ export function CustomFieldInput({ field, value, onChange }) {
         style={{ ...inputStyle, width: 'auto', minWidth: 180, padding: '6px 9px', fontSize: 13, cursor: 'pointer' }} />
     );
   }
-  return (
-    <input type={field.type === 'number' ? 'number' : 'text'} value={v}
-      onChange={(e) => setV(e.target.value)}
-      // Leaving the box with nothing changed saves nothing (5 and "5" are the same number).
-      onBlur={() => { if (String(v ?? '') !== String(value ?? '')) onChange(v); }}
-      style={{ ...inputStyle, width: 'auto', minWidth: 180, padding: '6px 9px', fontSize: 13 }} />
-  );
+  return <CustomTextInput field={field} value={value} onChange={onChange} keepFor={keepFor} />;
 }

@@ -89,6 +89,11 @@ class PersonalTeamTests(unittest.TestCase):
             project_ids=projects if projects is not None else [self.proj.id],
         ), user=user, db=self.db)
 
+    def _decide(self, tid, decision, asked_by=MAKER):
+        """Asked for first: only a team that is waiting can be answered (01/01/2027)."""
+        request_team_approval(tid, user=asked_by, db=self.db)
+        return decide_team_approval(tid, TeamApprovalBody(decision=decision), user=BOSS, db=self.db)
+
     def _team(self, tid):
         return self.db.query(models.TaskTeam).filter(models.TaskTeam.id == tid).first()
 
@@ -121,7 +126,7 @@ class PersonalTeamTests(unittest.TestCase):
 
     def test_an_approved_team_is_visible_to_everyone(self):
         t = self._make()
-        decide_team_approval(t["id"], TeamApprovalBody(decision="approved"), user=BOSS, db=self.db)
+        self._decide(t["id"], "approved")
         self.assertEqual(len(list_teams(user=OUTSIDER, db=self.db)), 1)
 
     # -- access: individual while personal ---------------------------------
@@ -159,7 +164,7 @@ class PersonalTeamTests(unittest.TestCase):
     def test_approval_withdraws_the_individual_grants(self):
         t = self._make()
         self.assertEqual(self._roster(), {MAKER["email"], MATE["email"]})
-        decide_team_approval(t["id"], TeamApprovalBody(decision="approved"), user=BOSS, db=self.db)
+        self._decide(t["id"], "approved")
         # Gone from the project roster...
         self.assertEqual(self._roster(), set())
         # ...but access is unchanged, because it now comes from the team.
@@ -168,13 +173,13 @@ class PersonalTeamTests(unittest.TestCase):
     def test_after_approval_leaving_the_team_actually_removes_access(self):
         # The bug that would hide behind leftover grants.
         t = self._make()
-        decide_team_approval(t["id"], TeamApprovalBody(decision="approved"), user=BOSS, db=self.db)
+        self._decide(t["id"], "approved")
         update_team(t["id"], TeamBody(member_emails=[MAKER["email"]]), user=BOSS, db=self.db)
         self.assertIsNone(project_role_for(self.db, MATE["email"], self.proj))
 
     def test_rejection_leaves_it_personal_and_its_grants_standing(self):
         t = self._make()
-        decide_team_approval(t["id"], TeamApprovalBody(decision="rejected"), user=BOSS, db=self.db)
+        self._decide(t["id"], "rejected")
         self.assertEqual(self._team(t["id"]).approval_status, "personal")
         self.assertEqual(self._roster(), {MAKER["email"], MATE["email"]})
 
@@ -305,7 +310,7 @@ class PersonalTeamTests(unittest.TestCase):
 
     def test_a_creator_cannot_delete_their_team_once_it_is_approved(self):
         t = self._make()
-        decide_team_approval(t["id"], TeamApprovalBody(decision="approved"), user=BOSS, db=self.db)
+        self._decide(t["id"], "approved")
         with self.assertRaises(HTTPException) as e:
             delete_team(t["id"], user=MAKER, db=self.db)
         self.assertEqual(e.exception.status_code, 403)
@@ -359,7 +364,7 @@ class PersonalTeamTests(unittest.TestCase):
                 if end == "binned":
                     delete_team(t["id"], user=MAKER, db=self.db)
                 elif end == "approved":
-                    decide_team_approval(t["id"], TeamApprovalBody(decision="approved"), user=BOSS, db=self.db)
+                    self._decide(t["id"], "approved")
                 else:
                     update_team(t["id"], TeamBody(member_emails=[]), user=MAKER, db=self.db)
                 self.assertEqual(self._roster(), {OUTSIDER["email"]})
@@ -396,6 +401,33 @@ class PersonalTeamTests(unittest.TestCase):
         # across the workspace at once.
         self.assertEqual(project_role_for(self.db, MATE["email"], self.proj), "editor")
         self.assertEqual(len(list_teams(user=OUTSIDER, db=self.db)), 1)
+
+    # -- answered once (the Tasks review, 01/01/2027) ------------------------
+    def test_a_late_send_back_does_not_undo_an_approval(self):
+        t = self._make()
+        self._decide(t["id"], "approved")
+        for decision in ("rejected", "approved"):
+            with self.assertRaises(HTTPException) as e:
+                decide_team_approval(t["id"], TeamApprovalBody(decision=decision), user=BOSS, db=self.db)
+            self.assertEqual(e.exception.status_code, 409)
+        self.assertEqual(self._team(t["id"]).approval_status, "approved")
+        self.assertEqual(project_role_for(self.db, MATE["email"], self.proj), "editor")
+
+    # -- two people changing one team ----------------------------------------
+    def test_a_change_from_an_older_screen_keeps_what_was_added_since(self):
+        t = self._make(user=BOSS, personal=False, members=[MATE["email"]], projects=[])
+        seen = {"base_project_ids": [], "base_member_emails": [MATE["email"]]}
+        a, b = self._own_project(OUTSIDER), self._own_project(BOSS)
+        update_team(t["id"], TeamBody(project_ids=[a.id], member_emails=[MATE["email"], "x@greensglobal.com"], **seen), user=BOSS, db=self.db)
+        update_team(t["id"], TeamBody(project_ids=[b.id], member_emails=[], **seen), user=BOSS, db=self.db)
+        row = self._team(t["id"])
+        self.assertEqual((row.project_ids, row.member_emails), ([a.id, b.id], ["x@greensglobal.com"]))
+        # The owner of one project takes only that one off.
+        update_team(t["id"], TeamBody(project_ids=[], base_project_ids=[a.id]), user=OUTSIDER, db=self.db)
+        self.assertEqual(self._team(t["id"]).project_ids, [b.id])
+        # An older tab says nothing of where it started: its list is the list.
+        update_team(t["id"], TeamBody(project_ids=[a.id]), user=BOSS, db=self.db)
+        self.assertEqual(self._team(t["id"]).project_ids, [a.id])
 
 
 if __name__ == "__main__":

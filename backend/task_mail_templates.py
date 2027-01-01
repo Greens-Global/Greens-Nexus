@@ -19,8 +19,14 @@ STATUS_META = {
 PRIORITY_LABEL = {"urgent": "Urgent", "high": "High", "medium": "Medium", "low": "Low"}
 
 
-def _status_badge(status: str) -> str:
-    m = STATUS_META.get(status, {"label": (status or "-").replace("_", " ").title(), "color": "#6b7280"})
+def _status_badge(status: str, custom: dict | None = None) -> str:
+    """`custom`: the name and color of a status somebody made (task_notify.
+    _custom_status) - its key is an id, which says nothing to a reader."""
+    m = STATUS_META.get(status)
+    if m is None and custom:
+        m = {"label": custom.get("label") or "-", "color": email_theme.normalize_hex(custom.get("color")) or "#6b7280"}
+    if m is None:
+        m = {"label": (status or "-").replace("_", " ").title(), "color": "#6b7280"}
     return (
         f"<span style='display:inline-block;padding:4px 12px;border-radius:999px;"
         f"background:{m['color']}1a;color:{m['color']};font-size:12px;font-weight:700;"
@@ -53,7 +59,7 @@ def _rows_table(rows: list[tuple[str, str]]) -> str:
 def task_email_html(*, task_title: str, status: str, heading: str,
                     intro: str, rows: list[tuple[str, str]], cta_label: str, cta_url: str,
                     secondary_ctas: list[tuple[str, str]] | None = None,
-                    note: str = "", logo_url: str = "") -> str:
+                    note: str = "", logo_url: str = "", custom_status: dict | None = None) -> str:
     """No task code anywhere in the output. These mails used to lead with a
     "TASK TASK-1983" eyebrow above the title; the number means nothing to the
     recipient, and it is now hidden across the whole task module, so an email
@@ -77,7 +83,7 @@ def task_email_html(*, task_title: str, status: str, heading: str,
     <tr>
       <td style="padding:26px 28px 8px">
         <h2 style="margin:0 0 10px;font-size:19px;color:#111827;line-height:1.35">{escape(task_title or '')}</h2>
-        {_status_badge(status)}
+        {_status_badge(status, custom_status)}
       </td>
     </tr>
     <tr>
@@ -151,7 +157,7 @@ def created_email(*, t: dict, base_url: str, logo_url: str, audience: str) -> tu
         f"{t.get('actorName') or t.get('actorEmail')} created a new task you're following."
     )
     html = task_email_html(
-        task_title=t["title"], status=t["status"],
+        task_title=t["title"], status=t["status"], custom_status=t.get("customStatus"),
         heading="New task" if audience != "assignee" else "You have a new task",
         intro=intro,
         rows=[
@@ -174,7 +180,7 @@ def assigned_email(*, t: dict, base_url: str, logo_url: str, audience: str) -> t
         f"This task has been assigned to {t.get('assigneeName') or t.get('assigneeId')}."
     )
     html = task_email_html(
-        task_title=t["title"], status=t["status"],
+        task_title=t["title"], status=t["status"], custom_status=t.get("customStatus"),
         heading="You've been assigned a task" if audience == "assignee" else "Task assigned",
         intro=intro,
         rows=[
@@ -203,7 +209,7 @@ def due_reminder_email(*, t: dict, base_url: str, logo_url: str, days_left: int)
         heading = f"This task is due in {days_left} day{'s' if days_left != 1 else ''}"
         intro = f"Reminder: this task is due {t.get('dueDateDisplay') or 'soon'}."
     html = task_email_html(
-        task_title=t["title"], status=t["status"],
+        task_title=t["title"], status=t["status"], custom_status=t.get("customStatus"),
         heading=heading, intro=intro,
         rows=_common_rows(t),
         cta_label="Open Task", cta_url=_task_url(base_url, t["id"]), logo_url=logo_url,
@@ -217,7 +223,7 @@ def recurring_email(*, t: dict, base_url: str, logo_url: str, due_today: bool) -
     date by the daily scan, see routers/tasks.spawn_scheduled_occurrences)."""
     subject = _task_subject(t, "Recurring - Due Today" if due_today else "Recurring - Due")
     html = task_email_html(
-        task_title=t["title"], status=t["status"],
+        task_title=t["title"], status=t["status"], custom_status=t.get("customStatus"),
         heading="Your recurring task is due today" if due_today else "Your recurring task is due",
         intro=("This task repeats on a schedule and today's occurrence is ready."
                if due_today else
@@ -232,7 +238,7 @@ def recurring_email(*, t: dict, base_url: str, logo_url: str, due_today: bool) -
 def completed_email(*, t: dict, base_url: str, logo_url: str) -> tuple[str, str]:
     subject = _task_subject(t, "Completed")
     html = task_email_html(
-        task_title=t["title"], status=t["status"],
+        task_title=t["title"], status=t["status"], custom_status=t.get("customStatus"),
         heading="This task has been completed",
         intro=f"{t.get('actorName') or t.get('actorEmail')} marked this task as complete.",
         rows=[
@@ -253,7 +259,7 @@ def mentioned_email(*, t: dict, base_url: str, logo_url: str, comment_body: str,
     who = actor_name or t.get("actorName") or t.get("actorEmail") or "Someone"
     subject = _task_subject(t, f"{who} Mentioned You")
     html = task_email_html(
-        task_title=t["title"], status=t["status"],
+        task_title=t["title"], status=t["status"], custom_status=t.get("customStatus"),
         heading="You were mentioned in a comment",
         intro=f"{who} mentioned you on this task.",
         rows=[
@@ -272,7 +278,7 @@ def comment_assigned_email(*, t: dict, base_url: str, logo_url: str, comment_bod
     who = actor_name or t.get("actorName") or t.get("actorEmail") or "Someone"
     subject = _task_subject(t, f"{who} Assigned You a Comment")
     html = task_email_html(
-        task_title=t["title"], status=t["status"],
+        task_title=t["title"], status=t["status"], custom_status=t.get("customStatus"),
         heading="A comment was assigned to you",
         intro=f"{who} assigned you this comment on the task - resolve it in Nexus once it is handled.",
         rows=[
@@ -288,7 +294,7 @@ def commented_email(*, t: dict, base_url: str, logo_url: str, comment_body: str,
                     reply: bool = False) -> tuple[str, str]:
     subject = _task_subject(t, "New Reply" if reply else "New Comment")
     html = task_email_html(
-        task_title=t["title"], status=t["status"],
+        task_title=t["title"], status=t["status"], custom_status=t.get("customStatus"),
         heading="New reply on your task" if reply else "New comment on your task",
         intro=f"{t.get('actorName') or t.get('actorEmail')} {'replied in a comment thread' if reply else 'commented'} on this task.",
         rows=[
@@ -303,7 +309,7 @@ def commented_email(*, t: dict, base_url: str, logo_url: str, comment_body: str,
 def follower_added_email(*, t: dict, base_url: str, logo_url: str) -> tuple[str, str]:
     subject = _task_subject(t, "Added as Collaborator")
     html = task_email_html(
-        task_title=t["title"], status=t["status"],
+        task_title=t["title"], status=t["status"], custom_status=t.get("customStatus"),
         heading="You've been added to a task",
         intro=f"{t.get('actorName') or t.get('actorEmail')} added you as a collaborator on this task - you'll now get updates on it.",
         rows=_common_rows(t),
@@ -315,7 +321,7 @@ def follower_added_email(*, t: dict, base_url: str, logo_url: str) -> tuple[str,
 def modified_email(*, t: dict, base_url: str, logo_url: str, update_kind: str) -> tuple[str, str]:
     subject = _task_subject(t, "Updated")
     html = task_email_html(
-        task_title=t["title"], status=t["status"],
+        task_title=t["title"], status=t["status"], custom_status=t.get("customStatus"),
         heading="Your task has an update",
         intro=f"{t.get('actorName') or t.get('actorEmail')} made a change to this task: {update_kind}.",
         rows=[
@@ -338,7 +344,7 @@ def automation_email(*, t: dict, base_url: str, logo_url: str, subject: str, bod
     subject_text = " ".join(str(subject or "").split()) or "Automated Update"
     message = rich_to_email_html(escape(str(body or "")).replace("\n", "<br>"), 2000)
     html = task_email_html(
-        task_title=t["title"], status=t["status"],
+        task_title=t["title"], status=t["status"], custom_status=t.get("customStatus"),
         heading=subject_text,
         intro="An automation rule sent you this about the task below.",
         rows=[
@@ -355,7 +361,7 @@ def automation_email(*, t: dict, base_url: str, logo_url: str, subject: str, bod
 def deleted_email(*, t: dict, base_url: str, logo_url: str) -> tuple[str, str]:
     subject = _task_subject(t, "Deleted")
     html = task_email_html(
-        task_title=t["title"], status=t.get("status") or "not_started",
+        task_title=t["title"], status=t.get("status") or "not_started", custom_status=t.get("customStatus"),
         heading="A task you were on has been deleted",
         intro=f"{t.get('actorName') or t.get('actorEmail')} deleted this task - no further action is needed.",
         rows=[

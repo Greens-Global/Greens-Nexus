@@ -11,6 +11,10 @@
 //   weekOfMonth  1-5, or -1 = the last one ("the last Friday")
 //   weekday      0=Sunday..6=Saturday - goes with weekOfMonth
 //   monthOfYear  1-12, for a yearly weekday rule ("of November")
+// Two keys are the server's own and come back with a saved rule (12/31/2026):
+//   scheduledOn  the date this occurrence had before somebody moved it - the
+//                next one is counted from it, so a move never shifts the rest
+//   anchorDay    the day a rule that names none began on (02/29, the 31st)
 import { fmtDate } from './lib';
 
 export const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -25,6 +29,10 @@ export const WEEKS_OF_MONTH = [
 // whole number up to MAX_PERIODIC_DAYS (the server's cap).
 export const PERIODIC_PRESETS = [1, 2, 3, 4, 5, 6, 7, 10, 14, 21, 30, 45, 60, 90, 120, 150, 180, 210, 240];
 export const MAX_PERIODIC_DAYS = 3650;
+
+/** "Every N days / weeks / months / years" goes up to this (the server's cap). */
+export const MAX_INTERVAL = 365;
+export const clampInterval = (n) => Math.min(MAX_INTERVAL, Math.max(1, Math.round(Number(n) || 1)));
 
 export const clampDays = (n) => Math.min(MAX_PERIODIC_DAYS, Math.max(1, Math.round(Number(n) || 1)));
 const ORD = { 1: '1st', 2: '2nd', 3: '3rd', 4: '4th', 5: '5th' };
@@ -129,9 +137,10 @@ export function nextDue(iso, r) {
       return toIso(nthWeekday(m.getFullYear(), m.getMonth(), Number(r.weekOfMonth), Number(r.weekday)));
     }
     const nxt = addMonths(base, interval);
-    if (r.dayOfMonth) {
+    const dom = r.dayOfMonth || r.anchorDay;
+    if (dom) {
       const last = daysIn(nxt.getFullYear(), nxt.getMonth());
-      nxt.setDate(Number(r.dayOfMonth) < 0 ? last : Math.min(Number(r.dayOfMonth), last));
+      nxt.setDate(Number(dom) < 0 ? last : Math.min(Number(dom), last));
     }
     return toIso(nxt);
   }
@@ -142,23 +151,57 @@ export function nextDue(iso, r) {
       if (here > base) return toIso(here);
       return toIso(nthWeekday(base.getFullYear() + interval, m0, Number(r.weekOfMonth), Number(r.weekday)));
     }
-    return toIso(addMonths(base, 12 * interval));
+    const nxt = addMonths(base, 12 * interval);
+    if (r.anchorDay) nxt.setDate(Math.min(Number(r.anchorDay), daysIn(nxt.getFullYear(), nxt.getMonth())));
+    return toIso(nxt);
   }
   const d = new Date(base);
   d.setDate(d.getDate() + interval);
   return toIso(d);
 }
 
+const cadenceOf = (r) => ({ weekly: 'week', monthly: 'month', yearly: 'year', daily: 'day' }[r.freq] || r.unit || 'day');
+
+/** `r` as it is counted on from `at`: a month or year rule that names no day
+ *  keeps the day it is on, where a short month could cut it off. */
+function ruleFrom(at, r) {
+  const cadence = cadenceOf(r);
+  const day = Number(String(at).slice(8, 10));
+  if (!['month', 'year'].includes(cadence) || r.anchorDay || hasWeekdayRule(r) || (cadence === 'month' && r.dayOfMonth) || !(day > 28)) return r;
+  return { ...r, anchorDay: day };
+}
+
+/** The date after an occurrence due on `iso`, and the rule from there on:
+ *  [date, rule]. Counted from the date the schedule gave it (`scheduledOn`),
+ *  and always after the date it was moved to - the server's _next_scheduled. */
+export function nextScheduled(iso, r) {
+  if (!r?.freq || r.freq === 'periodic' || !iso) return ['', r];
+  const due = String(iso).slice(0, 10);
+  const at = r.scheduledOn || due;
+  const here = ruleFrom(due, r);
+  if (due < at) {
+    const early = nextDue(due, here);
+    if (early < at) return [early, here];
+  }
+  const rule = ruleFrom(at, r);
+  let nd = at;
+  for (let i = 0; i < 20000; i += 1) {
+    const nx = nextDue(nd, rule);
+    if (!nx || nx <= nd) return ['', rule];
+    nd = nx;
+    if (nd > due) return [nd, rule];
+  }
+  return [nextDue(due, here), here];
+}
+
 /** The next `n` dates after `iso`, honoring until / count. */
 export function upcomingDates(r, iso, n = 3) {
   const out = [];
-  let cur = iso;
   const left = r?.count ? Math.max(0, Number(r.count) - 1) : Infinity;
-  while (out.length < Math.min(n, left)) {
-    const nx = nextDue(cur, r);
-    if (!nx || nx <= cur || (r.until && nx > r.until)) break;
+  let [nx, rule] = nextScheduled(iso, r);
+  while (nx && out.length < Math.min(n, left) && !(r.until && nx > r.until)) {
     out.push(nx);
-    cur = nx;
+    nx = nextDue(nx, rule);
   }
   return out;
 }

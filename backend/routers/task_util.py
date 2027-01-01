@@ -38,6 +38,17 @@ def gen_id() -> str:
     return str(uuid.uuid4())
 
 
+def new_id(db: Session, model, given=None) -> str:
+    """The id for a new row: the one the browser sent, else a fresh one. An id
+    a row already has - one in the Recycle Bin included - is a 409, where the
+    insert used to fail with a 500."""
+    if not given:
+        return gen_id()
+    if db.query(model.id).execution_options(include_deleted=True).filter(model.id == given).first():
+        raise HTTPException(409, "Something with this id already exists.")
+    return given
+
+
 # ── Realtime ping ───────────────────────────────────────────────────────────
 def _post_task_event(task_id: str, kind: str) -> None:
     try:
@@ -142,7 +153,9 @@ def task_notify(db: Session, *, kind: str, for_email: str, title: str, body: str
     recipients = (company_admin_emails(db, admins_subject_company(db, task_id, department_id))
                   if target == "admins" else [target])
     action = dict(nexus_action) if nexus_action else None
-    if action and task_id and not action.get("taskId"):
+    # Not on a link to Approvals: that is for somebody who may answer the
+    # question and not open the task (task_due.ask_action).
+    if action and task_id and not action.get("taskId") and action.get("view") != "approvals":
         action["taskId"] = task_id
     if action and ticket_id and not action.get("ticketId"):
         action["ticketId"] = ticket_id
@@ -737,9 +750,12 @@ def row_company(db: Session, row, emp: dict | None = None) -> str:
     if c:
         return c
     import auth
+    import request_memo
     for who in ((getattr(row, "owner_email", "") or ""), (getattr(row, "created_by", "") or "")):
         if who.strip():
-            c2 = auth.company_of(who, db)
+            # Once per person per request: a write over many tasks asks for
+            # the same few people's company again and again.
+            c2 = request_memo.get(db, f"company_of:{who.strip().lower()}", lambda who=who: auth.company_of(who, db))
             if c2:
                 return c2
     return ""
@@ -856,6 +872,34 @@ def guest_on_project(db: Session, user: dict, project) -> bool:
     email = (user.get("email") or "").lower()
     return (any((k or "").lower() == email for k in (project.member_roles or {}))
             or project.id in visible_project_ids(db, user))
+
+
+def guest_reach(db: Session, user: dict) -> tuple[set, set, set]:
+    """What an outside guest's own Tasks screens draw: (the projects they see,
+    the teams named on tasks they see, those projects and any other a task
+    they see is in). The module's lists of teams, fields and forms are cut to this
+    for a guest - the whole company's are for the people inside."""
+    visible = visible_project_ids(db, user)
+    email = (user.get("email") or "").lower()
+    cols = (Task.id, Task.parent_task_id, Task.project_id, Task.project_ids, Task.access_level, Task.assignee_email,
+            Task.assignee_emails, Task.owner_email, Task.created_by, Task.follower_emails, Task.team_id)
+    # Loose matches in SQL; _own_sight decides each row (task_is_visible).
+    near = [func.lower(c).like(f"%{email}%") for c in (Task.assignee_email, Task.owner_email, Task.created_by)]
+    near += [func.lower(cast(c, String)).like(f"%{email}%") for c in (Task.assignee_emails, Task.follower_emails)]
+    near += [cast(Task.project_ids, String).like(f"%{pid}%") for pid in visible]
+    found = {r.id: r for r in db.query(*cols).filter(or_(Task.project_id.in_(visible or {""}) & (Task.project_id != ""),
+                                                         *near)).all() if _own_sight(r, user, visible)}
+    # A subtask of a project's task has no project of its own.
+    level = [r.id for r in found.values() if (r.project_id or "") in visible]
+    while level:
+        kids = []
+        for i in range(0, len(level), _PARENT_CHUNK):
+            kids += db.query(*cols).filter(Task.parent_task_id.in_(level[i:i + _PARENT_CHUNK])).all()
+        fresh = {k.id: k for k in kids if k.id not in found and not (k.project_id or "")}
+        found.update(fresh)
+        level = list(fresh)
+    return (visible, {r.team_id for r in found.values() if r.team_id},
+            visible | {pid for r in found.values() for pid in [r.project_id, *(r.project_ids or [])] if pid})
 
 
 def require_project_access(db: Session, user: dict, project, min_role: str) -> None:
@@ -1073,7 +1117,9 @@ def person_problem(db: Session, task, email: str, user=None, emp_map: dict | Non
     who = (email or "").strip().lower()
     if not who:
         return ""
-    emp = db.query(NexusEmployee).filter(func.lower(NexusEmployee.work_email) == who).first()
+    import request_memo   # a batch asks about the same few people on every row
+    emp = request_memo.get(db, f"task_person:{who}", lambda: db.query(NexusEmployee).filter(
+        func.lower(NexusEmployee.work_email) == who).first())
     if emp is None:
         return "is not in the Nexus directory"
     if (emp.status or "") == "offboarded":
@@ -1474,19 +1520,22 @@ def create_comment(db: Session, task, *, actor_email: str, author_email: str = "
 # ── Trash (Aug 27) ────────────────────────────────────────────────────────────
 # Moved here from routers/tasks.py's old hard-delete cascade so
 # purge_task_permanently (below) and any future caller share one copy.
-def _binned_subtree_ids(db: Session, task_id: str) -> list:
-    """`task_id` plus every BINNED task under it, however deep (Oct 21 2026 -
+def _binned_subtree_ids(db: Session, root_ids: list) -> list:
+    """`root_ids` plus every BINNED task under them, however deep (Oct 21 2026 -
     only the direct subtasks went before, and deeper ones were left behind),
-    plus anything stamped deleted_with = it. Cycle-safe.
+    plus anything stamped deleted_with = one of them. Cycle-safe, and read a
+    level at a time for all of them together.
 
-    A LIVE task found under it is not purged: it is made top-level instead,
+    A LIVE task found under one is not purged: it is made top-level instead,
     so it stays visible rather than vanishing with a parent it no longer
     belonged to (only older data has one - a delete bins the whole subtree
     and a subtask cannot be restored under a binned parent)."""
     q = db.query(Task).execution_options(include_deleted=True)
-    ids, seen, frontier = [task_id], {task_id}, [task_id]
+    ids, seen, frontier = list(root_ids), set(root_ids), list(root_ids)
     while frontier:
-        kids = q.filter(Task.parent_task_id.in_(frontier)).all()
+        kids = []
+        for i in range(0, len(frontier), _PARENT_CHUNK):
+            kids += q.filter(Task.parent_task_id.in_(frontier[i:i + _PARENT_CHUNK])).all()
         frontier = []
         for k in kids:
             if k.id in seen:
@@ -1499,44 +1548,60 @@ def _binned_subtree_ids(db: Session, task_id: str) -> list:
                 # Out from under its parent: no longer private because of it.
                 k.parent_task_id, k.narrowed_by = "", ""
                 k.modified_at = now_iso()
-    for k in q.filter(Task.deleted_with == task_id).all():
-        if k.id not in seen and k.deleted_at:
-            seen.add(k.id)
-            ids.append(k.id)
+    for i in range(0, len(root_ids), _PARENT_CHUNK):
+        for k in q.filter(Task.deleted_with.in_(root_ids[i:i + _PARENT_CHUNK])).all():
+            if k.id not in seen and k.deleted_at:
+                seen.add(k.id)
+                ids.append(k.id)
     return ids
 
 
 def purge_task_permanently(db: Session, task_id: str, actor_email: str = "") -> bool:
-    """Permanently remove an already-TRASHED task and everything under it - the
+    """purge_tasks_permanently for ONE task. Returns False if the id doesn't
+    exist or was never trashed (live tasks are never purged from here)."""
+    return purge_tasks_permanently(db, [task_id], actor_email) > 0
+
+
+def purge_tasks_permanently(db: Session, task_ids: list, actor_email: str = "") -> int:
+    """Permanently remove already-TRASHED tasks and everything under them - the
     full cascade delete_task ran immediately before soft delete existed:
     subtasks at every depth (_binned_subtree_ids), comments, attachments.
-    Returns False if the id doesn't exist or
-    was never trashed (live tasks are never purged from here).
+    Returns how many of `task_ids` were purged. In a handful of statements
+    however many there are: a binned project of 100 tasks was 1,300 of them,
+    one task at a time.
 
     Its Asana link rows (AsanaTaskLink) are deliberately LEFT: every asana_*
     row is the permanent record of where a task came from and is never deleted
     (CLAUDE.md, "Asana - removed").
 
     Shared by POST /tasks/{id}/permanent-delete (a manager emptying trash
-    early) and task_trash.trash_purge_loop (the automatic 90-day sweep), so
-    the cascade can never drift between the two paths.
+    early), the Recycle Bin's purge of a project and
+    task_trash.trash_purge_loop (the automatic 90-day sweep), so the cascade
+    can never drift between the paths.
 
     The task's own soft-delete tombstone (TaskDeleteLog, written when it was
     first trashed) already told delta clients it was gone - nothing to add.
 
     Does NOT commit - the caller does, so a sweep purging several tasks can
     commit once per row without this function needing to know about that."""
-    t = (db.query(Task).execution_options(include_deleted=True)
-           .filter(Task.id == task_id).first())
-    if not t or not t.deleted_at:
-        return False
-    gone_ids = _binned_subtree_ids(db, task_id)
-    log_activity(db, type="purged", actor_email=actor_email or t.deleted_by or "",
-                entity_id=task_id, entity_code=t.code, entity_title=t.title,
-                detail="permanently deleted this task")
-    db.query(TaskComment).filter(TaskComment.task_id.in_(gone_ids)).delete(synchronize_session=False)
-    db.query(TaskAttachment).filter(TaskAttachment.task_id.in_(gone_ids)).delete(synchronize_session=False)
-    db.query(TaskChecklistItem).filter(TaskChecklistItem.task_id.in_(gone_ids)).delete(synchronize_session=False)
-    db.query(TaskTimeEntry).filter(TaskTimeEntry.task_id.in_(gone_ids)).delete(synchronize_session=False)
-    db.query(Task).execution_options(include_deleted=True).filter(Task.id.in_(gone_ids)).delete(synchronize_session=False)
-    return True
+    wanted = list(dict.fromkeys(i for i in task_ids if i))
+    roots = []
+    for i in range(0, len(wanted), _PARENT_CHUNK):
+        roots += [t for t in db.query(Task).execution_options(include_deleted=True)
+                  .filter(Task.id.in_(wanted[i:i + _PARENT_CHUNK])).all() if t.deleted_at]
+    if not roots:
+        return 0
+    under = {t.id for t in roots}
+    for t in roots:
+        if (t.parent_task_id or "") in under:
+            continue   # goes with the task above it, which says so
+        log_activity(db, type="purged", actor_email=actor_email or t.deleted_by or "",
+                     entity_id=t.id, entity_code=t.code, entity_title=t.title,
+                     detail="permanently deleted this task")
+    gone_ids = _binned_subtree_ids(db, [t.id for t in roots])
+    for i in range(0, len(gone_ids), _PARENT_CHUNK):
+        ids = gone_ids[i:i + _PARENT_CHUNK]
+        for model in (TaskComment, TaskAttachment, TaskChecklistItem, TaskTimeEntry):
+            db.query(model).filter(model.task_id.in_(ids)).delete(synchronize_session=False)
+        db.query(Task).execution_options(include_deleted=True).filter(Task.id.in_(ids)).delete(synchronize_session=False)
+    return len(roots)

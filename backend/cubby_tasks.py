@@ -829,7 +829,22 @@ def _sync(db, cfg: dict, facility_ids) -> dict:
     teams = _teams()
     people_cache: dict = {}
     open_rows = _open_rows(db, facility_ids)
-    links = {l.task_id: l for l in db.query(models.CubbyTaskLink).all()}
+    # Every link ever made is known by its id alone. Only the open ones, and
+    # those Cubby lists as open again, are loaded: each commit below makes the
+    # session read a loaded row again the next time it is touched, which was a
+    # statement a link, closed years ago or not (12/31/2026).
+    L = models.CubbyTaskLink
+    linked = {r[0] for r in db.query(L.task_id).all()}
+    links = {l.task_id: l for l in db.query(L).filter(L.status == "OPEN").all()}
+    again = sorted(linked & (set(open_rows) - set(links)))
+    for i in range(0, len(again), 500):
+        links.update({l.task_id: l for l in db.query(L).filter(L.task_id.in_(again[i:i + 500])).all()})
+    # Step 2's: open here and gone from Cubby's open list, and when one was
+    # last seen open - how far back its closing can be.
+    left = [(tid, _utc(l.last_seen_at)) for tid, l in links.items()
+            if l.status == "OPEN" and l.push_status != "COMPLETED" and tid not in open_rows
+            and l.facility_id in facility_ids]
+    left_since = (min((d for _, d in left if d), default=None) or datetime.now(timezone.utc)) - timedelta(days=1)
     s = {"at": at, "status": "ok", "facilities": len(facility_ids), "open": len(open_rows),
          "created": 0, "updated": 0, "reassigned": 0, "completedFromCubby": 0, "reopenedFromCubby": 0,
          "notes": 0, "unmapped": {}, "noCreator": [], "unmatchedPeople": {}, "errors": [],
@@ -997,8 +1012,9 @@ def _sync(db, cfg: dict, facility_ids) -> dict:
     # 2. A linked task that left Cubby's open list: find out why, and close
     #    it here when Cubby closed it - as whoever closed it there, when they
     #    did (the event log is read only when there is something to close).
-    for tid, link in list(links.items()):
-        if link.status != "OPEN" or tid in open_rows or link.facility_id not in facility_ids:
+    for tid, _seen in left:
+        link = links[tid]
+        if link.status != "OPEN":
             continue
         if link.push_status == "COMPLETED":
             # Nexus closed it first and the push landed (or is landing): Cubby
@@ -1028,10 +1044,7 @@ def _sync(db, cfg: dict, facility_ids) -> dict:
                     if link.facility_id not in s["noCreator"]:
                         s["noCreator"].append(link.facility_id)
                     continue
-                since = min((_utc(l.last_seen_at) for l in links.values()
-                             if l.status == "OPEN" and _utc(l.last_seen_at)),
-                            default=datetime.now(timezone.utc)) - timedelta(days=1)
-                who = closed_by(link, wh, events_since(since), final)
+                who = closed_by(link, wh, events_since(left_since), final)
                 by = _nexus_person(db, staff.get((who.get("id") or "").lower(), ""), people_cache) if who else ""
                 _set_completed(db, user, t, True, _why_closed(final, who.get("name", "")),
                                by=by, at=closed_at(wh, final))
@@ -1051,7 +1064,7 @@ def _sync(db, cfg: dict, facility_ids) -> dict:
     start = _between_syncs_start(db) if wh_tasks else None
     for tid, wh in sorted(wh_tasks.items()):
         fid = str(wh.get("facility_id") or "")
-        if (start is None or tid in links or tid in open_rows or fid not in facility_ids
+        if (start is None or tid in linked or tid in links or tid in open_rows or fid not in facility_ids
                 or str(wh.get("status") or "").upper() != "COMPLETED"):
             continue
         made = _utc(wh.get("created_at"))
@@ -1154,12 +1167,12 @@ def _post_notes(db, user: dict, link, t, notes: list[dict]) -> int:
         day = (n.get("created_at") or "")[:10]
         body = f"[Cubby · {who}{' · ' + day if day else ''}]\n{n['message']}"
         fresh = (n.get("created_at") or "") > (link.created_at or "")
-        create_comment(db, t, actor_email=CUBBY_ACTOR, body=body, notify=fresh)
+        # Marked as posted in the comment's own commit: a run cut short
+        # halfway never posts the earlier ones a second time.
         seen.add(nid)
-        posted += 1
-    if posted:
         link.note_ids = sorted(seen)
-        db.commit()
+        create_comment(db, t, actor_email=CUBBY_ACTOR, body=body, notify=fresh)
+        posted += 1
     return posted
 
 
@@ -1554,11 +1567,19 @@ def wire(session_factory) -> None:
                 _keep_team(session, obj)
             except Exception as e:  # noqa: BLE001 - nor must this
                 print(f"[cubby-tasks] keep team {obj.id}: {type(e).__name__}")
-            hist = inspect(obj).attrs.completed.history
-            if not hist.has_changes():
+            # Done = completed, not closed as Missed: that is work nobody did,
+            # so Cubby keeps the task - until somebody marks it Completed late.
+            attrs = inspect(obj).attrs
+            flag, state = attrs.completed.history, attrs.status.history
+            if not (flag.has_changes() or state.has_changes()):
                 continue
-            before = bool(hist.deleted[0]) if hist.deleted else None
-            after = bool(obj.completed)
+            after = bool(obj.completed) and obj.status != "missed"
+            if flag.has_changes() and not flag.deleted:
+                before = None                    # not known: judged by the link below
+            else:
+                was = flag.deleted[0] if flag.deleted else obj.completed
+                was_status = state.deleted[0] if state.deleted else None if state.has_changes() else obj.status
+                before = bool(was) and was_status != "missed"
             if before is not None and before == after:
                 continue
             try:

@@ -131,6 +131,9 @@ export default function AnchoredMenu({
     };
     const onKey = (e) => {
       if (e.key !== 'Escape' || openStack[openStack.length - 1] !== token) return;
+      // A calendar opened from a date box in this menu is on top of it, and
+      // takes its own Escape first (a menu opened FROM a calendar does not wait).
+      if (document.querySelector('[data-nx-calendar]') && !anchorRef?.current?.closest?.('[data-nx-calendar]')) return;
       e.stopPropagation();
       close();
       anchorRef?.current?.focus?.();

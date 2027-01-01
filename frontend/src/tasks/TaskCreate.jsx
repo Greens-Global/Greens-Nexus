@@ -50,7 +50,10 @@ export function TaskAddedToast({ task, onOpen, onAddAnother, onDone }) {
 // `defaults` must keep its identity between renders (a state value or a
 // memo): a NEW object while "Task Added" shows is the page asking again.
 export default function TaskCreate({ defaults = NONE, onClose, onCreated, lockedProjectId = '' }) {
-  const isMobile = useIsMobile();
+  // Chosen once, when New Task opens: a phone turned on its side is wider than
+  // the breakpoint, and swapping forms threw away what was typed.
+  const isMobileNow = useIsMobile();
+  const [isMobile] = useState(isMobileNow);
   const [phase, setPhase] = useState('quick');   // quick | full | added
   const [start, setStart] = useState(defaults);  // what the composer opens with
   const [full, setFull] = useState(null);        // the draft Details hands the full form

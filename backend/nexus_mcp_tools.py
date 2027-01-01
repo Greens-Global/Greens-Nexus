@@ -546,6 +546,8 @@ def _search_tasks(args, user, db):
     q = db.query(T_.id, T_.title, T_.code, T_.due_on, T_.type)
     if state != "all":
         q = q.filter(T_.completed == (state == "completed"))
+    if state == "completed":
+        q = q.filter(func.coalesce(T_.status, "") != "missed")     # a Missed occurrence was closed, not done
     if project is not None:
         q = q.filter(or_(T_.project_id == project.id, cast(T_.project_ids, String).like(f'%"{project.id}"%')))
     if who:

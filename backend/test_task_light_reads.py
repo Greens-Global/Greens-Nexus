@@ -241,6 +241,75 @@ class SearchTests(Base):
         self.assertLess(self.built(lambda: T.search_everything(q="zz", limit=6, user=BOSS, db=self.db)), 1)
 
 
+class SameSightAsTheListsTests(Base):
+    """What the Teams and Portfolios lists keep from a person is named nowhere
+    else (12/31/2026): not in the search, not on a person's page."""
+
+    def setUp(self):
+        super().setUp()
+        now = now_iso()
+        boss = BOSS["email"]
+        self.db.add(models.TaskTeam(id="tm-own", name="Zebra Private", created_by=boss, approval_status="pending",
+                                    member_emails=[boss], created_at=now))
+        self.db.add(models.TaskTeam(id="tm-ok", name="Zebra Crew", created_by=boss, approval_status="approved",
+                                    member_emails=[boss], created_at=now))
+        guests = self.project("Guest Job", access_level="restricted", member_emails=[EXT["email"]])
+        pid = guests if isinstance(guests, str) else guests.id
+        self.db.add(models.TaskPortfolio(id="pf-hid", name="Zebra Acquisition", owner_email=boss, project_ids=[],
+                                         created_at=now))
+        self.db.add(models.TaskPortfolio(id="pf-on", name="Zebra Jobs", owner_email=boss, project_ids=[pid],
+                                         created_at=now))
+        self.db.commit()
+
+    def test_search_names_what_the_lists_name(self):
+        for who in (BOSS, MEMBER, OUTSIDER, EXT):
+            got = T.search_everything("zebra", 20, who, self.db)
+            self.assertEqual({t["id"] for t in got["teams"]},
+                             {t["id"] for t in P.list_teams(who, self.db) if "Zebra" in t["name"]}, who["email"])
+            self.assertEqual({p["id"] for p in got["portfolios"]},
+                             {p["id"] for p in P.list_portfolios(who, self.db) if "Zebra" in p["name"]}, who["email"])
+            self.assertEqual(got["totals"]["teams"], len(got["teams"]))
+        self.assertEqual([t["id"] for t in T.search_everything("zebra", 20, OUTSIDER, self.db)["teams"]], ["tm-ok"])
+        self.assertEqual([p["id"] for p in T.search_everything("zebra", 20, EXT, self.db)["portfolios"]], ["pf-on"])
+        self.assertEqual(len(T.search_everything("zebra", 20, BOSS, self.db)["teams"]), 2)
+
+    def test_a_persons_page_names_only_the_teams_the_list_does(self):
+        # The guest is on none of its projects, so the list keeps it from them too.
+        for who, want in ((OUTSIDER, {"tm-ok"}), (EXT, set()), (BOSS, {"tm-ok", "tm-own"})):
+            page = T.person_profile(BOSS["email"], who, self.db)
+            self.assertEqual({t["id"] for t in page["teams"]}, want)
+
+
+class MissedIsNotDoneTests(Base):
+    def test_a_missed_occurrence_is_not_counted_as_completed(self):
+        who = MEMBER["email"]
+        before = T.person_profile(who, BOSS, self.db)["stats"]["completed"]
+        self.task("Nobody did this", status="missed", completed=True, completed_at="", assignee_email=who,
+                  assignee_emails=[who])
+        self.task("Done", status="completed", completed=True, completed_at=now_iso(), assignee_email=who,
+                  assignee_emails=[who])
+        self.db.commit()
+        page = T.person_profile(who, BOSS, self.db)
+        self.assertEqual(page["stats"]["completed"], before + 1)
+        self.assertIn("missed", {t["status"] for t in page["tasks"]["assigned"]})     # still listed
+
+    def test_the_export_does_not_call_it_completed(self):
+        import asyncio
+        import io
+        from openpyxl import load_workbook
+        who = MEMBER["email"]
+        self.task("Nobody did this", status="missed", completed=True, completed_at="", assignee_email=who,
+                  assignee_emails=[who])
+        self.db.commit()
+        answer = T.export_tasks_excel(assignee=who, user=BOSS, db=self.db)
+
+        async def read():
+            return b"".join([c async for c in answer.body_iterator])
+        rows = list(load_workbook(io.BytesIO(asyncio.run(read()))).active.values)
+        row = next(r for r in rows if r[1] == "Nobody did this")
+        self.assertEqual((row[11], row[12]), ("Missed", "No"))
+
+
 class StatesTests(Base):
     """GET /tasks/states: up to 50 tasks, answered in a handful of statements."""
 

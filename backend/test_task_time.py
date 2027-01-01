@@ -220,6 +220,79 @@ class TimeEntryTests(unittest.TestCase):
         self.db.commit()
         self.assertEqual(self.db.query(models.TaskTimeEntry).count(), 0)
 
+    # ── two at once, and a forgotten timer (the 01/01/2027 review) ──────────
+    def test_the_total_is_counted_from_the_locked_row(self):
+        """Two people logging time at the same moment each counted without the
+        other's entry and the last save won. The task is locked and read again
+        before the count."""
+        from sqlalchemy import event
+        seen = []
+
+        def spy(conn, cursor, statement, params, context, many):
+            seen.append(" ".join(statement.split()))
+        other = database.SessionLocal()
+        t = other.query(models.Task).filter_by(id=self.a["id"]).one()   # read before the other save
+        self.assertEqual(t.time_entry_count or 0, 0)
+        add_time_entry(self.a["id"], TimeEntryCreate(minutes=60), user=SAM, db=self.db)
+        event.listen(database.engine, "before_cursor_execute", spy)
+        try:
+            out = add_time_entry(self.a["id"], TimeEntryCreate(minutes=30), user=PRIYA, db=other)
+        finally:
+            event.remove(database.engine, "before_cursor_execute", spy)
+            other.close()
+        self.assertEqual(out["task"]["actualHours"], 1.5)
+        insert = next(i for i, s in enumerate(seen) if s.startswith("INSERT INTO task_time_entries"))
+        count = next(i for i, s in enumerate(seen) if i > insert and s.startswith("SELECT task_time_entries.minutes"))
+        self.assertTrue(any(s.startswith("SELECT tasks.") for s in seen[insert:count]),
+                        "the task is read again, under its lock, before the entries are counted")
+        kinds = [a.type for a in self.db.query(models.TaskActivity).filter_by(entity_id=self.a["id"], type="time_logged")]
+        self.assertEqual(len(kinds), 2)
+
+    def test_the_recount_asks_for_a_row_lock(self):
+        from unittest import mock
+        import routers.tasks as tasks_router
+        t = self._task(self.a["id"])
+        with mock.patch.object(self.db, "refresh", wraps=self.db.refresh) as refresh:
+            tasks_router._recount_time(self.db, t)
+        refresh.assert_called_once_with(t, with_for_update=True)
+
+    def _forget_timer(self, hours):
+        from datetime import datetime, timezone
+        start_timer(self.a["id"], user=SAM, db=self.db)
+        e = self.db.query(models.TaskTimeEntry).filter_by(ended_at="").one()
+        e.started_at = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
+        self.db.commit()
+
+    def test_a_forgotten_timer_logs_a_day_at_most_and_says_so(self):
+        self._forget_timer(64)
+        out = stop_my_timer(TimerStop(note="Site visit"), user=SAM, db=self.db)
+        self.assertEqual(out["entry"]["minutes"], 24 * 60)
+        self.assertEqual(out["task"]["actualHours"], 24.0)
+        self.assertTrue(out["entry"]["note"].startswith("Site visit The timer was left running for 64h"))
+        self.assertIn("24h was logged", out["entry"]["note"])
+
+    def test_the_cap_also_holds_when_another_timer_starts(self):
+        self._forget_timer(30)
+        out = start_timer(self.b["id"], user=SAM, db=self.db)
+        self.assertEqual(out["stopped"]["entry"]["minutes"], 24 * 60)
+        self.assertIn("left running for 30h", out["stopped"]["entry"]["note"])
+
+    def test_an_ordinary_timer_gets_no_note(self):
+        self._forget_timer(3)
+        out = stop_my_timer(TimerStop(), user=SAM, db=self.db)
+        self.assertIn(out["entry"]["minutes"], (180, 181))
+        self.assertEqual(out["entry"]["note"], "")
+
+    def test_a_clock_out_keeps_its_own_time(self):
+        from datetime import datetime, timezone
+        from routers.tasks import stop_timer_at_clock_out
+        self._forget_timer(30)
+        stop_timer_at_clock_out(self.db, SAM["email"], (datetime.now(timezone.utc) - timedelta(hours=2)).isoformat())
+        self.db.expire_all()
+        e = self.db.query(models.TaskTimeEntry).one()
+        self.assertIn(e.minutes, (28 * 60, 28 * 60 + 1))
+        self.assertEqual(e.note, "Stopped at clock-out")
+
 
 if __name__ == "__main__":
     unittest.main()

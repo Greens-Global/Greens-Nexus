@@ -1,11 +1,7 @@
-// Edit Task > Save Changes (12/16/2026): the form lists the subtasks the task
-// had when it was opened. One added since (a teammate, another tab) is not on
-// that list - saving must leave it alone, not delete it.
+// New Task and the subtasks typed in its form.
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
 
-const main = { id: 't9', title: 'Old task', assigneeIds: ['me@greensglobal.com'], followerIds: [], tags: [], customFieldValues: {}, status: 'not_started', priority: 'medium', projectId: '', parentTaskId: '' };
-const kid = (id, title) => ({ ...main, id, title, parentTaskId: 't9' });
 let store;
 vi.mock('./TasksContext', () => ({ useTasks: () => store }));
 vi.mock('../api', () => ({ api: new Proxy({}, { get: () => () => Promise.resolve([]) }) }));
@@ -13,6 +9,8 @@ vi.mock('./frequentPeople', async (orig) => ({ ...(await orig()), useFrequentCol
 vi.mock('./RichDescription', () => ({ default: () => <div /> }));
 vi.mock('./SayIt', () => ({ default: () => null }));
 vi.mock('./AddSeveralModal', () => ({ default: () => null }));
+const alert = vi.hoisted(() => vi.fn());
+vi.mock('../ui/dialog', async (orig) => { const m = await orig(); return { ...m, dialog: { ...m.dialog, alert } }; });
 
 import CreateTaskModal from './CreateTaskModal';
 
@@ -23,32 +21,7 @@ const makeStore = (tasks) => ({
   statusMeta: { not_started: { label: 'Not Started' } }, statusOrder: ['not_started'],
 });
 
-afterEach(cleanup);
-
-describe('Edit Task > Save Changes and the subtasks', () => {
-  it('leaves a subtask that arrived after the form was opened', async () => {
-    store = makeStore([main, kid('a', 'Was here')]);
-    const { rerender } = render(<CreateTaskModal onClose={() => {}} taskId="t9" />);
-    // A teammate adds a subtask; the live refresh brings it in.
-    const fns = { createTask: store.createTask, updateTask: store.updateTask, deleteTask: store.deleteTask };
-    store = { ...makeStore([main, kid('a', 'Was here'), kid('b', 'Added by a teammate')]), ...fns };
-    rerender(<CreateTaskModal onClose={() => {}} taskId="t9" />);
-    fireEvent.click(screen.getByRole('button', { name: /Save Changes/ }));
-    await waitFor(() => expect(store.updateTask).toHaveBeenCalledWith('t9', expect.anything(), expect.anything()));
-    // The deletes ran right after the main save, before the files step.
-    await new Promise((r) => setTimeout(r, 30));
-    expect(store.deleteTask).not.toHaveBeenCalled();
-  });
-
-  it('still deletes a subtask the person removed in the form', async () => {
-    store = makeStore([main, kid('a', 'Was here'), kid('c', 'To remove')]);
-    render(<CreateTaskModal onClose={() => {}} taskId="t9" />);
-    fireEvent.click(screen.getByLabelText('Remove subtask To remove'));
-    fireEvent.click(screen.getByRole('button', { name: /Save Changes/ }));
-    await waitFor(() => expect(store.deleteTask).toHaveBeenCalledWith('c'));
-    expect(store.deleteTask).toHaveBeenCalledTimes(1);
-  });
-});
+afterEach(() => { cleanup(); alert.mockClear(); });
 
 // New Task (12/16/2026): a subtask typed in the box but not entered with
 // Enter was dropped on Create without a word.
@@ -73,5 +46,38 @@ describe('New Task and a subtask still in the add box', () => {
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(onClose).not.toHaveBeenCalled();
     expect(await screen.findByRole('button', { name: 'Keep Editing' })).toBeTruthy();
+  });
+
+  it('a subtask that is refused is named, and the task still counts as made', async () => {
+    store = makeStore([]);
+    store.createTask = vi.fn((d) => (d.title === 'Call the vendor' ? Promise.reject(new Error('Too many requests.')) : Promise.resolve({ id: 'new' })));
+    const onCreated = vi.fn(); const onClose = vi.fn();
+    render(<CreateTaskModal onClose={onClose} onCreated={onCreated} defaults={newTask} />);
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Order panels' } });
+    const box = screen.getByPlaceholderText('Add subtask + Enter');
+    for (const title of ['Measure the roof', 'Call the vendor']) { fireEvent.change(box, { target: { value: title } }); fireEvent.keyDown(box, { key: 'Enter' }); }
+    fireEvent.click(screen.getByRole('button', { name: /^Create/ }));
+    await waitFor(() => expect(onClose).toHaveBeenCalledWith(true));
+    expect(onCreated).toHaveBeenCalledWith({ id: 'new' });
+    expect(alert).toHaveBeenCalledTimes(1);
+    expect(alert).toHaveBeenCalledWith('The task was created, but this subtask was not added: "Call the vendor". Too many requests. Open the task and add it again under Subtasks.', { title: 'Some Subtasks Were Not Added' });
+  });
+});
+
+// Repeat (12/31/2026): "Every N" has a top, the server's own.
+describe('the repeat of a new task', () => {
+  it('never sends more than the server takes', async () => {
+    const createTask = vi.fn(async () => ({ id: 'new' }));
+    store = { ...makeStore([]), createTask };
+    render(<CreateTaskModal onClose={() => {}} defaults={newTask} />);
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Check the gate' } });
+    fireEvent.change(screen.getByDisplayValue('Does not repeat'), { target: { value: 'custom' } });
+    const box = screen.getByLabelText('Repeat every');
+    fireEvent.change(box, { target: { value: '100000' } });
+    fireEvent.blur(box);
+    expect(box.value).toBe('365');
+    fireEvent.click(screen.getByRole('button', { name: /^Create/ }));
+    await waitFor(() => expect(createTask).toHaveBeenCalledWith(expect.objectContaining({
+      recurrence: expect.objectContaining({ interval: 365 }) })));
   });
 });

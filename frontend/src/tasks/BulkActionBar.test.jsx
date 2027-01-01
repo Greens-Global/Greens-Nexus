@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import BulkActionBar from './BulkActionBar';
 import { bulkFieldsFor } from './lib';
+import { dialog } from '../ui/dialog';
 
 vi.mock('../components/PersonHoverCard', () => ({ default: ({ children }) => children }));
 vi.mock('../api', () => ({ api: { getPeopleDirectory: () => Promise.resolve([]) } }));
@@ -101,21 +102,53 @@ describe('BulkActionBar - one row on a phone', () => {
 });
 
 describe('BulkActionBar - Duplicate', () => {
-  it('makes one set of copies however often it is pressed while they are made', async () => {
-    const waiting = [];
-    const createTask = vi.fn(() => new Promise((r) => { waiting.push(r); }));
+  const show = (duplicateTasks, props = {}) => {
     const clearSel = vi.fn();
-    const store = { tasks, customFields: [], bulkUpdate: vi.fn(), createTask, statusOrder: [], statusMeta: {}, projects: [] };
-    render(<BulkActionBar selected={new Set(['a', 'b'])} clearSel={clearSel} store={store} people={[]} />);
-    const press = () => screen.getByTitle('Duplicate the selected tasks');
+    const store = { tasks, customFields: [], bulkUpdate: vi.fn(), createTask: vi.fn(), duplicateTasks, statusOrder: [], statusMeta: {}, projects: [] };
+    const bar = (sel) => <BulkActionBar selected={sel} clearSel={clearSel} store={store} people={[]} {...props} />;
+    const view = render(bar(new Set(['a', 'b'])));
+    return { clearSel, store, pick: (...ids) => view.rerender(bar(new Set(ids))) };
+  };
+  const press = () => screen.getByTitle('Duplicate the selected tasks');
+
+  it('copies every task in one call, once however often it is pressed', async () => {
+    let answer;
+    const dup = vi.fn(() => new Promise((r) => { answer = r; }));
+    const { clearSel, store } = show(dup);
     fireEvent.click(press());
     expect(press()).toBeDisabled();
     fireEvent.click(press());
-    expect(createTask).toHaveBeenCalledTimes(1);
-    await act(async () => { waiting.shift()({ id: 'a2' }); });
-    await act(async () => { waiting.shift()({ id: 'b2' }); });
-    expect(createTask).toHaveBeenCalledTimes(2);
+    await act(async () => { answer({ created: 2, errors: [] }); });
+    expect(dup).toHaveBeenCalledTimes(1);
+    expect(dup.mock.calls[0][0]).toEqual(['a', 'b']);
+    expect(store.createTask).not.toHaveBeenCalled();
     expect(clearSel).toHaveBeenCalledTimes(1);
+  });
+
+  it('says which could not be copied, and why', async () => {
+    const say = vi.spyOn(dialog, 'alert').mockImplementation(() => {});
+    show(vi.fn(() => Promise.resolve({ created: 1, errors: [{ row: 2, title: 'B (copy)', errors: ['Entity is required in this project.'] }] })));
+    await act(async () => { fireEvent.click(press()); });
+    expect(say.mock.calls[0][0]).toMatch(/1 of 2 could not be duplicated:\n"B \(copy\)": Entity is required/);
+    say.mockRestore();
+  });
+
+  it('keeps the selection on a failure; a lost answer never makes a second set', async () => {
+    const say = vi.spyOn(dialog, 'alert').mockImplementation(() => {});
+    const dup = vi.fn(() => Promise.reject(new Error('No connection')));
+    const { clearSel, pick } = show(dup);
+    await act(async () => { fireEvent.click(press()); });
+    await act(async () => { fireEvent.click(press()); });
+    expect(clearSel).not.toHaveBeenCalled();
+    expect(dup.mock.calls[0][1]).toBeTruthy();
+    expect(dup.mock.calls[1][1]).toBe(dup.mock.calls[0][1]);      // the same press, sent again
+    pick('a');
+    dup.mockImplementation(() => Promise.reject(Object.assign(new Error('No'), { status: 422 })));
+    await act(async () => { fireEvent.click(press()); });
+    await act(async () => { fireEvent.click(press()); });
+    expect(dup.mock.calls[2][1]).not.toBe(dup.mock.calls[0][1]);  // other tasks: another set
+    expect(dup.mock.calls[3][1]).not.toBe(dup.mock.calls[2][1]);  // the server answered: a new try
+    say.mockRestore();
   });
 });
 

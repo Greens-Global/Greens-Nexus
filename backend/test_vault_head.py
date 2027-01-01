@@ -127,6 +127,18 @@ class HeadCodeTests(unittest.TestCase):
         r = self._post(HEAD, {"secret": GOOD})
         self.assertEqual((r.status_code, r.json()["detail"]["code"]), (400, "breached_password"))
 
+    def test_the_alert_email_says_replies_are_not_read(self):
+        """People answered "Passwords - Expired" and nobody read it (the 01/01/2027 review)."""
+        cid = self._post(HEAD, {"backupOwner": OTHER}).json()["id"]
+        db = self._db()
+        db.get(models.VaultCredential, cid).strength = "weak"
+        db.commit()
+        with mock.patch.object(CV.graph_mail, "graph_configured", return_value=True), \
+             mock.patch.object(CV.graph_mail, "send_mail") as send:
+            CV.rotation_reminders(db)
+        self.assertEqual(send.call_args.kwargs["subject"], "Passwords - Needs Attention")
+        self.assertIn("Replies to this email are not read. Use Passwords in Nexus instead.", send.call_args.kwargs["html"])
+
     def test_needs_attention_alerts_once_then_weekly_to_owner_and_head(self):
         cid = self._post(HEAD, {"backupOwner": OTHER}).json()["id"]
         db = self._db()

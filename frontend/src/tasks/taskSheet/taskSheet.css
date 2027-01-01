@@ -24,7 +24,8 @@
 /* On the title's own first line, so a task with no project leaves no empty row. */
 .tsk-acts { flex: none; display: flex; align-items: center; gap: 2px; min-height: 34px; margin-left: 10px; }
 .tsk-acts > :first-child { margin-right: 6px; }
-.tsk-title { flex: 1; min-width: 0; resize: none; overflow: hidden; border: 0; padding: 2px 4px; margin: 0 0 0 -4px; background: transparent; font-family: inherit; font-size: var(--fs-page); line-height: 1.25; font-weight: 700; letter-spacing: -.02em; }
+.tsk-titlebox { flex: 1; min-width: 0; }
+.tsk-title { display: block; width: calc(100% + 4px); box-sizing: border-box; resize: none; overflow: hidden; border: 0; padding: 2px 4px; margin: 0 0 0 -4px; background: transparent; font-family: inherit; font-size: var(--fs-page); line-height: 1.25; font-weight: 700; letter-spacing: -.02em; }
 .tsk-quiet { display: flex; align-items: center; gap: 6px; margin: 6px 0 0; font-size: var(--fs-body); color: var(--nx-dim); min-width: 0; }
 /* The sentence, and the date conversation at the end of its line: a plain
    "waiting for" line fits beside it, a panel with buttons takes its own. */

@@ -148,16 +148,24 @@ def verify_token(token: str, *, now: float | None = None) -> dict | None:
 
 # ── Status options ───────────────────────────────────────────────────────────
 
-def status_options(db, project_id: str = "") -> list[tuple[str, str]]:
+def status_options(db, project_id: str = "", for_email: str = "") -> list[tuple[str, str]]:
     """The statuses the task's project offers, same scoping as the board
     (routers/tasks.list_custom_statuses): built-ins, then custom statuses that
-    are global or belong to this project, in their set order."""
+    are global or belong to this project, in their set order. `for_email`: who
+    picks from them - behind a company wall, another company's own statuses
+    are not offered, as on the board."""
     import models
     opts = list(BUILTIN_STATUSES)
     try:
         rows = sorted(db.query(models.TaskCustomStatus).all(), key=lambda s: s.position or 0)
     except Exception:
         rows = []
+    if for_email and any((getattr(s, "company_id", "") or "").strip() for s in rows):
+        import auth
+        from routers.task_util import config_admits
+        from task_project_follow import person_user
+        scope = auth.company_scope(person_user(db, for_email), db)
+        rows = [s for s in rows if config_admits(getattr(s, "company_id", "") or "", scope)]
     for s in rows:
         scoped = [p for p in (s.project_ids or []) if p]
         if not scoped or (project_id and project_id in scoped):
@@ -204,7 +212,7 @@ def build_card(*, t: dict, event_type: str, token: str, options: list[tuple[str,
     action ("Marked complete by you") when the endpoint refreshes the card."""
     done = t.get("status") == "completed"
     facts = [{"title": k, "value": v or "-"} for k, v in (
-        ("Status", status_label(t.get("status", ""), options)),
+        ("Status", (t.get("customStatus") or {}).get("label") or status_label(t.get("status", ""), options)),
         ("Project", t.get("projectName")),
         ("Assignee", t.get("assigneeName") or "Unassigned"),
         ("Priority", (t.get("priority") or "").title()),

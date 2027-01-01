@@ -1,19 +1,19 @@
-// Task Module - create/edit-task modal (ported 1:1 from the export's
+// Task Module - the create-task modal (ported 1:1 from the export's
 // CreateTaskModal): Title, Description, Project, Assignee, Priority, Status,
 // Due date, Estimated hours, Recurrence, Labels, Subtasks, Attachments - wired
 // to the TasksContext (subtasks + attachments created after the parent).
 import { useMemo, useRef, useState } from 'react';
-import { Plus, X, Paperclip, ListChecks, CircleCheck, Save, ScanText, Camera, ImagePlus, Video, AudioLines, ChevronDown } from 'lucide-react';
+import { Plus, X, Paperclip, ListChecks, CircleCheck, ScanText, Camera, ImagePlus, Video, AudioLines, ChevronDown } from 'lucide-react';
 import { api } from '../api';
 import { useTasks } from './TasksContext';
 import { Modal, PersonSelect, PersonMultiSelect, usePeople, DateField, useIsMobile, localTodayISO } from './components';
-import { monthRuleOf, yearRuleOf, firstDueOnOrAfter, upcomingDates, clampDays } from './recurrence';
+import { monthRuleOf, yearRuleOf, firstDueOnOrAfter, upcomingDates, clampDays, clampInterval, MAX_INTERVAL } from './recurrence';
 import { MonthDayControls, YearDayControls, PeriodicDaysControl } from './RecurrenceParts';
-import { fmtDate, isFieldRequiredIn, isBlankValue, fieldsForTask, requiredByProjectsOf, taskTracksTime } from './lib';
+import { fmtDate, isFieldRequiredIn, isBlankValue, fieldsForTask, taskTracksTime } from './lib';
 import { ProjectCreateModal } from './ProjectsView';
 import { useFrequentCollaborators } from './frequentPeople';
 import { CustomFieldInput } from './TaskDetailDrawer';
-import { filesFromPaste, teamInProject, uploadTaskAttachment, taskAssignees, externalizeInlineImages, uploadFilesToTask, notAttachedText, screenTaskFiles } from './lib';
+import { filesFromPaste, teamInProject, uploadTaskAttachment, externalizeInlineImages, uploadFilesToTask, notAttachedText, notAddedText, screenTaskFiles } from './lib';
 import { dialog } from '../ui/dialog';
 import ProjectPicker from './ProjectPicker';
 import RichDescription from './RichDescription';
@@ -75,7 +75,7 @@ function buildRecurrence(form) {
     r.daysAfterCompletion = clampDays(form.recurDaysAfter);
   } else if (form.recurFreq === 'custom') {
     r.unit = form.recurUnit;
-    r.interval = Math.max(1, Number(form.recurInterval) || 1);
+    r.interval = clampInterval(form.recurInterval);
     if (form.recurUnit === 'week') r.daysOfWeek = form.recurDaysOfWeek.length ? form.recurDaysOfWeek : [1];
     if (form.recurUnit === 'month') Object.assign(r, form.recurMonthRule);
     if (form.recurUnit === 'year') Object.assign(r, form.recurYearRule);
@@ -91,29 +91,24 @@ function buildRecurrence(form) {
 // `startDirty`: the form opens already holding something the person typed
 // (the phone composer's Details, TaskCreate.jsx) - closing it asks first,
 // though nothing has changed since the form itself opened.
-export default function CreateTaskModal({ onClose, defaults = {}, taskId, lockedProjectId = '', onCreated = null, startDirty = false }) {
+export default function CreateTaskModal({ onClose, defaults = {}, lockedProjectId = '', onCreated = null, startDirty = false }) {
   const store = useTasks();
-  const { createTask, updateTask, deleteTask, tasks, projects, teams, myEmail, customFields = [] } = store;
+  const { createTask, updateTask, tasks, projects, teams, myEmail, customFields = [] } = store;
   const people = usePeople(true);   // assignee/collaborators - see TaskDetailDrawer
   const frequent = useFrequentCollaborators();
   const fileRef = useRef(null);
-  const editing = taskId ? store.taskById[taskId] : null;
-  const isEdit = !!editing;
 
   const [form, setForm] = useState(() => ({
-    title: editing?.title ?? defaults.title ?? '', description: editing?.description ?? defaults.description ?? '',
-    // New tasks default assignee AND owner to the creator; editing keeps whatever
-    // the task has (an unassigned / unowned task must stay that way).
-    // A task can be assigned to several people; whoever finishes it finishes
-     // it for all of them (one row, one completed flag). assigneeIds is the
-     // real field - assigneeId is only read here to seed from an older caller.
-    assigneeIds: editing
-      ? taskAssignees(editing)
-      : (defaults.assigneeIds || (defaults.assigneeId ? [defaults.assigneeId] : (myEmail ? [myEmail] : []))),
-    ownerId: editing ? (editing.ownerId ?? null) : (defaults.ownerId ?? myEmail ?? null),
-    priority: editing?.priority ?? defaults.priority ?? 'medium', status: editing?.status ?? defaults.status ?? 'not_started',
-    projectId: editing?.projectId ?? defaults.projectId ?? '',
-    teamId: editing?.teamId ?? defaults.teamId
+    title: defaults.title ?? '', description: defaults.description ?? '',
+    // New tasks default assignee AND owner to the creator. A task can be
+    // assigned to several people; whoever finishes it finishes it for all of
+    // them (one row, one completed flag). assigneeIds is the real field -
+    // assigneeId is only read here to seed from an older caller.
+    assigneeIds: defaults.assigneeIds || (defaults.assigneeId ? [defaults.assigneeId] : (myEmail ? [myEmail] : [])),
+    ownerId: defaults.ownerId ?? myEmail ?? null,
+    priority: defaults.priority ?? 'medium', status: defaults.status ?? 'not_started',
+    projectId: defaults.projectId ?? '',
+    teamId: defaults.teamId
       ?? (() => {
         // Opened inside a project (or with one defaulted): inherit its team when
         // that's unambiguous, so the common case needs no extra click.
@@ -121,39 +116,31 @@ export default function CreateTaskModal({ onClose, defaults = {}, taskId, locked
         const own = pid ? (store.teams || []).filter((t) => teamInProject(t, pid)) : [];
         return own.length === 1 ? own[0].id : '';
       })(),
-    startOn: editing?.startOn ?? defaults.startOn ?? '',
-    dueOn: editing?.dueOn ?? defaults.dueOn ?? '',
-    estimateHrs: editing?.estimateHours ? String(Math.floor(editing.estimateHours)) : '',
-    estimateMin: editing?.estimateHours && editing.estimateHours % 1 ? String(Math.round((editing.estimateHours % 1) * 60)) : '',
-    recurFreq: editing?.recurrence?.freq ?? 'none',
+    startOn: defaults.startOn ?? '',
+    dueOn: defaults.dueOn ?? '',
+    estimateHrs: '',
+    estimateMin: '',
+    recurFreq: 'none',
     // The day a monthly rule names ({ dayOfMonth } or "the 4th Friday") and
     // a yearly one ({} = same date, or "the 4th Thursday of November") - see
     // recurrence.js.
-    recurMonthRule: monthRuleOf(editing?.recurrence),
-    recurYearRule: yearRuleOf(editing?.recurrence),
-    // daysOfWeek is the real field; dayOfWeek (singular) is read as a one-item
-    // fallback for a series created before multi-day weekly existed.
-    recurDaysOfWeek: editing?.recurrence?.daysOfWeek
-      ?? (editing?.recurrence?.dayOfWeek != null ? [editing.recurrence.dayOfWeek] : [1]),
-    recurDaysAfter: editing?.recurrence?.daysAfterCompletion ?? 7,
-    recurUnit: editing?.recurrence?.unit ?? 'week', recurInterval: editing?.recurrence?.interval ?? 1,
-    recurEnd: editing?.recurrence?.until ? 'on' : editing?.recurrence?.count ? 'after' : 'never',
-    recurUntil: editing?.recurrence?.until ?? '', recurCount: editing?.recurrence?.count != null ? String(editing.recurrence.count) : '',
-    followerIds: editing?.followerIds ?? defaults.followerIds ?? [],
+    recurMonthRule: monthRuleOf(null),
+    recurYearRule: yearRuleOf(null),
+    recurDaysOfWeek: [1],
+    recurDaysAfter: 7,
+    recurUnit: 'week', recurInterval: 1,
+    recurEnd: 'never', recurUntil: '', recurCount: '',
+    followerIds: defaults.followerIds ?? [],
     // A label group's inline add hands its label over (Oct 22 2026).
-    labels: editing?.tags ?? defaults.tags ?? [],
+    labels: defaults.tags ?? [],
     // Quick create's Full Details carries over what it already had.
-    customFieldValues: editing?.customFieldValues ?? defaults.customFieldValues ?? {},
+    customFieldValues: defaults.customFieldValues ?? {},
   }));
   const knownLabels = useMemo(() => labelsInUse(tasks), [tasks]);
   const [subtaskInput, setSubtaskInput] = useState('');
-  const [subtasks, setSubtasks] = useState(() => editing ? tasks.filter((t) => t.parentTaskId === editing.id).map((t) => ({ id: t.id, title: t.title })) : []);
-  // The subtasks the form listed when it opened. Save deletes only one of
-  // THESE that the person took off the list - never one a teammate added
-  // since, which the form never showed.
-  const [listedSubtaskIds] = useState(() => new Set(subtasks.map((s) => s.id)));
-  // New files only (File objects); quick create's Full Details hands its picks over.
-  const [attachments, setAttachments] = useState(() => (editing ? [] : defaults.files || []));
+  const [subtasks, setSubtasks] = useState([]);   // [{ title }]
+  // File objects; quick create's Full Details hands its picks over.
+  const [attachments, setAttachments] = useState(() => defaults.files || []);
   const [busy, setBusy] = useState(false);
   // The task is saved: the button shows its check, then `finish` closes the
   // form (12/08/2026). Cancel and Escape in that moment finish it too.
@@ -165,14 +152,13 @@ export default function CreateTaskModal({ onClose, defaults = {}, taskId, locked
   // beside it, hands the form's shared fields and the lines to AddSeveralModal.
   const [several, setSeveral] = useState(null);   // { text, source }
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
-  // Frozen on first render (not re-derived from `editing`/`defaults`, which can
-  // change identity across re-renders) so later edits always compare against
+  // Frozen on first render (not re-derived from `defaults`, which can change
+  // identity across re-renders) so later edits always compare against
   // what was actually loaded into the form.
   const [initialForm] = useState(() => form);
-  const [initialSubtasks] = useState(() => subtasks);
   const dirty = startDirty
     || JSON.stringify(form) !== JSON.stringify(initialForm)
-    || JSON.stringify(subtasks) !== JSON.stringify(initialSubtasks)
+    || subtasks.length > 0
     // A subtask typed in the add box and not yet entered is work too.
     || !!subtaskInput.trim()
     || attachments.length > 0;
@@ -198,8 +184,9 @@ export default function CreateTaskModal({ onClose, defaults = {}, taskId, locked
   // missing field turns red only after Create was pressed. A computer creating
   // one follows the same rule since 12/16/2026 (Neil: the Due Date box was red
   // the moment the form opened, before anyone had done anything wrong).
-  // Editing keeps the form as it was.
-  const phoneForm = isMobile && !isEdit;
+  // Chosen once, when the form opens: turning the phone makes it wider than the
+  // breakpoint, and a form built again would end a recording.
+  const [phoneForm] = useState(isMobile);
   const [tried, setTried] = useState(false);
   const [openGroups, setOpenGroups] = useState(() => new Set());
   const toggleGroup = (k) => setOpenGroups((cur) => { const n = new Set(cur); if (n.has(k)) n.delete(k); else n.add(k); return n; });
@@ -217,7 +204,7 @@ export default function CreateTaskModal({ onClose, defaults = {}, taskId, locked
     setOcrBusy(true);
     try {
       const { text } = await api.ocrImage(f);
-      if (text && text.trim()) set('title', (form.title ? `${form.title} ` : '') + text.trim().replace(/\s+/g, ' '));
+      if (text && text.trim()) setForm((f) => ({ ...f, title: (f.title ? `${f.title} ` : '') + text.trim().replace(/\s+/g, ' ') }));
       else dialog.alert('No text found in the image.');
     } catch { dialog.alert("Couldn't extract text from the image."); }
     finally { setOcrBusy(false); }
@@ -252,38 +239,28 @@ export default function CreateTaskModal({ onClose, defaults = {}, taskId, locked
   const recurPreview = form.recurFreq !== 'none' && form.recurFreq !== 'periodic'
     ? upcomingDates(recurrence(), form.dueOn || localTodayISO(), 3) : [];
 
-  // Required on CREATE: Task Name, Assignee, Due Date. Editing is NOT gated -
-  // the rule is about what a new task must carry, and gating Save would
-  // strand every older task.
-  const missing = isEdit ? [] : [
+  // Required on CREATE: Task Name, Assignee, Due Date.
+  const missing = [
     !form.title.trim() && 'title',
     !form.assigneeIds.length && 'assignee',
     !form.dueOn && 'due',
   ].filter(Boolean);
   // Only the fields that apply to the chosen project - a field scoped to
   // another project must not appear, let alone be required here.
-  // Editing, the "also in" projects count too - the same fields the task
-  // drawer shows (fieldsForTask).
-  const fieldTask = { projectId: lockedProjectId || form.projectId, projectIds: editing?.projectIds || [] };
+  const fieldTask = { projectId: lockedProjectId || form.projectId, projectIds: [] };
   // A formula column (Oct 22 2026) is worked out, never filled in.
   const activeFields = fieldsForTask(customFields, fieldTask).filter((f) => f.type !== 'formula');
   // Required in THIS project - everywhere, or for this project only (Oct 13
   // 2026) - per isFieldRequiredIn, the same rule the server refuses a create
   // on. A read-only field never is; list values are blank as [].
   const reqProject = lockedProjectId || form.projectId;
-  // Creating: what this project requires (and the server enforces). Editing:
-  // starred the same way when the task's projects require it, but not
-  // blocking Save - an older task must stay editable.
-  const fieldRequired = (f) => (isEdit ? requiredByProjectsOf(f, fieldTask).length > 0 : isFieldRequiredIn(f, reqProject));
-  const missingFields = isEdit ? [] : activeFields.filter(
+  const fieldRequired = (f) => isFieldRequiredIn(f, reqProject);
+  const missingFields = activeFields.filter(
     (f) => fieldRequired(f) && isBlankValue(form.customFieldValues[f.id]));
   // A voice note still recording: Create waits for Stop, or the clip is lost.
   const [voiceRec, setVoiceRec] = useState(false);
   const canSubmit = missing.length === 0 && missingFields.length === 0 && !busy && !voiceRec;
-  const showEstimate = taskTracksTime(
-    { ...(editing || {}), projectId: lockedProjectId || form.projectId, projectIds: editing?.projectIds || [] },
-    projects, tasks,
-  );
+  const showEstimate = taskTracksTime(fieldTask, projects, tasks);
   const req = <span style={{ color: NX.redInk }}>*</span>;
   // What is missing shows only after Create was pressed (tried) - on a phone
   // since 11/15/2026, on a computer since 12/16/2026.
@@ -294,7 +271,7 @@ export default function CreateTaskModal({ onClose, defaults = {}, taskId, locked
   const submit = async () => {
     if (!canSubmit) {
       // Say what is missing; a phone also opens the groups that hold it.
-      if (!isEdit && !busy && !voiceRec) {
+      if (!busy && !voiceRec) {
         setTried(true);
         if (phoneForm) {
           setOpenGroups((cur) => {
@@ -316,27 +293,21 @@ export default function CreateTaskModal({ onClose, defaults = {}, taskId, locked
       startOn: form.startOn || '', dueOn: form.dueOn || '', estimateHours: (form.estimateHrs || form.estimateMin) ? (Number(form.estimateHrs || 0) + Number(form.estimateMin || 0) / 60) : null, tags: form.labels, recurrence: recurrence(),
       followerIds: form.followerIds,
       customFieldValues: form.customFieldValues,
+      // Opened from a section's "Add task..." row: filed there, unless the
+      // task went to another project (a section belongs to one).
+      ...(defaults.sectionId && form.projectId && form.projectId === (defaults.projectId || lockedProjectId) ? { sectionId: defaults.sectionId } : {}),
     };
     try {
-      let parentId = taskId;
-      let created = null;
-      if (isEdit) {
-        // quiet: the catch below says what went wrong - once, not once here
-        // and once more from the store.
-        await updateTask(taskId, core, { quiet: true });
-        const kept = subtasks.filter((s) => s.id).map((s) => s.id);
-        for (const t of tasks.filter((t) => t.parentTaskId === taskId)) if (listedSubtaskIds.has(t.id) && !kept.includes(t.id)) await deleteTask(t.id).catch(() => {});
-        for (const s of subtasks) if (s.id) { if (store.taskById[s.id]?.title !== s.title) await updateTask(s.id, { title: s.title }).catch(() => {}); }
-      } else {
-        // Made from another record (a form entry, a recurring expense): its From line.
-        created = await createTask(defaults.originRef ? { ...core, originRef: defaults.originRef } : core);
-        parentId = created.id;
-      }
+      // Made from another record (a form entry, a recurring expense): its From line.
+      const created = await createTask(defaults.originRef ? { ...core, originRef: defaults.originRef } : core);
+      const parentId = created.id;
       // A subtask still in the add box (typed, Enter not pressed) is saved
       // with the rest - it used to be dropped without a word.
       const typedSubtask = subtaskInput.trim();
-      const newSubtasks = [...subtasks.filter((s) => !s.id), ...(typedSubtask ? [{ title: typedSubtask }] : [])];
-      for (const s of newSubtasks) await createTask({ title: s.title, parentTaskId: parentId, projectId: form.projectId || '', teamId: form.teamId || '', followerIds: form.followerIds, status: 'not_started', priority: 'medium', type: 'task' }).catch(() => {});
+      const newSubtasks = [...subtasks, ...(typedSubtask ? [{ title: typedSubtask }] : [])];
+      const notAdded = [];
+      for (const s of newSubtasks) await createTask({ title: s.title, parentTaskId: parentId, projectId: form.projectId || '', teamId: form.teamId || '', followerIds: form.followerIds, status: 'not_started', priority: 'medium', type: 'task' })
+        .catch((e) => { notAdded.push({ title: s.title, error: e?.message || '' }); });
       const notAttached = await uploadFilesToTask(parentId, attachments);
       // Pictures pasted into the description are inline until the task exists;
       // now that it does, file them as attachments and point the description
@@ -344,10 +315,11 @@ export default function CreateTaskModal({ onClose, defaults = {}, taskId, locked
       // them inline all along, and the saved description still shows them.
       const desc = await externalizeInlineImages(core.description, (f) => uploadTaskAttachment(parentId, f));
       if (desc !== (core.description || '')) await updateTask(parentId, { description: desc }).catch(() => {});
-      // The task itself saved, so the form closes either way - but a file
-      // that did not attach is named, never dropped without a word.
-      if (notAttached.length) dialog.alert(notAttachedText(notAttached, isEdit ? 'saved' : 'created'), { title: 'Some Files Did Not Attach' });
-      finish.current = () => { if (created) onCreated?.(created); onClose(true); };
+      // The task itself saved, so the form closes either way - but a subtask or
+      // a file that did not make it is named, never dropped without a word.
+      const lost = [notAdded.length && notAddedText(notAdded), notAttached.length && notAttachedText(notAttached)].filter(Boolean);
+      if (lost.length) dialog.alert(lost.join('\n\n'), { title: !notAttached.length ? 'Some Subtasks Were Not Added' : !notAdded.length ? 'Some Files Did Not Attach' : 'Some Things Were Not Added' });
+      finish.current = () => { onCreated?.(created); onClose(true); };
       setLanded(true);
     } catch (e) { dialog.alert(`Could not save task: ${e.message || e}`); setBusy(false); }
   };
@@ -361,18 +333,15 @@ export default function CreateTaskModal({ onClose, defaults = {}, taskId, locked
     <div style={field}>
       <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}>
         <label style={label}>Title <span style={{ color: NX.redInk }}>*</span></label>
-        {!isEdit && (
-          <button type="button" onClick={() => setSeveral({ text: form.title, source: 'typed' })} title="Add several tasks at once, one per line"
-            style={{ ...btn('ghost'), padding: '0 2px', fontSize: 12, fontWeight: 600, color: NX.primaryInk, marginBottom: 5 }}><ListChecks size={13} /> Add Several</button>
-        )}
+        <button type="button" onClick={() => setSeveral({ text: form.title, source: 'typed' })} title="Add several tasks at once, one per line"
+          style={{ ...btn('ghost'), padding: '0 2px', fontSize: 12, fontWeight: 600, color: NX.primaryInk, marginBottom: 5 }}><ListChecks size={13} /> Add Several</button>
       </div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
         <input ref={titleRef} autoFocus={!phoneForm} value={form.title} onChange={(e) => set('title', e.target.value)} placeholder="What needs to be done?"
-          aria-label="Title" style={{ ...input, flex: 1, minWidth: 0, ...(tried && !isEdit && !form.title.trim() ? { borderColor: NX.red } : null) }}
+          aria-label="Title" style={{ ...input, flex: 1, minWidth: 0, ...(tried && !form.title.trim() ? { borderColor: NX.red } : null) }}
           onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) submit(); }}
           // A list on the clipboard (two or more lines) is many tasks: Add Several takes it.
           onPaste={(e) => {
-            if (isEdit) return;
             const list = pastedTaskList(e);
             // Text already typed in the box stays, as the first line.
             if (list) { e.preventDefault(); setSeveral({ text: form.title.trim() ? `${form.title.trim()}\n${list}` : list, source: 'paste' }); }
@@ -380,14 +349,12 @@ export default function CreateTaskModal({ onClose, defaults = {}, taskId, locked
         {/* A phone has Say It and the keyboard's own microphone; one mic is enough. */}
         {!phoneForm && <DictateButton target={titleRef} title="Dictate the Title" />}
       </div>
-      {/* Say It fills a NEW task from one sentence; an edit keeps its fields. */}
-      {!isEdit && (
-        <div style={{ marginTop: 8 }}>
-          <SayIt people={people} myEmail={myEmail}
-            snapshot={() => ({ title: form.title, dueOn: form.dueOn, priority: form.priority, assigneeIds: form.assigneeIds })}
-            onFill={(v) => setForm((f) => ({ ...f, title: v.title, dueOn: v.dueOn, priority: v.priority, assigneeIds: v.assigneeIds }))} />
-        </div>
-      )}
+      {/* Say It fills the form from one sentence. */}
+      <div style={{ marginTop: 8 }}>
+        <SayIt people={people} myEmail={myEmail}
+          snapshot={() => ({ title: form.title, dueOn: form.dueOn, priority: form.priority, assigneeIds: form.assigneeIds })}
+          onFill={(v) => setForm((f) => ({ ...f, title: v.title, dueOn: v.dueOn, priority: v.priority, assigneeIds: v.assigneeIds }))} />
+      </div>
     </div>
   );
   const descriptionField = (
@@ -418,8 +385,8 @@ export default function CreateTaskModal({ onClose, defaults = {}, taskId, locked
         projects={projects} teams={teams} myEmail={myEmail}
         value={form.projectId}
         invalid={missing.includes('project')}
-        allowNone={isEdit} noneLabel="No project"
-        placeholder={isEdit ? 'No project' : 'Select a project…'}
+        allowNone={false}
+        placeholder="Select a project…"
         onCreateNew={() => setCreatingProject(true)}
         onChange={(pid) => {
           // Pre-fill Team from the project when there's exactly one
@@ -443,7 +410,7 @@ export default function CreateTaskModal({ onClose, defaults = {}, taskId, locked
   );
   const assigneeField = (
     <div style={field}>
-      <label style={label}>Assignee {!isEdit && req}</label>
+      <label style={label}>Assignee {req}</label>
       <div style={{ borderRadius: 8, ...missStyle('assignee'), ...(showMissing('assignee') ? { border: `1px solid ${NX.red}` } : {}) }}>
         {/* Multi: several people can hold one task. The first is the
             primary (what a single-avatar surface shows), and any of them
@@ -469,7 +436,7 @@ export default function CreateTaskModal({ onClose, defaults = {}, taskId, locked
   // its rule (Sagar, Oct 13 2026).
   const dueField = (
     <div style={field}>
-      <label style={label}>Due Date {!isEdit && req}</label>
+      <label style={label}>Due Date {req}</label>
       <DateField value={form.dueOn} onChange={(v) => set('dueOn', v || '')} noPast quick placeholder="Pick a date" style={{ ...input, ...missStyle('due') }} />
     </div>
   );
@@ -548,8 +515,9 @@ export default function CreateTaskModal({ onClose, defaults = {}, taskId, locked
           <div style={field}>
             <label style={label}>Every</label>
             <div style={{ display: 'flex', gap: 8 }}>
-              <input type="number" min="1" step="1" value={form.recurInterval}
-                onChange={(e) => setRecur({ recurInterval: e.target.value })} style={{ ...input, width: 70 }} />
+              <input type="number" min="1" max={MAX_INTERVAL} step="1" value={form.recurInterval} aria-label="Repeat every"
+                onChange={(e) => setRecur({ recurInterval: e.target.value })}
+                onBlur={() => { if (String(form.recurInterval) !== String(clampInterval(form.recurInterval))) setRecur({ recurInterval: clampInterval(form.recurInterval) }); }} style={{ ...input, width: 70 }} />
               <select value={form.recurUnit} onChange={(e) => setRecur({ recurUnit: e.target.value })} style={sel}>
                 <option value="day">Day{Number(form.recurInterval) === 1 ? '' : 's'}</option>
                 <option value="week">Week{Number(form.recurInterval) === 1 ? '' : 's'}</option>
@@ -616,8 +584,7 @@ export default function CreateTaskModal({ onClose, defaults = {}, taskId, locked
       )}
     </>
   );
-  // Only where the project tracks time, or the task being edited already has
-  // time on it (Oct 13 2026; taskTracksTime).
+  // Only where the project tracks time (Oct 13 2026; taskTracksTime).
   const estimateField = showEstimate ? (
     <div style={field}>
       <label style={label}>Estimated Time</label>
@@ -664,7 +631,7 @@ export default function CreateTaskModal({ onClose, defaults = {}, taskId, locked
       <label style={label}>Subtasks</label>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
         {subtasks.map((s, i) => (
-          <div key={s.id ?? `new-${i}`} style={{ display: 'flex', alignItems: 'center', gap: 8, border: `1px solid ${NX.border}`, borderRadius: 8, padding: '6px 10px', fontSize: 13 }}>
+          <div key={`new-${i}`} style={{ display: 'flex', alignItems: 'center', gap: 8, border: `1px solid ${NX.border}`, borderRadius: 8, padding: '6px 10px', fontSize: 13 }}>
             <CircleCheck size={15} style={{ color: NX.faint }} /><span style={{ flex: 1 }}>{s.title}</span>
             <button onClick={() => setSubtasks((arr) => arr.filter((_, x) => x !== i))} aria-label={`Remove subtask ${s.title}`} title="Remove Subtask" style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: NX.faint, display: 'flex' }}><X size={13} /></button>
           </div>
@@ -704,8 +671,7 @@ export default function CreateTaskModal({ onClose, defaults = {}, taskId, locked
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
         {attachmentList}
         <button type="button" onClick={() => fileRef.current?.click()} style={{ ...btn('outline'), fontSize: 12, padding: '6px 10px' }}><Paperclip size={13} /> Attach File</button>
-        {/* A phone has it in the footer. */}
-        {!isMobile && <VoiceNoteButton onFile={(f) => onFiles([f])} onRecordingChange={setVoiceRec} />}
+        <VoiceNoteButton onFile={(f) => onFiles([f])} onRecordingChange={setVoiceRec} />
         <span style={{ fontSize: 11, color: NX.faint }}>or press Ctrl+V to paste a screenshot</span>
       </div>
     </div>
@@ -771,15 +737,14 @@ export default function CreateTaskModal({ onClose, defaults = {}, taskId, locked
       <LoadingButton title={voiceRec ? STOP_VOICE_FIRST : missing.length || missingFields.length ? `Fill in the required fields (marked *)${missingFields.length ? ` - ${missingFields.map((f) => f.name).join(', ')}` : ''}` : undefined}
         className="" style={{ ...btn('primary'), opacity: voiceRec ? 0.6 : 1 }} onClick={submit} disabled={busy || voiceRec || landed}
         busy={busy && !landed} done={landed} onDone={() => close(true)}
-        icon={isEdit ? <Save size={15} /> : <Plus size={15} />}
-        busyLabel={isEdit ? 'Saving…' : 'Creating…'} doneLabel={isEdit ? 'Saved' : 'Created'}>
-        {isEdit ? 'Save Changes' : 'Create Task'}
+        icon={<Plus size={15} />} busyLabel="Creating…" doneLabel="Created">
+        Create Task
       </LoadingButton>
     </>
   );
 
   return (
-    <Modal title={isEdit ? 'Edit Task' : 'New Task'} onClose={() => close(false)}
+    <Modal title="New Task" onClose={() => close(false)}
       isDirty={dirty && !landed} onSave={canSubmit ? submit : undefined} footer={footer}>
       {fileInputs}
       {phoneForm ? (
@@ -798,6 +763,8 @@ export default function CreateTaskModal({ onClose, defaults = {}, taskId, locked
               return (
                 <section key={g.key} style={{ border: `1px solid ${bad ? NX.red : NX.border}`, borderRadius: 14, background: NX.surface }}>
                   <button type="button" aria-expanded={openNow} onClick={() => toggleGroup(g.key)}
+                    // Folding it away would throw the voice note recording in it away.
+                    disabled={g.key === 'more' && openNow && voiceRec}
                     style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', minHeight: 54, padding: '0 14px', border: 'none', background: 'transparent', cursor: 'pointer', fontFamily: FONT, textAlign: 'left', color: NX.ink }}>
                     <span style={{ fontSize: 15, fontWeight: 600, flexShrink: 0 }}>{g.title}</span>
                     <span style={{ flex: 1, minWidth: 0, textAlign: 'right', fontSize: 13, color: bad ? NX.redInk : g.need ? NX.dim : NX.dim, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{g.summary}</span>
@@ -853,6 +820,7 @@ export default function CreateTaskModal({ onClose, defaults = {}, taskId, locked
           defaults={{ text: several.text, source: several.source, fromForm: true,
             projectId: lockedProjectId || form.projectId || '', lockedProjectId, assigneeIds: form.assigneeIds,
             dueOn: form.dueOn || '', startOn: form.startOn || '', priority: form.priority, status: form.recurFreq !== 'none' ? '' : form.status,
+            sectionId: form.projectId === (defaults.projectId || lockedProjectId) ? defaults.sectionId : '',
             tags: form.labels, teamId: form.teamId || '', customFieldValues: form.customFieldValues }}
           onClose={(added) => { setSeveral(null); if (added) onClose(true); }} />
       )}

@@ -1118,5 +1118,164 @@ class LostWriteTests(_Case):
         self.assertEqual(save(crew=""), {})
 
 
+class CreateIsCheckedTests(_Case):
+    """01/01/2027, the Tasks review: what an edit refuses, a create took."""
+    def refused(self, **kw):
+        with self.assertRaises(HTTPException) as e:
+            self._create(**kw)
+        self.db.rollback()
+        return e.exception.status_code
+
+    def test_nothing_is_made_under_a_binned_or_missing_parent_or_project(self):
+        top = self._add("Private", access_level="restricted")
+        self.db.add(models.TaskProject(id="gone", name="Gone", access_level="restricted", deleted_at=now_iso()))
+        self.db.commit()
+        delete_task(top.id, BackgroundTasks(), user=BOSS, db=self.db)
+        before = self.db.query(models.Task).count()
+        self.assertEqual(self.refused(parent_task_id=top.id), 422)
+        self.assertEqual(self.refused(parent_task_id="nope"), 422)
+        self.assertEqual(self.refused(project_id="gone"), 404)
+        self.assertEqual(self.refused(project_id="nope"), 404)
+        self.assertEqual(self.db.query(models.Task).count(), before)
+
+    def test_a_parent_or_project_binned_while_we_waited_refuses_too(self):
+        from unittest import mock
+        from routers import tasks as T
+        top = self._add("Top")
+        self.db.add(models.TaskProject(id="px", name="P", access_level="org"))
+        self.db.commit()
+        real = T._lock_task_rows
+
+        def binned_first(db, ids, **kw):
+            other = database.SessionLocal()
+            stamp = now_iso()
+            other.query(models.Task).filter(models.Task.id == top.id).update({"deleted_at": stamp})
+            other.query(models.TaskProject).filter(models.TaskProject.id == "px").update({"deleted_at": stamp})
+            other.commit()
+            other.close()
+            return real(db, ids, **kw)
+        with mock.patch.object(T, "_lock_task_rows", binned_first):
+            self.assertEqual(self.refused(parent_task_id=top.id), 422)
+            self.assertIn(self.refused(project_id="px"), (404, 422))
+
+    def test_subtasks_nest_twenty_levels_and_no_more(self):
+        pid = self._create(title="0")["id"]
+        for i in range(1, 21):
+            pid = self._create(title=str(i), parent_task_id=pid)["id"]
+        self.assertEqual(self.refused(title="21", parent_task_id=pid), 422)
+
+    def test_import_keeps_the_same_depth(self):
+        from routers.tasks import import_tasks, TaskImportBody
+        rows = [{"row": i + 2, "title": f"L{i}", **({"parent": str(i + 1)} if i else {})} for i in range(23)]
+        out = import_tasks(TaskImportBody(rows=rows, source="typed", dry_run=True), BackgroundTasks(), user=BOSS, db=self.db)
+        self.assertEqual([e["row"] for e in out["errors"]], [23, 24])
+
+    def test_a_repeated_id_is_409_never_a_500(self):
+        made = self._create(id="from-the-phone", title="Once")
+        self.assertEqual(made["id"], "from-the-phone")
+        self.assertEqual(self.refused(id="from-the-phone", title="Twice"), 409)
+        delete_task("from-the-phone", BackgroundTasks(), user=BOSS, db=self.db)
+        self.assertEqual(self.refused(id="from-the-phone", title="Twice"), 409)
+        # ...and when the first one commits while this one is on its way.
+        from unittest import mock
+        from routers import tasks as T
+        real = T._next_code
+
+        def first(db):
+            if self.db.query(models.Task).filter(models.Task.id == "raced").count() == 0:
+                with mock.patch.object(T, "_next_code", lambda _db: "T-other"):
+                    other = database.SessionLocal()
+                    create_task(TaskCreate(id="raced", title="First"), BackgroundTasks(), user=BOSS, db=other)
+                    other.close()
+            return real(db)
+        with mock.patch.object(T, "_next_code", first):
+            self.assertEqual(self.refused(id="raced", title="Second"), 409)
+        self.assertEqual(self._row("raced").title, "First")
+
+    def test_a_dependency_named_at_create_reads_the_same_from_both_ends(self):
+        a, b = self._add("A"), self._add("B")
+        t = self._create(title="Middle", blocked_by_ids=[a.id], blocking_ids=[b.id])
+        self.assertEqual(self._row(a.id).blocking_ids, [t["id"]])
+        self.assertEqual(self._row(b.id).blocked_by_ids, [t["id"]])
+        # A before and after the same task can never be finished.
+        self.assertEqual(self.refused(title="Loop", blocked_by_ids=[a.id], blocking_ids=[a.id]), 422)
+        self.assertEqual(self.refused(title="Loop", blocked_by_ids=[b.id], blocking_ids=[a.id]), 422)
+
+
+class DeadBlockerTests(_Case):
+    """01/01/2027, the Tasks review: a binned subtask stayed on the lists of
+    the tasks it blocked, and adding another blocker was then refused."""
+    def setUp(self):
+        super().setUp()
+        self.top = self._add("Top")
+        self.sub = self._add("Sub", parent_task_id=self.top.id)
+        self.x = self._add("X", blocked_by_ids=[self.sub.id])
+        self.y = self._add("Y", blocking_ids=[self.sub.id])
+        self.sub.blocking_ids, self.sub.blocked_by_ids = [self.x.id], [self.y.id]
+        self.top.subtask_ids = [self.sub.id]
+        self.db.commit()
+
+    def test_deleting_a_parent_releases_what_its_subtasks_blocked(self):
+        delete_task(self.top.id, BackgroundTasks(), user=BOSS, db=self.db)
+        self.assertEqual((self._row(self.x.id).blocked_by_ids, self._row(self.y.id).blocking_ids), ([], []))
+        restore_task(self.top.id, user=BOSS, db=self.db)
+        self.assertEqual(self._row(self.y.id).blocking_ids, [self.sub.id])       # as a restore has always done
+        self.assertEqual(self._row(self.x.id).blocked_by_ids, [])                # released stays released
+
+    def test_a_subtask_added_while_the_delete_waited_goes_too(self):
+        from unittest import mock
+        from routers import tasks as T
+        real, once = T._lock_task_rows, [1]
+
+        def lock(db, ids, **kw):
+            if once:
+                once.pop()
+                other = database.SessionLocal()
+                create_task(TaskCreate(id="late", title="Late", parent_task_id=self.top.id), BackgroundTasks(), user=BOSS, db=other)
+                other.close()
+            return real(db, ids, **kw)
+        with mock.patch.object(T, "_lock_task_rows", lock):
+            delete_task(self.top.id, BackgroundTasks(), user=BOSS, db=self.db)
+        self.assertEqual((bool(self._row("late").deleted_at), self._row("late").deleted_with), (True, self.top.id))
+
+    def test_links_inside_the_deleted_tree_come_back_whole(self):
+        kid = self._add("Kid", parent_task_id=self.top.id, blocked_by_ids=[self.sub.id])
+        self.sub.blocking_ids = [self.x.id, kid.id]
+        self.top.subtask_ids = [self.sub.id, kid.id]
+        self.db.commit()
+        delete_task(self.top.id, BackgroundTasks(), user=BOSS, db=self.db)
+        restore_task(self.top.id, user=BOSS, db=self.db)
+        self.assertEqual((self._row(kid.id).blocked_by_ids, self._row(self.sub.id).blocking_ids), ([self.sub.id], [kid.id]))
+
+    def test_deleting_a_project_releases_tasks_outside_it(self):
+        self.db.add(models.TaskProject(id="dp", name="P", access_level="org", owner_email=BOSS["email"]))
+        self.top.project_id = "dp"
+        self.db.commit()
+        delete_project("dp", user=BOSS, db=self.db)
+        self.assertEqual((self._row(self.x.id).blocked_by_ids, self._row(self.y.id).blocking_ids), ([], []))
+
+    def test_an_edit_drops_ids_already_stored_that_are_gone(self):
+        self.sub.deleted_at = now_iso()               # older data: the link was never cleaned
+        self.db.commit()
+        update_task(self.x.id, TaskUpdate(blocked_by_ids=[self.sub.id, self.top.id]), BackgroundTasks(), user=BOSS, db=self.db)
+        self.assertEqual(self._row(self.x.id).blocked_by_ids, [self.top.id])
+        with self.assertRaises(HTTPException) as e:   # one that was never on it is still refused
+            update_task(self.x.id, TaskUpdate(blocked_by_ids=[self.top.id, "nope"]), BackgroundTasks(), user=BOSS, db=self.db)
+        self.assertEqual(e.exception.status_code, 422)
+
+
+class PreviewTests(_Case):
+    def test_a_hidden_task_cannot_be_named_to_read_its_dates(self):
+        from routers.tasks import schedule_preview, SchedulePreviewBody
+        hidden = self._add("Hidden", access_level="restricted", start_on="2027-03-01", due_on="2027-03-15")
+        mine = self._add("Mine", schedule_mode="auto", start_on="2026-10-01", due_on="2026-10-01")
+        with self.assertRaises(HTTPException) as e:
+            schedule_preview(mine.id, SchedulePreviewBody(blocked_by_ids=[hidden.id]), user=DEAN, db=self.db)
+        self.assertEqual(e.exception.status_code, 404)
+        self.db.rollback()
+        self.assertEqual(len(schedule_preview(mine.id, SchedulePreviewBody(blocked_by_ids=[hidden.id]), user=BOSS,
+                                              db=self.db)["moved"]), 1)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

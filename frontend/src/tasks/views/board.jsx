@@ -19,7 +19,7 @@ import {
   MoreHorizontal, Gauge, Rows3, ChevronDown, ListChecks, ArrowRightLeft, Check, CornerDownRight, ListTree,
   Columns3, Image as ImageIcon,
 } from 'lucide-react';
-import { useCanEditTask } from '../canEditTask';
+import { useCanEditTask, useTasksManager } from '../canEditTask';
 import { NX, FONT, btn, input as inputStyle, STATUS_META, STATUS_ORDER, PRIORITY_META } from '../theme';
 import { cfFieldId, taskFieldValue, fieldsForProject, taskAssignees, requiredFieldsFor, effectiveProjectId, withTaskFields, groupTasks, CUBBY_GROUP } from '../lib';
 import { useFlip } from '../../lib/motion';
@@ -95,6 +95,8 @@ export default function BoardView({
   // A read-only person sees the cards but cannot drag them or move them
   // between columns (Oct 22 2026) - the server refuses it anyway.
   const canEditTask = useCanEditTask(store);
+  // A column is a status: a manager's to add or delete, as the server has it.
+  const canManageColumns = useTasksManager();
   // Conditional row colors (Oct 22 2026): a card wears its rule's color as an
   // inset accent on its left edge - no tint on a card.
   const rowColors = useRowColorMap();
@@ -249,10 +251,8 @@ export default function BoardView({
 
   const deleteSection = (status) => dialog.confirm(`Delete "${statusMeta(status).label}"? Tasks in it move back to Not Started.`, {
     title: 'Delete Column?', hold: true, holdMs: HOLD_RECORD_MS, confirmText: 'Delete', doneText: 'Deleted',
-    onConfirm: async () => {
-      for (const t of visible.filter((x) => x.status === status)) store.setStatus(t.id, 'not_started');
-      await store.deleteCustomStatus(status);
-    },
+    // The server moves the tasks, every one of them, with the delete itself.
+    onConfirm: () => store.deleteCustomStatus(status),
   });
 
   // Swimlane rows - derived from the visible tasks so no people directory needed.
@@ -487,8 +487,10 @@ export default function BoardView({
               <MoveToMenu groups={moveGroups(t)} title={t.title} what={colKind === 'status' ? 'status' : 'column'} />
             )}
             <button onClick={(e) => { e.stopPropagation(); onOpen(t.id); }} onMouseDown={(e) => e.stopPropagation()} title="More Actions" aria-label="More Actions" style={{ ...btn('ghost'), padding: 3, color: NX.faint }}><MoreHorizontal size={15} /></button>
-            <button onClick={(e) => { e.stopPropagation(); store.toggleComplete(t); }} onMouseDown={(e) => e.stopPropagation()}
-              aria-label={t.completed ? 'Mark Incomplete' : 'Mark Complete'} title={t.completed ? 'Mark Incomplete' : 'Mark Complete'} style={{ ...btn('ghost'), padding: 0, color: t.completed ? NX.green : NX.faint }}>{t.completed ? <CheckCircle2 size={15} /> : <Circle size={15} />}</button>
+            {editable ? (
+              <button onClick={(e) => { e.stopPropagation(); store.toggleComplete(t); }} onMouseDown={(e) => e.stopPropagation()}
+                aria-label={t.completed ? 'Mark Incomplete' : 'Mark Complete'} title={t.completed ? 'Mark Incomplete' : 'Mark Complete'} style={{ ...btn('ghost'), padding: 0, color: t.completed ? NX.green : NX.faint }}>{t.completed ? <CheckCircle2 size={15} /> : <Circle size={15} />}</button>
+            ) : t.completed && <span title="Completed" style={{ display: 'inline-flex', color: NX.green }}><CheckCircle2 size={15} /></span>}
           </div>
         </div>
         <div style={{ marginTop: 8, fontSize: 13, fontWeight: 600, color: t.completed ? NX.faint : NX.ink, textDecoration: t.completed ? 'line-through' : 'none', ...boldTitleStyle(rc, t.completed) }}>{t.title}</div>
@@ -562,7 +564,7 @@ export default function BoardView({
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 1, flexShrink: 0 }}>
           {isStatus && <WipMenu limit={limit} onSet={(v) => setLimit(col.key, v)} />}
-          {isStatus && customStatusIds.has(col.key) && (
+          {isStatus && canManageColumns && customStatusIds.has(col.key) && (
             <button onClick={() => deleteSection(col.key)} title="Delete Column" style={{ ...btn('ghost'), padding: 4, color: NX.faint }}><Trash2 size={14} /></button>
           )}
           {/* With swimlanes each lane's cell has its own Add. */}
@@ -659,7 +661,7 @@ export default function BoardView({
         <>
         <div className="nx-scroll" data-testid="board-columns" style={{ display: 'flex', alignItems: 'flex-start', gap: 16, flex: 1, minHeight: 0, overflowX: 'auto', paddingBottom: 4 }}>
           {boardColumns(own)}
-          {colKind === 'status' && <AddSectionColumn {...{ addingSection, setAddingSection, sectionName, setSectionName, createSection }} />}
+          {colKind === 'status' && canManageColumns && <AddSectionColumn {...{ addingSection, setAddingSection, sectionName, setSectionName, createSection }} />}
         </div>
         {inCubby.size > 0 && (
           <>

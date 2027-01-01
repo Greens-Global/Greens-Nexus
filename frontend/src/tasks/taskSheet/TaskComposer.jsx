@@ -13,7 +13,8 @@ import { forwardRef, useEffect, useRef, useState } from 'react';
 import { AudioLines, Mic, Paperclip, Square, Type, X } from 'lucide-react';
 import { NX, btn } from '../theme';
 import { usePeople } from '../components';
-import RichDescription, { isEmptyDoc } from '../RichDescription';
+import RichDescription from '../RichDescription';
+import { isBlankDoc } from '../lib';
 import AnchoredMenu from '../../components/AnchoredMenu';
 import LoadingButton, { usePressed } from '../../ui/LoadingButton';
 import { canDictate, canRecord, clock, useVoiceRecorder, STOP_VOICE_FIRST } from '../../lib/voice';
@@ -24,6 +25,8 @@ import {
 
 const TaskComposer = forwardRef(function TaskComposer({ task, addComment, onPosted, reloadAttachments, canComment = true, notReached = '' }, ref) {
   const { body, setBody, pending, setPending, clear: clearComment, restore } = useCommentDraft(task.id);
+  // A picture or a file is a comment without a word.
+  const blank = isBlankDoc(body) && !pending.length;
   const people = usePeople();
   const [busy, setBusy] = useState(false);
   // Why the comment did not post - said under the box, the words stay in it.
@@ -62,7 +65,7 @@ const TaskComposer = forwardRef(function TaskComposer({ task, addComment, onPost
   const submit = async () => {
     // Ctrl+Enter mid-recording waits too, or the note would ride on the next
     // comment once Stop is pressed.
-    if (isEmptyDoc(body) || busy || voiceRec) return;
+    if (blank || busy || voiceRec) return;
     pressed.press('post');
     setBusy(true);
     setPosted(false);
@@ -94,7 +97,7 @@ const TaskComposer = forwardRef(function TaskComposer({ task, addComment, onPost
       </div>
     );
   }
-  const off = isEmptyDoc(body) || busy || voiceRec;
+  const off = blank || busy || voiceRec;
   return (
     <div className="tsk-compw" data-testid="task-composer" ref={ref}>
       <div className="tsk-comp">
