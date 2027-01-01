@@ -401,7 +401,10 @@ MODULE_API_PREFIXES = {
     "employee-tracking":  ("/timeclock",),   # its endpoints self-gate on the tracking grant
     "myhr":               ("/myhr",),
     "manager-dashboard":  ("/dashboard",),
-    "tasks":              ("/task",),        # /tasks, /task-tickets, /task-projects, /task-* family
+    # /tasks, /task-tickets, /task-projects, /task-* family. /mail-actions/ is the
+    # buttons in a task email (routers/mail_actions.py): they act through the
+    # same task code, sight and role checks as the app.
+    "tasks":              ("/task", "/mail-actions/"),
     "tickets":            ("/task",),
     "support":            ("/task", "/help-center"),   # Support raises/reads the caller's own tickets; Ask Nexus, Known Issues, feedback
     "sop":                ("/kb", "/knowledge-base", "/sop-updates", "/lms-"),

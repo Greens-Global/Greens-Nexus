@@ -196,11 +196,12 @@ def _perform(request: Request, db, *, user: dict, task_id: str, action: str, tex
         return "Marked complete" if want_done else "Reopened"
     if action == "status":
         t = db.query(models.Task).filter(models.Task.id == task_id).first()
-        valid = {k for k, _ in tma.status_options(db, getattr(t, "project_id", "") or "")}
+        options = tma.status_options(db, getattr(t, "project_id", "") or "", for_email=user["email"])
+        valid = {k for k, _ in options}
         if text not in valid:
             raise HTTPException(422, "Pick a status from the list.")
         tasks_router.update_task(task_id, tasks_router.TaskUpdate(status=text), bt, user=user, db=db)
-        label = tma.status_label(text, tma.status_options(db, getattr(t, "project_id", "") or ""))
+        label = tma.status_label(text, options)
         return f"Status changed to {label}"
     if action == "react":
         if text not in tma.REACTION_EMOJIS:
@@ -292,7 +293,7 @@ def _fresh_card(db, task_id: str, recipient: str, token: str, outcome: str) -> d
     import task_notify
     t = db.query(models.Task).filter(models.Task.id == task_id).first()
     ctx = task_notify._task_context(db, t, recipient) if t else {"id": task_id, "title": "Task"}
-    opts = tma.status_options(db, getattr(t, "project_id", "") or "")
+    opts = tma.status_options(db, getattr(t, "project_id", "") or "", for_email=recipient)
     return tma.build_card(t=ctx, event_type="assigned", token=token, options=opts, outcome=outcome)
 
 
@@ -380,23 +381,23 @@ def _closed_page(e: HTTPException) -> HTMLResponse:
 _RECENT_COMMENTS = 5
 
 
-def _recent_comments_html(db, t) -> str:
+def _recent_comments_html(db, t, reader: str) -> str:
     """The task's latest comments, newest last, above the Comment / Reply box
     (Oct 6) - so the person answers the conversation instead of commenting
-    blind. Internal notes stay out, as they do in every email."""
+    blind. Internal notes stay out, as they do in every email. Each is dated
+    by `reader`'s own day."""
     rows = (db.query(models.TaskComment)
             .filter(models.TaskComment.task_id == t.id, models.TaskComment.internal == False)  # noqa: E712
             .order_by(models.TaskComment.created_at.desc()).limit(_RECENT_COMMENTS).all())
     if not rows:
         return ("<p style='margin:0 0 14px;font-size:13px;color:#6b7280'>No comments yet - "
                 "yours will be the first.</p>")
-    from datetime import datetime
+    import item_due
+    from task_notify import _event_day
+    zone = item_due.zone_for(db, reader)
     items = []
     for c in reversed(rows):
-        try:
-            when = datetime.strptime((c.created_at or "")[:10], "%Y-%m-%d").strftime("%m/%d/%Y")
-        except ValueError:
-            when = ""
+        when = _event_day(c.created_at, zone) if c.created_at else ""
         items.append(
             "<div style='padding:9px 0;border-top:1px solid #eef0f2'>"
             f"<div style='font-size:12.5px;color:#6b7280'><b style='color:#111827'>{escape(_name(db, c.author_email or ''))}</b>"
@@ -444,12 +445,12 @@ def action_page(token: str = "", do: str = "comment", request: Request = None):
                         f"<div>{btns}</div>")
         field, submit = "", _PAGE_TITLES[do]
         if do in ("comment", "reply"):
-            field = _recent_comments_html(db, t) + ("<textarea name='text' rows='5' required autofocus style='width:100%;box-sizing:border-box;"
+            field = _recent_comments_html(db, t, info["recipient"]) + ("<textarea name='text' rows='5' required autofocus style='width:100%;box-sizing:border-box;"
                      "border:1px solid #d1d5db;border-radius:8px;padding:10px;font:inherit;font-size:14px'"
                      f" placeholder='{'Write a reply…' if do == 'reply' else 'Write a comment…'}'></textarea>")
         elif do == "status":
             opts = "".join(f"<option value='{escape(k)}'{' selected' if k == t.status else ''}>{escape(v)}</option>"
-                           for k, v in tma.status_options(db, t.project_id or ""))
+                           for k, v in tma.status_options(db, t.project_id or "", for_email=info["recipient"]))
             field = ("<select name='text' style='width:100%;border:1px solid #d1d5db;border-radius:8px;"
                      f"padding:9px;font:inherit;font-size:14px'>{opts}</select>")
         elif do == "mute":

@@ -2537,7 +2537,7 @@ def outlook_card(db: Session, email: str, first_name: str, sections: dict, brief
         weekday_date=f"{_d.strftime('%A')}, {_d.strftime('%m/%d/%Y')}",
         briefing_date=briefing_date, since_iso=since_iso, logo_url=logo_url, app_url=base,
         view_urls={m: f"{base}{path}" for m, path in _MODULE_VIEW_URL.items()},
-        status_options=lambda project_id: task_mail_actions.status_options(db, project_id),
+        status_options=lambda project_id: task_mail_actions.status_options(db, project_id, for_email=email),
         outcome=outcome, refresh_token=briefing_mail_actions.refresh_token(email))
 
 

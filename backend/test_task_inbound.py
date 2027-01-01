@@ -738,6 +738,104 @@ class StorageNamingTests(unittest.TestCase):
                 self.assertNotIn("\\", safe)
                 self.assertNotIn("..", safe)
 
+class UnmatchedReplyTests(_MailboxCase):
+    """Most Nexus emails leave from this mailbox with no Reply-To, so a reply
+    to one comes here and fits no task (December 2026: eleven to "Passwords -
+    Expired"). One of our own people is told once, by a bell."""
+
+    def setUp(self):
+        super().setUp()
+        self.db.query(models.NexusNotification).delete()
+        self.db.commit()
+
+    def _reply(self, **kw):
+        kw.setdefault("subject", "RE: Passwords - Expired")
+        kw.setdefault("headers", {"In-Reply-To": "<not-ours@x>"})
+        kw.setdefault("body", "<div>I changed it.</div>")
+        kw.setdefault("conversation", "thread-1")
+        status = inbound.ingest_message(self.db, CFG, _msg(**kw))
+        return status, self.db.query(models.NexusNotification).all()
+
+    def test_the_sender_is_told_where_to_go(self):
+        status, [n] = self._reply()
+        self.assertEqual((status, self._row().status), ("rejected", "rejected"))
+        self.assertEqual((n.recipient, n.title), (SENDER, "Your Email Reply Was Not Delivered"))
+        self.assertIn('"Passwords - Expired"', n.body)
+        self.assertIn('"view": "credvault"', n.action)
+        self.assertNotIn("pump", n.body)
+        self.assertEqual(self.db.query(models.TaskNotification).count(), 0)
+
+    def test_once_a_thread(self):
+        self._reply()
+        self.assertEqual(len(self._reply()[1]), 1)
+        self.assertEqual(len(self._reply(conversation="thread-2")[1]), 2)
+
+    def test_the_relay_address_is_the_same_person(self):
+        self.assertEqual([n.recipient for n in self._reply(sender=RELAY)[1]], [SENDER])
+
+    def test_nobody_else_is_told_anything(self):
+        emp = self.db.query(models.NexusEmployee).filter_by(work_email=SENDER).one()
+        cases = {"a stranger": dict(sender="who@else.com"),
+                 "an auto reply": dict(headers={"Auto-Submitted": "auto-replied", "In-Reply-To": "<a@x>"}),
+                 "a failed sender": dict(headers={"Authentication-Results": "dmarc=fail", "In-Reply-To": "<a@x>"}),
+                 "a new email": dict(subject="Hello", headers={}),
+                 "nothing written": dict(body="<div></div>"),
+                 }
+        for name, kw in cases.items():
+            self.assertEqual(self._reply(**kw)[1], [], name)
+        for name, fields in {"a guest": {"identity_type": "external"}, "someone who left": {"identity_type": "internal", "status": "offboarded"}}.items():
+            for k, v in fields.items():
+                setattr(emp, k, v)
+            self.db.commit()
+            self.assertEqual(self._reply()[1], [], name)
+
+    def test_mail_we_were_only_copied_on_is_not_a_reply_to_us(self):
+        msg = _msg(subject="Re: Lunch", to=["neil@greensglobal.com"], headers={"In-Reply-To": "<a@x>"}, body="<div>ok</div>")
+        msg["ccRecipients"] = [{"emailAddress": {"address": MAILBOX}}]
+        inbound.ingest_message(self.db, CFG, msg)
+        self.assertEqual(self.db.query(models.NexusNotification).count(), 0)
+
+
+class DrainTests(_MailboxCase):
+    def setUp(self):
+        super().setUp()
+        task_notify.save_settings(self.db, {"inboundEnabled": True, "inboundMailbox": MAILBOX}, "test")
+        self._saved = (inbound.list_unread, inbound.get_message, inbound.mark_handled)
+        self.handled = []
+        inbound.mark_handled = lambda mailbox, mid: self.handled.append(mid)
+
+    def tearDown(self):
+        inbound.list_unread, inbound.get_message, inbound.mark_handled = self._saved
+        task_notify.save_settings(self.db, {"inboundEnabled": False}, "test")
+        super().tearDown()
+
+    def _drain(self, *msgs):
+        box = {m["id"]: m for m in msgs}
+        inbound.list_unread = lambda mailbox: [{"id": i} for i in box]
+        inbound.get_message = lambda mailbox, mid: box[mid]
+        return inbound.drain_once(self.db)
+
+    def test_a_subject_the_database_refuses_is_still_judged(self):
+        bad = _msg(subject="Broken \ud83d\x00 subject", sender="who@else.com")
+        counts = self._drain(bad, self._reply_to_task())
+        self.assertEqual((counts["rejected"], counts["posted"], counts["failed"]), (1, 1, 0))
+        self.assertIn("Broken  subject", [r.subject for r in self.db.query(models.TaskInboundEmail)])
+        self.assertEqual(len(self.handled), 2)
+
+    def test_one_failed_save_does_not_cost_the_messages_after_it(self):
+        real = inbound.ingest_message
+
+        def ingest(db, cfg, msg):
+            if msg["subject"] == "breaks":
+                for _ in range(2):
+                    db.add(models.TaskInboundEmail(id=gen_id(), internet_message_id="<twice>"))
+                db.commit()
+            return real(db, cfg, msg)
+        inbound.ingest_message = ingest
+        self.addCleanup(setattr, inbound, "ingest_message", real)
+        counts = self._drain(_msg(subject="breaks"), self._reply_to_task())
+        self.assertEqual((counts["failed"], counts["posted"]), (1, 1))
+
 
 if __name__ == "__main__":
     unittest.main()

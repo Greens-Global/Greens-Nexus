@@ -5561,6 +5561,12 @@ def delete_comment(comment_id: str, user: dict = Depends(get_current_user),
         # standalone task the role check above admitted anyone. After the
         # role checks so their 403s stand.
         raise HTTPException(404, "Task not found")
+    # Locked and read again before its list is rebuilt: a comment posted at the
+    # same moment (create_comment takes the same lock) was dropped from it.
+    try:
+        db.refresh(t, with_for_update=True)
+    except InvalidRequestError:        # purged while we waited
+        raise HTTPException(404, "Task not found")
     # A thread's root holds other people's replies. Its author cannot take
     # those down with it; a manager moderating the thread removes the lot.
     replies = db.query(models.TaskComment).filter(models.TaskComment.parent_id == comment_id).all()
@@ -5616,8 +5622,15 @@ MAX_ENTRY_MINUTES = 24 * 60
 
 def _recount_time(db: Session, t: models.Task) -> None:
     """actual_hours and time_entry_count from the CLOSED entries. autoflush is
-    off, so pending rows are flushed first."""
+    off, so pending rows are flushed first - then the task is locked and read
+    again, so two people logging time at once wait for each other and the
+    second counts the first (each used to miss the other's, and the last save
+    won). The lock holds for a task in the Trash too."""
     db.flush()
+    try:
+        db.refresh(t, with_for_update=True)
+    except InvalidRequestError:        # purged while we waited
+        raise HTTPException(404, "Task not found")
     rows = (db.query(models.TaskTimeEntry.minutes)
             .filter(models.TaskTimeEntry.task_id == t.id, models.TaskTimeEntry.ended_at != "").all())
     had_entries = (t.time_entry_count or 0) > 0
@@ -5645,13 +5658,21 @@ def _utc(stamp: str) -> datetime:
 def _stop_entry(db: Session, e: models.TaskTimeEntry, *, note: str = "", billable: Optional[bool] = None,
                 at: Optional[datetime] = None) -> models.Task:
     """Close a running entry at now (or at `at`, never before it started),
-    rounding UP to the minute (a 20-second timer is a minute, not nothing)."""
+    rounding UP to the minute (a 20-second timer is a minute, not nothing).
+    A timer somebody forgot logs no more than a typed entry may hold
+    (MAX_ENTRY_MINUTES), and its note says so. One stopped at a clock-out
+    (`at`) keeps the shift's own time."""
     start = _utc(e.started_at)
     end = max(start, at or datetime.now(timezone.utc))
     e.minutes = max(1, int(-(-(end - start).total_seconds() // 60)))
     e.ended_at = end.isoformat()
     if note:
         e.note = (note or "")[:1000]
+    if at is None and e.minutes > MAX_ENTRY_MINUTES:
+        said = (f"The timer was left running for {_fmt_minutes(e.minutes).strip()}. "
+                f"{_fmt_minutes(MAX_ENTRY_MINUTES).strip()} was logged - change it to the time you worked.")
+        e.minutes = MAX_ENTRY_MINUTES
+        e.note = f"{(e.note or '')[:1000 - len(said) - 1]} {said}".strip()
     if billable is not None:
         e.billable = bool(billable)
     # Through the soft-delete filter: a timer left running on a task that was
@@ -7034,7 +7055,7 @@ def global_activity(limit: int = 500, db: Session = Depends(get_db)):
     rows = (db.query(models.TaskActivity)
             .filter(or_(models.TaskActivity.entity_kind.is_(None),
                         models.TaskActivity.entity_kind != "ticket"))
-            .order_by(models.TaskActivity.at.desc()).limit(min(limit, 2000)).all())
+            .order_by(models.TaskActivity.at.desc()).limit(max(1, min(limit, 2000))).all())
     return [activity_to_dict(a) for a in rows]
 
 
@@ -7738,16 +7759,24 @@ def delete_section(section_id: str, user: dict = Depends(get_current_user),
     # pointing at a section that no longer resolves, so they vanished from any
     # view that groups by a known section - present in the data, invisible in
     # the UI. modified_at is bumped so GET /tasks/delta carries the change.
-    orphaned = db.query(models.Task).filter(models.Task.section_id == section_id).all()
-    for t in orphaned:
-        before = task_history.snapshot(t)   # the section's name is kept on the change
-        t.section_id = ""
-        t.modified_at = now_iso()
-        task_history.record(db, t, before, user["email"], only={"sectionId"})
-    db.delete(s)
-    db.commit()
-    for t in orphaned:
-        fire_task_event(t.id, "updated")
+    # The ones in the Trash too: a restored task came back to a section that
+    # was gone. Locked, as delete_custom_status does, and the workflow events
+    # written as one insert - the statements do not grow with the section.
+    from workflows.emit import batched as wf_batched, write_buffered as wf_write_buffered
+    orphaned = (db.query(models.Task).execution_options(include_deleted=True)
+                .filter(models.Task.section_id == section_id)
+                .order_by(models.Task.id).with_for_update().all())
+    with wf_batched(db):
+        for t in orphaned:
+            before = task_history.snapshot(t)   # the section's name is kept on the change
+            t.section_id = ""
+            t.modified_at = now_iso()
+            task_history.record(db, t, before, user["email"], only={"sectionId"})
+        db.delete(s)
+        wf_write_buffered(db)
+        db.commit()
+    if orphaned:
+        fire_task_event("", "bulk")   # one ping for the lot, as delete_custom_status
 
 
 class CustomStatusBody(BaseModel):
@@ -7982,7 +8011,8 @@ def get_task_notify_log(task_id: str = "", status: str = "", limit: int = 20, of
         q = q.filter(models.TaskEmailLog.status == status)
     q = _walled_email_log(db, user, q)
     total = q.count()
-    rows = q.order_by(models.TaskEmailLog.created_at.desc()).offset(offset).limit(min(limit, 500)).all()
+    rows = (q.order_by(models.TaskEmailLog.created_at.desc())
+            .offset(max(0, offset)).limit(max(1, min(limit, 500))).all())
     return {"rows": [{
         "id": r.id, "taskId": r.task_id, "taskCode": r.task_code, "eventType": r.event_type,
         "eventVersion": r.event_version, "recipient": r.recipient, "recipientRole": r.recipient_role,
@@ -8010,7 +8040,8 @@ def get_task_inbound_log(task_id: str = "", status: str = "", limit: int = 20, o
     if auth.company_scope(user, db) is not None:
         q = _walled_email_log(db, user, q, models.TaskInboundEmail.task_id)
     total = q.count()
-    rows = q.order_by(models.TaskInboundEmail.processed_at.desc()).offset(offset).limit(min(limit, 500)).all()
+    rows = (q.order_by(models.TaskInboundEmail.processed_at.desc())
+            .offset(max(0, offset)).limit(max(1, min(limit, 500))).all())
     return {"rows": [{
         "id": r.id, "taskId": r.task_id, "commentId": r.comment_id, "from": r.from_email,
         "subject": r.subject, "status": r.status, "reason": r.reason, "matchedBy": r.matched_by,
