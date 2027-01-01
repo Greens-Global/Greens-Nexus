@@ -1,3 +1,4 @@
+import { tickFilter } from '../testFilters';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 
@@ -46,7 +47,7 @@ describe('Rate Management > CMA', () => {
     expect(screen.getByText('+8.0%')).toBeTruthy();        // $151.20 against our $140
     expect(screen.getByText('-5.0%')).toBeTruthy();        // $133 against our $140
     expect(screen.getByText('First Month $1')).toBeTruthy();
-    fireEvent.change(screen.getByLabelText('Group'), { target: { value: 'Mailboxes' } });
+    tickFilter('Group', 'Mailboxes');
     expect([...document.querySelectorAll('.cma-mx-group')].map((g) => g.textContent)).toEqual(['Mailboxes 1']);
   });
 

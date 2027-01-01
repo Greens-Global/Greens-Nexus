@@ -1,6 +1,6 @@
 # Rate Management: 12 Pages Into 5
 
-For Miranda to check before anything is combined. Neil said yes to combining them on 12/27/2026, with your check first.
+Built 12/31/2026 on Neil's word ("finish all four"). Each old page is now a view of its new page, unchanged, so nothing was combined away; Miranda's answers to the questions at the end are still wanted.
 
 Nothing is taken away: every figure below keeps a home, and an old bookmark or bell still opens the right place.
 

@@ -56,7 +56,7 @@ describe('the task sheet on a computer', () => {
     expect(screen.getByTestId('task-sheet-desk')).toBeTruthy();
     expect(screen.getByLabelText('Task name').value).toBe('Review change order #14 - grading');
     const sentence = screen.getByTestId('task-sentence').textContent;
-    expect(sentence).toMatch(/^You have this, due today, Urgent, In Progress\.$/i);
+    expect(sentence).toMatch(/^Rocklin Expansion · You have this, due today, Urgent, In Progress\.$/i);
     // No tab strip.
     expect(screen.queryByRole('button', { name: 'Overview' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Properties' })).toBeNull();
@@ -132,14 +132,21 @@ describe('the task sheet on a computer', () => {
   });
 
   // The 12/11/2026 cleanup (Neil approved the before and after).
-  it('the header is the ticket\'s: number and project on a quiet line, Mark Complete the one worded button, close an X', () => {
+  it('the title shares its line with the buttons, Mark Complete the one worded button, close an X', () => {
     state = makeStore();
     render(<TaskDetailDrawer taskId="t1" onClose={() => {}} />);
-    const head = screen.getByTestId('task-sheet-desk').querySelector('.tsk-meta');
-    expect(head.querySelector('.tsk-meta-words').textContent).toBe('Rocklin Expansion');
+    const head = screen.getByTestId('task-sheet-desk').querySelector('.tsk-titlerow');
+    expect(within(head).getByLabelText('Task name')).toBeTruthy();
     const worded = [...head.querySelectorAll('button')].filter((b) => b.textContent.trim());
     expect(worded.map((b) => b.textContent.trim())).toEqual(['Mark Complete']);
     expect(within(head).getByRole('button', { name: 'Close' }).querySelector('.lucide-x')).toBeTruthy();
+  });
+
+  it('a task with no project starts at its title - no empty line above, no stray dot', () => {
+    state = makeStore({ ...task, projectId: '' });
+    render(<TaskDetailDrawer taskId="t1" onClose={() => {}} />);
+    expect(screen.getByTestId('task-sheet-desk').querySelector('.tsk-head').firstElementChild.className).toContain('tsk-titlerow');
+    expect(screen.getByTestId('task-sentence').textContent).toMatch(/^You have this/);
   });
 
   it('the fields are plain lines: a person, a date, Status and Priority still open as menus', () => {

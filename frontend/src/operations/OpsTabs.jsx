@@ -10,7 +10,7 @@
 // section, filter)` - another tab if that is where the list lives), a chart
 // bar filters or narrows, and a tenant's name opens them in Cubby.
 import { useEffect } from 'react';
-import { ExternalLink, X } from 'lucide-react';
+import { ExternalLink } from 'lucide-react';
 import OpsGrid from './OpsGrid';
 import { Head, Headline } from './Headline';
 import { formatDate } from '../lib/datetime';
@@ -169,7 +169,7 @@ export function Overview({ data, scope, many, range, focus, go, onPick, onJump, 
             occ.offMarket ? [`${count(occ.offMarket)} off market`, 'Show the off-market units and why', () => go('units', 'off-market')] : null,
             boxes ? `${count(boxes.rented)} of ${count(boxes.total)} mailboxes` : null,
             [`${count(data.pastDue.tenants)} tenants owe${share(pct(data.pastDue.total, data.rent.rentRoll), "of a month's rent") ? `, ${pct(data.pastDue.total, data.rent.rentRoll)} of a month's rent` : ''}`, 'Show tenants past due', () => go('collections', 'past-due')],
-            [`${pct(data.autoPay, cubbyRenters, 0)} on autopay`, 'Show past-due tenants who are not on autopay', () => go('collections', 'past-due', 'no-autopay')],
+            [`${pct(data.autoPay, cubbyRenters, 0)} on autopay`, 'Show past-due tenants who are not on autopay', () => go('collections', 'past-due', { autopay: ['off'] })],
             [`${count(stats.moveIns)} moved in and ${count(stats.moveOuts)} out ${range.label.toLowerCase()} (${net > 0 ? '+' : ''}${net})`, 'Show scheduled move-outs and move-ins', () => go('worklist', 'move-outs')],
           ]} />
       );
@@ -229,7 +229,7 @@ export function Overview({ data, scope, many, range, focus, go, onPick, onJump, 
       ) : null;
       case 'aging': return (
         <Card title="Past Due by Age" sub="Days past due. Select a bar to list its tenants.">
-          <AgingChart buckets={data.pastDue.buckets} onPick={(k) => go('collections', 'past-due', k)} />
+          <AgingChart buckets={data.pastDue.buckets} onPick={(k) => go('collections', 'past-due', { age: [k] })} />
         </Card>
       );
       case 'collected': {
@@ -326,22 +326,16 @@ export function Overview({ data, scope, many, range, focus, go, onPick, onJump, 
 
 // ── Collections ───────────────────────────────────────────────────────────────
 
-// What the Tenants Past Due table can be narrowed to, and what to call it.
-const PAST_DUE_FILTERS = {
-  older: { label: 'Older Than 30 Days', keep: (r) => r.oldest !== 'd0_30' },
-  'no-autopay': { label: 'Not on Autopay', keep: (r) => !r.autoPay && !r.movedOut },
-  ...Object.fromEntries(AGING.map((a) => [a.key, { label: a.label, keep: (r) => (r.buckets?.[a.key] || 0) > 0 }])),
-};
+const OLDER = AGING.map((a) => a.key).filter((k) => k !== 'd0_30');
 
-export function Collections({ data, scope, trend, many, range, focus, go }) {
+// `data` comes narrowed by the bar's Filters; `ages` are the Days Past Due among them.
+export function Collections({ data, scope, trend, many, range, focus, go, ages = [], filtered = false }) {
   useScrollTo(focus);
   const stats = periodStats(data, range);
   const series = collectionSeries(data.payments.daily, range);
   const oneMonth = range.key === 'this-month' || range.key === 'last-month';
   const older = data.pastDue.total - (data.pastDue.buckets.d0_30 || 0);
   const points = pastDueTrend(trend, cubbyIds(scope));
-  const filter = PAST_DUE_FILTERS[focus?.filter] ? focus.filter : null;
-  const rows = filter ? data.pastDue.rows.filter(PAST_DUE_FILTERS[filter].keep) : data.pastDue.rows;
   return (
     <>
       <Headline
@@ -351,15 +345,18 @@ export function Collections({ data, scope, trend, many, range, focus, go }) {
           [`${money(stats.collected, { compact: true })} collected`, 'Show money collected per day', () => go('collections', 'collected')], ` ${range.label.toLowerCase()}.`,
         ]}
         rest={[
-          older > 0 ? [`${money(older, { compact: true })} is older than 30 days`, 'Show tenants with a balance older than 30 days', () => go('collections', 'past-due', 'older')] : null,
+          older > 0 ? [`${money(older, { compact: true })} is older than 30 days`, 'Show tenants with a balance older than 30 days', () => go('collections', 'past-due', { age: OLDER })] : null,
           share(pct(data.pastDue.total, data.rent.rentRoll), "of a month's rent is past due"),
           oneMonth ? share(pct(stats.collected, data.rent.rentRoll, 0), 'of the rent roll collected') : null,
           [`${count(stats.failed)} failed payments`, 'Show the failed payments', () => go('collections', 'failed')],
         ]} />
 
+      {data.pastDue.unlisted > 0 && (
+        <p className="ops-note">{money(data.pastDue.unlisted, { compact: true })} past due is left out: those stores are run by another operator, whose reports do not list tenants.</p>
+      )}
       <div className="ops-grid-2">
-        <Card title="Past Due by Age" sub="Days past due. Select a bar to list its tenants.">
-          <AgingChart buckets={data.pastDue.buckets} onPick={(key) => go('collections', 'past-due', key)} />
+        <Card title="Past Due by Age" sub="Days past due. Select a bar to narrow the page to it, and again to undo.">
+          <AgingChart buckets={data.pastDue.chart || data.pastDue.buckets} picked={ages} onPick={(key) => go('collections', null, { age: ages.length === 1 && ages[0] === key ? [] : [key] })} />
         </Card>
         <Card id="collected" focus={focus} title={series.length && series[0].date.length === 7 ? 'Collected per Month' : 'Collected per Day'}
           sub={`Successful payments, ${range.label.toLowerCase()}`}>
@@ -368,12 +365,7 @@ export function Collections({ data, scope, trend, many, range, focus, go }) {
       </div>
 
       <TableCard id="past-due" focus={focus} tableKey="tabs:past-due" title="Tenants Past Due" sub="Largest balance first. Select a name to open the tenant in Cubby."
-        right={filter && (
-          <button type="button" className="ops-chip" onClick={() => go('collections', 'past-due')}>
-            {PAST_DUE_FILTERS[filter].label} - {count(rows.length)} of {count(data.pastDue.rows.length)}
-            <X size={13} aria-hidden="true" /><span className="sr-only">Clear filter</span>
-          </button>
-        )} key={filter || 'all'} label="tenants" empty={filter ? 'No tenants match this filter.' : 'Nobody is past due.'} rows={rows} columns={[
+        label="tenants" empty={filtered ? 'No tenants match these filters.' : 'Nobody is past due.'} rows={data.pastDue.rows} columns={[
           { head: 'Unit', cell: (r) => strong(r.unit) },
           { head: 'Tenant', cell: (r) => <Tenant row={r} /> },
           facilityCol(many),
@@ -459,8 +451,9 @@ export function Units({ data, many, focus, go }) {
 
 // ── Worklist ("Facility Tasks", Oct 21) ──────────────────────────────────────────────────────────────
 
-export function Worklist({ data, many, focus, go }) {
+export function Worklist({ data, many, focus, go, lists = [] }) {
   useScrollTo(focus);
+  const on = (name) => !lists.length || lists.includes(name);
   const lockCols = [
     { head: 'Unit', cell: (r) => strong(r.unit) },
     { head: 'Tenant', cell: (r) => <Tenant row={r} /> },
@@ -490,17 +483,17 @@ export function Worklist({ data, many, focus, go }) {
           `${count(data.moves.movingIn.length)} move-ins booked`,
         ]} />
 
-      <TableCard id="locks-place" focus={focus} tableKey="tabs:locks-place" title="Overlocks to Place" sub="Cubby flags these units as needing a lock" limit={6} label="units" empty="No units need an overlock." rows={data.locks.toPlace} columns={lockCols} />
-      <TableCard id="locks-remove" focus={focus} tableKey="tabs:locks-remove" title="Locks to Remove" sub="Paid up, lock still on" limit={6} label="units" empty="No locks waiting to come off." rows={data.locks.toRemove} columns={lockCols} />
+      {on('Overlocks to Place') && <TableCard id="locks-place" focus={focus} tableKey="tabs:locks-place" title="Overlocks to Place" sub="Cubby flags these units as needing a lock" limit={6} label="units" empty="No units need an overlock." rows={data.locks.toPlace} columns={lockCols} />}
+      {on('Locks to Remove') && <TableCard id="locks-remove" focus={focus} tableKey="tabs:locks-remove" title="Locks to Remove" sub="Paid up, lock still on" limit={6} label="units" empty="No locks waiting to come off." rows={data.locks.toRemove} columns={lockCols} />}
 
-      <TableCard id="tasks" focus={focus} tableKey="tabs:tasks" title="Open Tasks" sub="From Cubby, earliest due date first" limit={6} label="tasks" empty="No open tasks." rows={data.tasks.rows} columns={[
+      {on('Open Tasks') && <TableCard id="tasks" focus={focus} tableKey="tabs:tasks" title="Open Tasks" sub="From Cubby, earliest due date first" limit={6} label="tasks" empty="No open tasks." rows={data.tasks.rows} columns={[
           { head: 'Task', cell: (r) => strong(r.title) },
           { head: 'Unit', cell: (r) => r.unit || '-' },
           facilityCol(many),
           { head: 'Due', cell: (r) => formatDate(r.dueDate, '-') },
           { head: 'Status', cell: (r) => (r.overdue ? badge('bad', 'Overdue') : badge('', 'Open')) },
-        ]} />
-      <TableCard id="leads" focus={focus} tableKey="tabs:leads" title="Open Leads" sub="Longest wait first" limit={6} label="leads" empty="No open leads." rows={data.leads.rows} columns={[
+        ]} />}
+      {on('Open Leads') && <TableCard id="leads" focus={focus} tableKey="tabs:leads" title="Open Leads" sub="Longest wait first" limit={6} label="leads" empty="No open leads." rows={data.leads.rows} columns={[
           { head: 'Status', cell: (r) => badge(r.status === 'NEW' ? 'warn' : r.status === 'RESERVATION' ? 'good' : '', LEAD_STATUS[r.status] || 'Open') },
           { head: 'Name', cell: (r) => <Tenant row={r} /> },
           { head: 'Source', cell: (r) => tidy(r.source) || '-' },
@@ -508,10 +501,10 @@ export function Worklist({ data, many, focus, go }) {
           { head: 'Waiting', num: true, cell: (r) => (r.ageDays === 1 ? '1 day' : `${count(r.ageDays)} days`) },
           { head: 'Wants to Move In', cell: (r) => formatDate(r.targetMoveIn, '-') },
           { head: '', num: true, cell: (r) => <CubbyLink url={r.url} /> },
-        ]} />
+        ]} />}
 
-      <TableCard id="move-outs" focus={focus} tableKey="tabs:move-outs" title="Scheduled Move-Outs" sub="Units about to come back on the market" limit={6} label="move-outs" empty="No move-outs scheduled." rows={data.moves.movingOut} columns={moveCols('Moving Out')} />
-      <TableCard id="move-ins" focus={focus} tableKey="tabs:move-ins" title="Upcoming Move-Ins" sub="Leases signed with a future start date" limit={6} label="move-ins" empty="No move-ins booked ahead." rows={data.moves.movingIn} columns={moveCols('Moving In')} />
+      {on('Scheduled Move-Outs') && <TableCard id="move-outs" focus={focus} tableKey="tabs:move-outs" title="Scheduled Move-Outs" sub="Units about to come back on the market" limit={6} label="move-outs" empty="No move-outs scheduled." rows={data.moves.movingOut} columns={moveCols('Moving Out')} />}
+      {on('Upcoming Move-Ins') && <TableCard id="move-ins" focus={focus} tableKey="tabs:move-ins" title="Upcoming Move-Ins" sub="Leases signed with a future start date" limit={6} label="move-ins" empty="No move-ins booked ahead." rows={data.moves.movingIn} columns={moveCols('Moving In')} />}
     </>
   );
 }

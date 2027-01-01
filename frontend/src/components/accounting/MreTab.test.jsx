@@ -61,6 +61,8 @@ import { resetAccountingPrefs } from './prefs';
 
 const css = fs.readFileSync(path.join(__dirname, '..', '..', 'style.css'), 'utf8').replace(/\r\n/g, '\n');
 
+// The figures here are 2026's: the day is fixed, so a new year changes nothing.
+beforeEach(() => { vi.setSystemTime(new Date('2026-12-17T12:00:00')); });
 beforeEach(() => {
   vi.clearAllMocks();
   resetAccountingPrefs();

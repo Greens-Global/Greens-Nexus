@@ -124,12 +124,12 @@ describe('Operations > Tenants', () => {
     expect(screen.getByRole('button', { name: 'Omar Reyes' })).toBeTruthy();
   });
 
-  it('asks for Former and All, starting on Current', async () => {
+  it('asks for the tenants the filter names, starting on Current', async () => {
     api.opsTenants.mockResolvedValue(page([ROW]));
-    render(<Tenants />);
+    const { rerender } = render(<Tenants />);
     await screen.findByRole('button', { name: 'Dana Whitfield' });
-    expect(screen.getByRole('button', { name: 'Current' }).getAttribute('aria-pressed')).toBe('true');
-    fireEvent.click(screen.getByRole('button', { name: 'Former' }));
+    expect(api.opsTenants).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'current' }));
+    rerender(<Tenants which="former" />);
     await waitFor(() => expect(api.opsTenants).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'former', offset: 0 })));
   });
 

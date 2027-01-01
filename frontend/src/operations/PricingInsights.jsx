@@ -12,6 +12,7 @@
 // then ONE section at a time picked from a dropdown: Overview, Competitive
 // Pricing, Trends, Standard Rates, ECRI, Revenue at Risk, Discounts. The
 // facility is the page's one Facility dropdown.
+import { PageFilters, usePageFilters } from './OpsFilterBar';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { api } from '../api';
@@ -84,29 +85,24 @@ function Empty({ children }) {
 // ── Insight cards ────────────────────────────────────────────────────────────
 
 function InsightList({ items, kinds, many, onOpen }) {
-  const [kind, setKind] = useState('all');
-  const [severity, setSeverity] = useState('all');
+  const [picked, setPicked] = usePageFilters();
   const [showAll, setShowAll] = useState(false);
   const present = useMemo(() => {
     const n = {};
     items.forEach((i) => { n[i.kind] = (n[i.kind] || 0) + 1; });
     return n;
   }, [items]);
-  const shown = items.filter((i) => (kind === 'all' || i.kind === kind) && (severity === 'all' || i.severity === severity));
+  const shown = items.filter((i) => (!picked.kind?.length || picked.kind.includes(i.kind)) && (!picked.severity?.length || picked.severity.includes(i.severity)));
   const list = showAll ? shown : shown.slice(0, 8);
   const high = items.filter((i) => i.severity === 'high').length;
   return (
     <Card
       title="What Needs a Look"
       sub={items.length ? `${items.length} ${items.length === 1 ? 'insight' : 'insights'}, ${high} high. Ranked by severity, then by the money at stake.` : 'Nothing needs attention right now.'}
-      right={(
-        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-          <Select id="pi-kind" label="Kind" value={kind} onChange={(v) => { setKind(v); setShowAll(false); }}
-            options={[['all', 'All Kinds'], ...kinds.filter((k) => present[k.key]).map((k) => [k.key, `${k.label} (${present[k.key]})`])]} />
-          <Select id="pi-severity" label="Severity" value={severity} onChange={(v) => { setSeverity(v); setShowAll(false); }}
-            options={[['all', 'All'], ['high', 'High'], ['medium', 'Medium'], ['low', 'Low']]} />
-        </div>
-      )}>
+      right={<PageFilters value={picked} onChange={(f) => { setPicked(f); setShowAll(false); }} defs={[
+        { key: 'kind', label: 'Kind', options: () => kinds.filter((k) => present[k.key]).map((k) => [k.key, `${k.label} (${present[k.key]})`]) },
+        { key: 'severity', label: 'Severity', options: () => [['high', 'High'], ['medium', 'Medium'], ['low', 'Low']] },
+      ]} />}>
       {!shown.length && <Empty>{items.length ? 'No insights match these filters.' : 'No insights yet. They appear after the next Cubby sync.'}</Empty>}
       <ul className="ops-reports" data-testid="insight-list">
         {list.map((i) => (
@@ -258,14 +254,15 @@ function Trends({ b, connectNote }) {
   );
 }
 
-function StandardRates({ b, filter, setFilter, focusGroup }) {
+function StandardRates({ b, picks, setPicks, focusGroup }) {
+  const filter = picks.show?.[0] || 'all';
   const rows = b.standardRates.filter((r) => filter === 'all' || r.flags.includes(filter));
   const counts = {};
   b.standardRates.forEach((r) => r.flags.forEach((f) => { counts[f] = (counts[f] || 0) + 1; }));
   return (
     <Card title="Standard Rates" sub="Cubby's pricing groups. Suggested = the market rule (10% step); Market Target is where the market points with no step limit."
-      right={<Select id="pi-rate-filter" label="Show" value={filter} onChange={setFilter}
-        options={RATE_FILTERS.map(([k, l]) => [k, k === 'all' ? l : `${l} (${counts[k] || 0})`])} />}>
+      right={<PageFilters value={picks} onChange={setPicks}
+        defs={[{ key: 'show', label: 'Show', one: true, options: () => RATE_FILTERS.filter(([k]) => k !== 'all').map(([k, l]) => [k, `${l} (${counts[k] || 0})`]) }]} />}>
       {!b.standardRates.length ? <Empty>Cubby&apos;s pricing groups for this facility have not been synced yet. They arrive with the next Cubby sync.</Empty> : (
         <div className="req-table-wrapper" style={{ overflowX: 'auto' }}>
           <table className="req-table" data-testid="pi-standard" style={{ minWidth: 'max-content' }}>
@@ -457,7 +454,7 @@ export default function PricingInsights({ facility, onPick, onGo, section: secti
   const [state, setState] = useState({ status: 'loading', data: null });
   const [ownSection, setOwnSection] = useState('overview');
   const section = sectionProp || ownSection;
-  const [rateFilter, setRateFilter] = useState('all');
+  const [ratePicks, setRatePicks] = usePageFilters('pricing-standard');   // set from an insight's link, on another page
   const [focus, setFocus] = useState({});
   // An insight's link sets the focus and the section together; any other
   // section change (the bar, the dropdown) starts the new section unfocused.
@@ -485,7 +482,7 @@ export default function PricingInsights({ facility, onPick, onGo, section: secti
       return;
     }
     if (link.facilityId && link.facilityId !== facilityId) onPick?.(link.facilityId);
-    setRateFilter(link.filters?.insight || 'all');
+    if (link.section === 'standard') setRatePicks(link.filters?.insight ? { show: [link.filters.insight] } : {});
     setFocus({ group: link.filters?.group, column: link.filters?.column });
     fromLink.current = true;
     setSection(link.section || 'overview');
@@ -519,7 +516,7 @@ export default function PricingInsights({ facility, onPick, onGo, section: secti
       {section === 'overview' && <Overview overview={d.overview} onPick={(id) => onPick?.(id)} />}
       {section === 'competitive' && b && <Competitive b={b} connectNote={connectNote} focusColumn={focus.column} />}
       {section === 'trends' && b && <Trends b={b} connectNote={connectNote} />}
-      {section === 'standard' && b && <StandardRates b={b} filter={rateFilter} setFilter={setRateFilter} focusGroup={focus.group} />}
+      {section === 'standard' && b && <StandardRates b={b} picks={ratePicks} setPicks={setRatePicks} focusGroup={focus.group} />}
       {section === 'ecri' && b && <Ecri b={b} />}
       {section === 'risk' && b && <Risk b={b} />}
       {section === 'discounts' && <Discounts discounts={d.discounts || []} b={b} />}

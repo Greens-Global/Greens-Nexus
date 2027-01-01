@@ -1,3 +1,4 @@
+import { openFilter, tickFilter } from './testFilters';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 
@@ -135,15 +136,17 @@ describe('CustomerMap', () => {
       ...MAP, points: [MAP.points[1]], filters: { kind: 'vehicle', since: 'all', band: 'all' },
       stats: { ...STATS, customers: 210, radii: { 50: 6.2, 80: 14.0, 90: 22.5 } },
     });
-    fireEvent.change(screen.getByLabelText('Unit Kind'), { target: { value: 'vehicle' } });
+    tickFilter('Unit Kind', 'Vehicle/RV');
     expect(getOpsCustomerMap).toHaveBeenLastCalledWith({ facility: 'all', state: '', kind: 'vehicle', since: 'all', band: 'all' });
     await waitFor(() => expect(screen.getByText(/of customers live within/).textContent).toBe('80% of customers live within 14 miles'));
     expect(screen.getByText(/Filters on: 210 match/)).toBeTruthy();
-    fireEvent.change(screen.getByLabelText('Rent Band'), { target: { value: '3' } });
+    const box = openFilter('Rent Band');
+    fireEvent.click(within(box).getAllByRole('checkbox').at(-1));
+    fireEvent.click(within(box).getByRole('button', { name: 'Done' }));
     expect(getOpsCustomerMap).toHaveBeenLastCalledWith({ facility: 'all', state: '', kind: 'vehicle', since: 'all', band: '3' });
-    fireEvent.change(screen.getByLabelText('Customers'), { target: { value: '90' } });
+    tickFilter('Customers', 'New in Last 90 Days');
     expect(getOpsCustomerMap).toHaveBeenLastCalledWith({ facility: 'all', state: '', kind: 'vehicle', since: '90', band: '3' });
-    expect(JSON.parse(localStorage.getItem('nexus.ops.customerMap.prefs'))).toMatchObject({ kind: 'vehicle', since: '90', band: '3' });
+    expect(localStorage.getItem('nexus.ops.customerMap.prefs')).toBeNull();   // filters start fresh each visit (Neil, 12/31/2026)
     fireEvent.click(screen.getByRole('button', { name: 'Clear Filters' }));
     expect(getOpsCustomerMap).toHaveBeenLastCalledWith({ facility: 'all', state: '', kind: 'all', since: 'all', band: 'all' });
   });
