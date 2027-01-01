@@ -274,7 +274,8 @@ class SameSightAsTheListsTests(Base):
         self.assertEqual(len(T.search_everything("zebra", 20, BOSS, self.db)["teams"]), 2)
 
     def test_a_persons_page_names_only_the_teams_the_list_does(self):
-        for who, want in ((OUTSIDER, {"tm-ok"}), (EXT, {"tm-ok"}), (BOSS, {"tm-ok", "tm-own"})):
+        # The guest is on none of its projects, so the list keeps it from them too.
+        for who, want in ((OUTSIDER, {"tm-ok"}), (EXT, set()), (BOSS, {"tm-ok", "tm-own"})):
             page = T.person_profile(BOSS["email"], who, self.db)
             self.assertEqual({t["id"] for t in page["teams"]}, want)
 
