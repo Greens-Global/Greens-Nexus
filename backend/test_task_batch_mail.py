@@ -489,5 +489,54 @@ class CustomStatusBadgeTests(BatchCase):
         self.assertEqual(self._badge("red' onclick='x"), ("#6b72801a", "#6b7280"))
 
 
+class BulkCompletionTests(BatchCase):
+    """Neil, 01/01/2027: completing tasks in bulk sends ONE grouped email per
+    person - nobody was told before."""
+    def _complete(self, tasks, by=SAGAR):
+        from routers import tasks as T
+        T.bulk_update(T.BulkUpdate(ids=[t.id for t in tasks], patch={"completed": True}),
+                      user={"email": by, "level": 3}, db=self.db)
+        self.db.expire_all()
+
+    def test_one_email_for_the_lot_and_none_for_who_did_it(self):
+        self._complete([self._task(title=f"Done {i}", follower_emails=[NEIL, SAGAR]) for i in range(3)])
+        self.assertEqual(self.sent, [])                                  # it waits with the rest of the hour
+        self.assertEqual({(q.recipient, q.event_type) for q in self._pending()}, {(NEIL, "completed")})
+        self._flush()
+        self.assertEqual([s["recipient"] for s in self.sent], [NEIL])
+        for i in range(3):
+            self.assertIn(f"Done {i}", self.sent[0]["html"])
+
+    def test_only_the_tasks_this_batch_finished(self):
+        was = self._task(title="Already done")
+        was.completed, was.status = True, "completed"
+        self.db.commit()
+        self._complete([was, self._task(title="New")])
+        self.assertEqual(len(self._pending()), 1)
+
+    def test_settings_and_mutes_are_kept(self):
+        import task_notify_prefs
+        quiet, heard = self._task(title="Muted"), self._task(title="Heard")
+        task_notify_prefs.mute_task(self.db, NEIL, quiet.id)
+        self._complete([quiet, heard])
+        self.assertEqual([q.task_id for q in self._pending()], [heard.id])
+        self.db.query(models.TaskEmailQueue).delete()
+        task_notify.save_settings(self.db, {"enabledEvents": {"completed": False}}, "test")
+        self._complete([self._task(title="Off")])
+        self.assertEqual(self._pending(), [])
+
+    def test_a_cubby_task_stays_with_the_briefing(self):
+        t = self._task(title="From Cubby", assignee=OTHER, follower_emails=[NEIL], cubby_task_id="c-1")
+        t.created_by = "cubby@nexus"
+        self.db.commit()
+        self._complete([t])
+        self.assertEqual([q.recipient for q in self._pending() if q.recipient == NEIL], [])
+
+    def test_batching_off_still_sends_one_each(self):
+        task_notify.save_settings(self.db, {"batchWindowMinutes": 0}, "test")
+        self._complete([self._task(title=f"Done {i}") for i in range(3)])
+        self.assertEqual([s["recipient"] for s in self.sent], [NEIL])
+
+
 if __name__ == "__main__":
     unittest.main()

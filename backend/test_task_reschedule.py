@@ -38,6 +38,11 @@ def _task(**kw):
     return models.Task(**base)
 
 
+def tearDownModule():
+    database.engine.dispose()
+    os.remove(_tmp_db.name)
+
+
 class RequiredShiftTests(unittest.TestCase):
     """Pure function."""
 
@@ -69,8 +74,6 @@ class RescheduleTests(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         task_notify.notify_task_event = cls._real_notify
-        database.engine.dispose()
-        os.remove(_tmp_db.name)
 
     def setUp(self):
         self.db = database.SessionLocal()
@@ -219,6 +222,88 @@ class RescheduleTests(unittest.TestCase):
         (a,) = self._chain(("A", "2026-10-01", "2026-10-03", None))
         with self.assertRaises(HTTPException):
             reschedule_task(a.id, RescheduleBody(), self.bg, user=MANAGER, db=self.db)
+
+
+class ApprovalAndThePushTests(unittest.TestCase):
+    """01/01/2027, the Tasks review: a drag and the approval of an extension."""
+    setUpClass = classmethod(RescheduleTests.setUpClass.__func__)
+    tearDownClass = classmethod(lambda cls: setattr(task_notify, "notify_task_event", cls._real_notify))
+    setUp, tearDown, _chain, _fresh = (RescheduleTests.setUp, RescheduleTests.tearDown, RescheduleTests._chain,
+                                       RescheduleTests._fresh)
+
+    def _held_chain(self):
+        a, b = self._chain(("A", "2026-10-05", "2026-10-10", None), ("B", "2026-10-08", "2026-10-12", "FS"))
+        for t in (a, b):
+            t.assignee_emails, t.assignee_email = [PLANNER["email"]], PLANNER["email"]
+            t.due_agreement = "accepted"
+        a.due_extension_count = 2
+        self.db.commit()
+        return a, b
+
+    def _answer(self, t, accept):
+        from routers.tasks import respond_due, DueAnswer
+        return respond_due(DueAnswer(accept=accept), t.id, user=MANAGER, db=self.db)
+
+    def test_a_held_drag_pushes_when_it_is_approved_and_not_before(self):
+        a, b = self._held_chain()
+        out = reschedule_task(a.id, RescheduleBody(start_on="2026-10-15", due_on="2026-10-20"), self.bg, user=PLANNER, db=self.db)
+        self.assertEqual((out["moved"], self._fresh(a).due_agreement), ([], "extension_requested"))
+        self.assertEqual((self._fresh(b).start_on, self._fresh(b).due_extension_count or 0), ("2026-10-08", 0))
+        self._answer(a, True)
+        self.assertEqual(self._fresh(a).due_on, "2026-10-20")
+        self.assertEqual((self._fresh(b).start_on, self._fresh(b).due_on), ("2026-10-20", "2026-10-24"))
+
+    def test_a_declined_drag_or_one_without_the_push_moves_nothing(self):
+        a, b = self._held_chain()
+        reschedule_task(a.id, RescheduleBody(due_on="2026-10-20"), self.bg, user=PLANNER, db=self.db)
+        self._answer(a, False)
+        self.assertEqual(self._fresh(b).start_on, "2026-10-08")
+        reschedule_task(a.id, RescheduleBody(due_on="2026-10-20", cascade=False), self.bg, user=PLANNER, db=self.db)
+        self._answer(a, True)
+        self.assertEqual((self._fresh(a).due_on, self._fresh(b).start_on), ("2026-10-20", "2026-10-08"))
+
+    def test_the_push_after_an_approval_moves_only_what_the_asker_may_edit(self):
+        a, b = self._held_chain()
+        b.access_level, b.assignee_emails, b.assignee_email = "restricted", [], ""
+        self.db.commit()
+        reschedule_task(a.id, RescheduleBody(due_on="2026-10-20"), self.bg, user=PLANNER, db=self.db)
+        self._answer(a, True)
+        self.assertEqual((self._fresh(a).due_on, self._fresh(b).start_on), ("2026-10-20", "2026-10-08"))
+
+    def test_a_push_keeps_a_waiting_request_until_it_passes_it(self):
+        for push, kept in (("2026-10-11", True), ("2026-10-30", False)):
+            a, b = self._chain(("A", "2026-10-05", "2026-10-10", None), ("B", "2026-10-10", "2026-10-12", "FS"))
+            b.assignee_emails, b.assignee_email = [PLANNER["email"]], PLANNER["email"]
+            b.due_agreement = "extension_requested"
+            b.due_proposal = {"dueOn": "2026-10-20", "by": PLANNER["email"], "at": now_iso(), "kind": "extension",
+                              "number": 3, "approvers": [MANAGER["email"]]}
+            self.db.commit()
+            reschedule_task(a.id, RescheduleBody(due_on=push), self.bg, user=MANAGER, db=self.db)
+            b2 = self._fresh(b)
+            self.assertEqual(b2.start_on, push)
+            self.assertEqual((b2.due_agreement == "extension_requested", bool(b2.due_proposal)), (kept, kept))
+            told = (self.db.query(models.TaskNotification)
+                    .filter_by(task_id=b.id, kind="task_due_answered", for_email=PLANNER["email"]).count())
+            self.assertEqual(told, 0 if kept else 1)
+
+    def test_a_push_never_stops_a_series(self):
+        rule = {"freq": "weekly", "daysOfWeek": [1], "seriesId": "s-1"}
+        a, b = self._chain(("A", "2026-10-01", "2026-10-05", None), ("B", "", "2026-10-05", "FS"))
+        nxt = _task(title="B", due_on="2026-10-12", recurrence=dict(rule))
+        b.recurrence = {**rule, "nextOccurrenceId": nxt.id, "closedAsMissed": now_iso()}
+        self.db.add(nxt)
+        self.db.commit()
+        out = reschedule_task(a.id, RescheduleBody(due_on="2026-10-20"), self.bg, user=MANAGER, db=self.db)
+        self.assertEqual((out["moved"], [s["title"] for s in out["skipped"]]), ([], ["B"]))
+        self.assertEqual(self._fresh(b).due_on, "2026-10-05")
+
+    def test_a_pushed_checklist_step_takes_the_date(self):
+        from unittest import mock
+        import hr_checklists
+        a, b = self._chain(("A", "2026-10-01", "2026-10-03", None), ("B", "2026-10-03", "2026-10-04", "FS"))
+        with mock.patch.object(hr_checklists, "task_due_changed") as told:
+            reschedule_task(a.id, RescheduleBody(due_on="2026-10-10"), self.bg, user=MANAGER, db=self.db)
+        self.assertIn(b.id, [c.args[1].id for c in told.call_args_list])
 
 
 if __name__ == "__main__":

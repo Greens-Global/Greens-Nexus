@@ -93,7 +93,7 @@ from routers.task_config import (
     normalize_field_options,
 )
 from routers.task_util import (
-    config_admits, fire_task_event, gen_id, is_manager, log_activity, note_dropped_people,
+    MAX_SUBTASK_DEPTH, config_admits, fire_task_event, gen_id, is_manager, log_activity, note_dropped_people,
     now_iso, person_problem, require_project_access, set_task_assignees, task_assignees, task_notify,
     visible_project_ids,
 )
@@ -647,6 +647,8 @@ def _resolve_parents(rows: list[_Row], by_row_first: bool = False) -> None:
             depth += 1
             cur = cur.parent
         r.depth = depth
+        if depth > MAX_SUBTASK_DEPTH and not r.errors:
+            r.errors.append(f"Subtasks can nest at most {MAX_SUBTASK_DEPTH} levels deep.")
 
 
 def _skip_orphans(rows: list[_Row]) -> None:
@@ -675,6 +677,21 @@ def _check_required(ctx: _Context, rows: list[_Row]) -> None:
         if missing:
             names = ", ".join(f.name for f in missing)
             r.errors.append(f"{names} {'is' if len(missing) == 1 else 'are'} required in this project.")
+
+
+def _check_punch(ctx: _Context, rows: list[_Row]) -> None:
+    """A row for a construction job's punch list keeps its rules, as a typed
+    task does (construction_tasks.guard_new_task): never born Done or Verified."""
+    if ctx.project is None:
+        return
+    import construction_tasks
+    for r in rows:
+        if r.errors or r.parent is not None or not r.section_id or r.status == "not_started":
+            continue
+        try:
+            construction_tasks.guard_new_task(ctx.db, ctx.user, ctx.project_id, r.section_id, r.status)
+        except HTTPException as e:
+            r.errors.append(str(e.detail))
 
 
 def _assume_options(ctx: _Context, values: dict) -> dict:
@@ -710,6 +727,7 @@ def run_import(db: Session, user: dict, body, defer=None) -> dict:
     rows = [_parse_row(ctx, raw if isinstance(raw, dict) else {}, i) for i, raw in enumerate(body.rows)]
     _resolve_parents(rows, by_row_first=ctx.source != "file")
     _check_required(ctx, rows)
+    _check_punch(ctx, rows)
     _skip_orphans(rows)
     good = [r for r in rows if not r.errors]
     bad = [r for r in rows if r.errors]
@@ -867,6 +885,12 @@ def _create(ctx: _Context, body, good: list[_Row], used_sections: set, used_opti
     import code_sequence
     db, user, actor, now = ctx.db, ctx.user, ctx.actor, now_iso()
     project = ctx.project
+    if project is not None:
+        # Its row is written at the end, and it must still be there: one binned
+        # while the rows were being read is refused (delete_project locks it).
+        db.refresh(project, with_for_update=True)
+        if project.deleted_at:
+            raise HTTPException(404, "Project not found")
 
     # Sections first, after the project's last one. A personal list has no
     # project to hold one (_parse_row never asks for one without a project).

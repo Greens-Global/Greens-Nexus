@@ -208,10 +208,11 @@ def deciders_of(db: Session, t: models.Task, people: dict | None = None) -> list
 
 
 def needs_approval(db: Session, t: models.Task, old: str, new: str, actor: str,
-                   privileged: bool = False) -> list[str]:
+                   privileged: bool = False, people: dict | None = None) -> list[str]:
     """The people to ask before `actor` may move the date from `old` to `new`,
     or [] when the move can simply happen. Read BEFORE the date is written
-    back - call with the agreement as it stands."""
+    back - call with the agreement as it stands. `people`: people_on, when the
+    caller read it for a batch."""
     old, new = (old or "")[:10], (new or "")[:10]
     if privileged or not is_extension(t, old, new, "app"):
         return []
@@ -219,7 +220,7 @@ def needs_approval(db: Session, t: models.Task, old: str, new: str, actor: str,
     base = baseline_of(t, _replaced(t, old)[0])
     if number < APPROVAL_FROM and new <= add_month(base):
         return []
-    who = approvers_of(db, t)
+    who = approvers_of(db, t, people)
     actor = (actor or "").strip().lower()
     if not who or actor in who:
         return []     # nobody to ask, or the asker is the one who would say yes
@@ -253,11 +254,28 @@ def request_extension(db: Session, t: models.Task, actor: str, new: str, approve
     if notify:
         for who in approvers:
             if who != actor:
+                # Somebody who cannot open the task is told the title and the
+                # two dates, and answers in Approvals (Neil, 01/01/2027).
+                seen = may_open(db, t, who)
+                why = f"{extension_reason(number, over_month, base)}: " if seen else ""
                 task_notify(db, kind="task_due_extension_requested", for_email=who,
                             title="Extension Needs Your Approval",
-                            body=f"{t.title} - {extension_reason(number, over_month, base)}: "
-                                 f"{us_date(t.due_on)} → {us_date(new)}",
-                            task_id=t.id, nexus_action={"view": "tasks", "sub": "mine", "label": "Review"})
+                            body=f"{t.title} - {why}{us_date(t.due_on)} → {us_date(new)}",
+                            task_id=t.id, nexus_action=ask_action(seen))
+
+
+def may_open(db: Session, t: models.Task, email: str) -> bool:
+    """Whether `email` may open `t` - the rule every task screen applies."""
+    from routers.task_util import task_visible_to
+    from task_project_follow import person_user
+    return task_visible_to(db, person_user(db, email), t)
+
+
+def ask_action(seen: bool) -> dict:
+    """Where a date question's bell leads: the task, or Approvals for
+    somebody who may answer it and not open the task."""
+    return ({"view": "tasks", "sub": "mine", "label": "Review"} if seen
+            else {"view": "approvals", "label": "Review"})
 
 
 def extension_reason(number: int, over_month: bool, base: str) -> str:
@@ -397,7 +415,7 @@ def propose(db: Session, t: models.Task, actor: str, due_on: str, note: str = ""
         if who != actor:
             task_notify(db, kind="task_due_proposed", for_email=who, title="New Due Date Proposed",
                         body=f"{t.title} - {us_date(t.due_on)} → {us_date(due_on)}", task_id=t.id,
-                        nexus_action={"view": "tasks", "sub": "mine", "label": "Review"})
+                        nexus_action=ask_action(may_open(db, t, who)))
 
 
 def respond(db: Session, t: models.Task, actor: str, accept: bool, note: str = "",
@@ -474,6 +492,48 @@ def withdraw_extension(db: Session, t: models.Task, actor: str) -> None:
     prop = t.due_proposal or {}
     t.due_agreement, t.due_proposal = "accepted", None
     _log(db, t, "due_answered", actor, f"withdrew the extension to {us_date(prop.get('dueOn') or '')}")
+
+
+# The main bell's two date questions (task_util.task_notify adds the prefix).
+_ASK_BELLS = ("task_task_due_extension_requested", "task_task_due_proposed")
+
+
+def _ask_over(db: Session, t: models.Task, prop: dict, actor: str, why: str) -> None:
+    """A date question nobody has to answer any more: its bells are settled,
+    the task's history says so and whoever asked is told."""
+    import bell_settle
+    bell_settle.settle(db, ref_id=t.id, types=_ASK_BELLS)
+    _log(db, t, "due_answered", actor,
+         f"closed the request to move the due date to {us_date(prop.get('dueOn') or '')} - {why}")
+    who = (prop.get("by") or "").strip().lower()
+    if who and who != (actor or "").strip().lower():
+        task_notify(db, kind="task_due_answered", for_email=who, title="Due Date Request Closed",
+                    body=f"{t.title} - {why}", task_id=t.id,
+                    nexus_action={"view": "tasks", "sub": "mine", "label": "View task"})
+
+
+def drop_ask(db: Session, t: models.Task, actor: str, why: str) -> None:
+    """Take a waiting date question off a task that moved on without an
+    answer (01/01/2027). The date stands where it is."""
+    prop = t.due_proposal
+    if (t.due_agreement or "") not in (REQUESTED, "proposed") or not isinstance(prop, dict):
+        return
+    t.due_agreement, t.due_proposal = ("accepted" if t.due_agreement == REQUESTED else "pending"), None
+    _ask_over(db, t, prop, actor, why)
+
+
+def keep_ask(db: Session, t: models.Task, before: tuple, actor: str) -> None:
+    """After a push moved `t` (task_schedule.push_dependents): the question
+    it was waiting on - `before` = (agreement, proposal) - stands while the
+    date asked for is still later than the one it has now; once the push has
+    passed it there is nothing left to ask, and the asker is told."""
+    agreement, prop = before
+    if agreement not in (REQUESTED, "proposed") or not isinstance(prop, dict):
+        return
+    if (prop.get("dueOn") or "") > (t.due_on or "")[:10]:
+        t.due_agreement, t.due_proposal = agreement, prop
+    else:
+        _ask_over(db, t, prop, actor, f"the task moved to {us_date(t.due_on)} with the one it waits on")
 
 
 # ── Per-person record ───────────────────────────────────────────────────────

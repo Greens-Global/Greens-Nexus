@@ -225,6 +225,113 @@ class Waiting(Base):
         self.assertEqual(construction_tasks.punch_waiting(self.db, []), {})
 
 
+class EveryDoorAsks(Base):
+    """01/01/2027, the Tasks review: delete, create, import, a subtask pull and
+    a move INTO the list asked nothing."""
+    def setUp(self):
+        super().setUp()
+        self.sid = self.job_row.punch_section_id
+
+    def delete(self, tid, who):
+        self.as_(who)
+        return self.client.delete(f"/tasks/{tid}").status_code
+
+    def task(self, who=CREW, **body):
+        self.as_(who)
+        return self.client.post("/tasks", json={"title": "Item", "project_id": self.tp, **body})
+
+    def test_crew_delete_only_their_own_unverified_item(self):
+        for pid in ("p-1", "p-2", "p-3", "p-4"):
+            self.punch(pid, done=pid != "p-3")
+        self.verify("p-1")
+        self.assertEqual(self.delete("p-1", CREW), 403)         # Verified, though theirs
+        self.assertEqual(self.delete("p-2", CREW2), 403)        # somebody else's
+        self.assertEqual(self.delete("p-3", CREW), 204)         # theirs, open
+        self.assertEqual(self.delete("p-4", CREW), 204)         # theirs, done and not verified yet
+        self.assertEqual(self.delete("p-1", MGR_A), 204)
+        self.assertEqual(self.delete("p-2", MGR_A2), 204)
+        self.assertEqual(self.counts()["total"], 0)
+
+    def test_deleting_a_task_over_a_punch_item_asks_too(self):
+        self.punch("p-1")
+        self.verify("p-1")
+        top = self.task().json()["id"]
+        row = self.db.get(models.Task, "p-1")
+        row.parent_task_id = top                                # older data: still in the section
+        self.db.commit()
+        self.assertEqual(self.delete(top, CREW), 403)
+        self.assertEqual(self.delete(top, MGR_A), 204)
+
+    def test_an_item_is_never_born_done_or_verified(self):
+        self.punch("p-1")
+        self.verify("p-1")
+        ver = self.ver_id()
+        self.assertEqual(self.task(section_id=self.sid, status=ver).status_code, 403)
+        self.assertEqual(self.task(section_id=self.sid, status="completed").status_code, 422)
+        self.assertEqual(self.task(MGR_A, section_id=self.sid, status=ver).status_code, 422)
+        self.assertEqual(self.task(section_id=self.sid).status_code, 201)       # an ordinary one is the crew's to add
+        self.assertEqual(self.task(status="completed").status_code, 201)        # outside the list nothing changes
+        self.assertEqual(self.counts(), {"open": 1, "done": 0, "verified": 1, "total": 2})
+
+    def test_a_done_or_verified_task_is_not_moved_into_the_list(self):
+        self.punch("p-1")
+        self.verify("p-1")
+        ver = self.ver_id()
+        done = self.task(status="completed").json()["id"]
+        fake = self.task().json()["id"]
+        self.client.patch(f"/tasks/{fake}", json={"completed": True})
+        self.assertEqual(self.client.patch(f"/tasks/{fake}", json={"status": ver, "completed": True}).status_code, 200)
+        self.assertEqual(self.client.patch(f"/tasks/{done}", json={"section_id": self.sid}).status_code, 422)
+        self.assertEqual(self.client.patch(f"/tasks/{fake}", json={"section_id": self.sid}).status_code, 403)
+        r = self.client.post("/tasks/bulk", json={"ids": [fake], "patch": {"section_id": self.sid}})
+        self.assertEqual(r.status_code, 403, r.text)
+        open_one = self.task().json()["id"]
+        self.assertEqual(self.client.patch(f"/tasks/{open_one}", json={"section_id": self.sid}).status_code, 200)
+
+    def test_an_item_is_not_pulled_off_the_list_as_a_subtask(self):
+        self.punch("p-1", done=False)
+        top = self.task().json()["id"]
+        self.assertEqual(self.client.patch(f"/tasks/{top}", json={"subtask_ids": ["p-1"]}).status_code, 403)
+        self.assertEqual(self.fresh(models.Task, "p-1").section_id, self.sid)
+        self.as_(MGR_A)
+        self.assertEqual(self.client.patch(f"/tasks/{top}", json={"subtask_ids": ["p-1"]}).status_code, 200)
+
+    def test_a_phones_resend_racing_the_first_try_answers_with_the_item(self):
+        from unittest import mock
+        import database
+        from routers import tasks as T
+        real, once = T._next_code, [1]
+
+        def first(db):
+            if once:
+                once.pop()
+                other = database.SessionLocal()
+                other.add(models.Task(id="p-race", code="T-first", title="Touch up paint", project_id=self.tp,
+                                      section_id=self.sid, created_by=CREW, created_at="2026-12-31T00:00:00+00:00",
+                                      modified_at="2026-12-31T00:00:00+00:00"))
+                other.commit()
+                other.close()
+            return real(db)
+        self.as_(CREW)
+        with mock.patch.object(T, "_next_code", first):
+            r = self.client.post("/construction/projects/pa/punch", json={"id": "p-race", "title": "Touch up paint"})
+        self.assertEqual((r.status_code, r.json()["id"]), (201, "p-race"), r.text)
+        self.assertEqual(self.counts()["total"], 1)
+
+    def test_import_cannot_make_a_done_item(self):
+        # A Punch section that came with a project template can be one the
+        # import files under (custom); the one Nexus makes itself is not.
+        self.db.get(models.TaskSection, self.sid).custom = True
+        self.db.commit()
+        rows = [{"row": 2, "title": "Door sticks", "status": "Completed"}, {"row": 3, "title": "Paint the trim"}]
+        self.as_(CREW)
+        r = self.client.post("/tasks/import", json={"project_id": self.tp, "section_id": self.sid, "rows": rows,
+                                                    "dry_run": False})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual((r.json()["created"], [e["row"] for e in r.json()["errors"]]), (1, [2]))
+        self.assertEqual(self.counts(), {"open": 1, "done": 0, "verified": 0, "total": 1})
+
+
 if __name__ == "__main__":
     import unittest
     unittest.main()

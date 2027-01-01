@@ -19,6 +19,12 @@ dependent with no dates at all is not on the schedule and is left alone.
 A dependent the actor may not edit is left alone and reported, so the UI
 can say so rather than the chain silently stopping there.
 
+A pushed task is not asked about (01/01/2027): it moves because the one it
+waits on moved, which was approved where that needed approving. It counts in
+its history as it always has; a request its own people are waiting on stands
+until the push passes the date they asked for (task_due.keep_ask). A repeating
+task is never pushed past its place in its series - reported as skipped.
+
 Only the dependents' rows are written here; the caller commits and sends
 the notifications (routers/tasks.reschedule_task).
 """
@@ -90,6 +96,8 @@ def push_dependents(db: Session, root: models.Task, *, actor: str,
     skipped: dict[str, models.Task] = {}
     original_due: dict[str, str] = {}   # where each moved task's due stood before this drag
     hist_before: dict[str, dict] = {}   # field history: each moved task before this drag
+    asks: dict[str, tuple] = {}         # the date question each was waiting on, before this drag
+    series: dict = {}                   # the repeating rows, read once (routers.tasks._series_members)
     pushes: dict[str, int] = {}
     seen_auto: set = set()
     queue = deque([root])
@@ -123,6 +131,11 @@ def push_dependents(db: Session, root: models.Task, *, actor: str,
             if not can_edit(dep):
                 skipped[dep.id] = dep
                 continue
+            if dep.due_on and dep.recurrence:
+                from routers.tasks import _series_order_problem   # lazy: routers.tasks imports this module
+                if _series_order_problem(db, dep, _plus(dep.due_on, delta), series):
+                    skipped[dep.id] = dep
+                    continue
             pushes[dep.id] = pushes.get(dep.id, 0) + 1
             if pushes[dep.id] > MAX_PUSHES_PER_TASK:
                 raise HTTPException(409, f"\"{dep.title}\" and the tasks it waits on depend on each other in a loop. "
@@ -130,6 +143,7 @@ def push_dependents(db: Session, root: models.Task, *, actor: str,
             original_due.setdefault(dep.id, (dep.due_on or "")[:10])
             if dep.id not in hist_before:
                 hist_before[dep.id] = task_history.snapshot(dep)
+                asks[dep.id] = (dep.due_agreement or "", dep.due_proposal)
             if dep.start_on:
                 dep.start_on = _plus(dep.start_on, delta)
             if dep.due_on:
@@ -144,8 +158,14 @@ def push_dependents(db: Session, root: models.Task, *, actor: str,
         if (dep.due_on or "")[:10] != original_due[tid]:
             task_due.record_due_change(db, dep, original_due[tid], dep.due_on or "", actor=actor, source="cascade",
                                        note=f"Moved with \"{root.title}\"")
+            task_due.keep_ask(db, dep, asks[tid], actor)
         # The start date's history (the due date's is the line above).
         task_history.record(db, dep, hist_before[tid], actor, only={"startOn"})
+        if (dep.due_on or "")[:10] != original_due[tid]:
+            # A checklist subtask's step takes the date, as on any move of it -
+            # or its next sync moves the task back.
+            import hr_checklists
+            hr_checklists.task_due_changed(db, dep, actor)
     return list(moved.values()), list(skipped.values())
 
 

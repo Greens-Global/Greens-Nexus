@@ -102,6 +102,22 @@ class MyActivityTests(unittest.TestCase):
         self.assertEqual(rows[0]["taskId"], followed.id)
         self.assertEqual(rows[1]["detail"], "changed status to in_progress")
 
+    def test_an_approver_who_cannot_open_the_task_reads_the_dates_only(self):
+        who = {"email": "sup@greensglobal.com", "level": 2}
+        for access, shown in (("restricted", "asked to extend the due date from 10/22/2026 to 10/30/2026"),
+                              ("org", "asked to extend the due date from 10/22/2026 to 10/30/2026 - extension #3, needs approval: my surgery")):
+            self.db.query(models.TaskActivity).delete()
+            self.db.query(models.Task).delete()
+            at = _ago(3)
+            t = self._task("TASK-P", access_level=access, assignee_emails=[OTHER], created_by=OTHER, due_on="2026-10-22",
+                           due_agreement="extension_requested",
+                           due_proposal={"dueOn": "2026-10-30", "by": OTHER, "at": at, "approvers": [who["email"]]})
+            self._act(t, OTHER, type="due_extension_requested", at=at,
+                      detail="asked to extend the due date from 10/22/2026 to 10/30/2026 - extension #3, needs approval: my surgery")
+            self.db.commit()
+            (row,) = T.my_task_activity(limit=10, days=14, user=who, db=self.db)
+            self.assertEqual((row["detail"], row["parts"][0]["detail"], row["ask"]), (shown, shown, "open"))
+
     def test_limit_and_window_are_honored_and_capped(self):
         t = self._task("TASK-A", assignee_emails=[ME["email"]])
         for i in range(5):   # two hours apart: five separate updates, not one burst

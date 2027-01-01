@@ -848,7 +848,8 @@ def punch_job(db: Session, t):
     for a job that does not keep its punch section's id yet)."""
     if not (t.project_id or "") or not (t.section_id or ""):
         return None
-    job = job_for_task_project(db, t.project_id)
+    import request_memo   # a batch asks about one project on every row
+    job = request_memo.get(db, f"punch_job:{t.project_id}", lambda: job_for_task_project(db, t.project_id))
     if job is None:
         return None
     sid = getattr(job, "punch_section_id", "") or ""
@@ -896,6 +897,8 @@ def punch_reopened(db: Session, t) -> None:
 
 VERIFY_ONLY = "Only a job manager can verify a punch item or take Verified back - open it on the job's Punch tab in Construction."
 MOVE_ONLY = "Only a job manager can move a punch item off the job's punch list."
+DELETE_ONLY = ("Only a job manager can delete this punch item. You can delete one you added yourself "
+               "until it is verified.")
 _GUARDED = ("status", "completed", "section_id", "project_id", "parent_task_id")
 
 
@@ -908,6 +911,7 @@ def guard_task_change(db: Session, t, user: dict, data: dict) -> None:
         return
     job = punch_job(db, t)
     if job is None:
+        _guard_landing(db, t, user, data)
         return
     _sid, ver = punch_ids(db, job)
     was_verified = bool(ver) and bool(t.completed) and (t.status or "") == ver   # as the Punch tab reads it
@@ -922,6 +926,62 @@ def guard_task_change(db: Session, t, user: dict, data: dict) -> None:
     from routers.construction import _may_review
     if not _may_review(db, user, job):
         raise HTTPException(403, VERIFY_ONLY if (verifies or reopens) else MOVE_ONLY)
+
+
+def guard_new_task(db: Session, user: dict, project_id: str, section_id: str, status: str,
+                   completed: bool = False, has_photo: bool = False) -> None:
+    """A task landing in a live job's Punch section, made there or moved in
+    (01/01/2027): never one already Verified unless the person may review the
+    job (403), nor one already Done without its Done photo (422) - both were
+    ways round the punch list's two rules. An open item is anyone's to add who
+    may add work to the project."""
+    from types import SimpleNamespace
+    job = punch_job(db, SimpleNamespace(project_id=project_id, section_id=section_id))
+    if job is None:
+        return
+    _sid, ver = punch_ids(db, job)
+    verified = bool(ver) and status == ver
+    if verified:
+        from routers.construction import _may_review
+        if not _may_review(db, user, job):
+            raise HTTPException(403, VERIFY_ONLY)
+    if (verified or completed or status == "completed") and not has_photo:
+        raise HTTPException(422, PUNCH_PHOTO_NEEDED)
+
+
+def _guard_landing(db: Session, t, user: dict, data: dict) -> None:
+    """guard_task_change for a task that is not a punch item yet and that
+    `data` would put in the Punch section."""
+    if not data.get("section_id"):
+        return
+    status = data.get("status") or t.status or ""
+    done = data["completed"] if data.get("completed") is not None else (
+        bool(t.completed) and data.get("status") in (None, t.status))
+    m = db.get(models.ConstructionPunchMeta, t.id)
+    guard_new_task(db, user, (data["project_id"] if "project_id" in data else t.project_id) or "",
+                   data["section_id"], status, bool(done), bool(m and (m.done_media_id or m.done_photo_url)))
+
+
+def guard_task_delete(db: Session, tasks, user: dict) -> None:
+    """403 when `tasks` (a task and everything under it) hold a punch item the
+    caller may not delete. Neil, 01/01/2027: the crew may delete an item they
+    added themselves while it is not verified; a Verified one, or somebody
+    else's, only by someone who may review the job."""
+    from routers.construction import _may_review
+    me = (user.get("email") or "").strip().lower()
+    reviewer: dict = {}
+    for t in tasks:
+        job = punch_job(db, t)
+        if job is None:
+            continue
+        if job.id not in reviewer:
+            reviewer[job.id] = _may_review(db, user, job)
+        if reviewer[job.id]:
+            continue
+        _sid, ver = punch_ids(db, job)
+        verified = bool(ver) and bool(t.completed) and (t.status or "") == ver
+        if verified or (t.created_by or "").strip().lower() != me:
+            raise HTTPException(403, DELETE_ONLY)
 
 
 def guard_section(db: Session, section, new_name=None) -> None:
