@@ -120,6 +120,17 @@ function OptionList({ options, value, onChange, onPick, onFree, placeholder, emp
   const [q, setQ] = useState('');
   const [active, setActive] = useState(-1);
   const listRef = useRef(null);
+  // What is ticked stands over the list (Neil, 12/31/2026), so it is unticked without hunting for
+  // it. The list is scrolled by what it grew, so the row under the pointer does not move.
+  const pinned = useMemo(() => (onPick ? [] : value.map((code) => options.find((o) => o.code === code) || { code, name: '' })), [onPick, value, options]);
+  const pinRef = useRef(null);
+  const pinHeight = useRef(0);
+  const searchRef = useRef(null);
+  useLayoutEffect(() => {
+    const h = pinRef.current?.offsetHeight || 0;
+    if (listRef.current && pinHeight.current !== h) listRef.current.scrollTop += h - pinHeight.current;
+    pinHeight.current = h;
+  }, [pinned.length]);
   const chosen = useMemo(() => new Set(value), [value]);
   const shown = useMemo(() => filterOptions(options, q).slice(0, 400), [options, q]);
   const toggle = (code) => {
@@ -153,13 +164,31 @@ function OptionList({ options, value, onChange, onPick, onFree, placeholder, emp
   const search = (
     <div style={{ position: 'relative', flex: searchEnd ? '1 1 auto' : undefined, minWidth: 0 }}>
       <Search size={12} style={{ position: 'absolute', left: 8, top: 9, color: 'var(--text-muted)' }} />
-      <input type="text" value={q} onChange={(e) => { setQ(e.target.value); setActive(-1); }} onKeyDown={onKeyDown} placeholder={placeholder} aria-label={placeholder} autoFocus
+      <input ref={searchRef} type="text" value={q} onChange={(e) => { setQ(e.target.value); setActive(-1); }} onKeyDown={onKeyDown} placeholder={placeholder} aria-label={placeholder} autoFocus
         style={{ ...control, width: '100%', paddingLeft: 26 }} />
     </div>
   );
   return (
     <>
       {searchEnd ? <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>{search}{searchEnd}</div> : search}
+      {pinned.length > 0 && (
+        <div ref={pinRef} role="group" aria-label="Selected" style={{ flexShrink: 0, paddingTop: 8, paddingBottom: 6, borderBottom: '1px solid var(--border-color)' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', padding: '0 8px 2px', fontSize: 12, color: 'var(--text-secondary)' }}>
+            <span style={{ fontWeight: 600 }}>{pinned.length} Selected</span>
+            <button type="button" onClick={() => onChange([])} style={{ border: 'none', background: 'none', padding: '2px 0', font: 'inherit', color: 'var(--wk-brand-ink, #2b45e1)', cursor: 'pointer', textDecoration: 'underline', textUnderlineOffset: 3 }}>Clear All</button>
+          </div>
+          <div style={{ maxHeight: 150, overflowY: 'auto' }}>
+            {pinned.map((o) => (
+              <button key={o.code} type="button" style={row(true)} onClick={() => { toggle(o.code); searchRef.current?.focus(); }} aria-label={`Remove ${o.name || o.code}`} title="Remove">
+                <span style={{ width: 14, flexShrink: 0, display: 'inline-flex', color: 'var(--wk-brand-ink, #2b45e1)' }}><Check size={14} /></span>
+                <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{o.name || o.code}</span>
+                {o.name && !o.plain && o.name !== o.code && <span style={{ fontSize: 11, color: 'var(--text-muted)', fontVariantNumeric: 'tabular-nums' }}>{o.code}</span>}
+                <X size={13} style={{ flexShrink: 0, color: 'var(--text-muted)' }} />
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       <div ref={listRef} data-option-list="" style={{ maxHeight, overflowY: 'auto', overflowX: 'hidden', marginTop: 6, display: 'grid', alignContent: 'start', gap: 1, ...(fill ? { flex: '1 1 auto', minHeight: 96 } : null) }}>
         {error && <div style={{ fontSize: 13, color: 'var(--bad-fg, #dc2626)', padding: 6 }}>{error}</div>}
         {loading && <SkeletonBlocks count={3} />}

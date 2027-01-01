@@ -1680,6 +1680,12 @@ async def _account_vendors(location: str, gl: str, from_: str, to: str) -> list[
     return [v for v in ((data.get("facets") or {}).get("vendors") or []) if v.get("code")]
 
 
+@router.get("/collateral-choices")
+def collateral_choices(user: dict = Depends(_edit), db: Session = Depends(get_db)):
+    """What a loan can be secured by, for Edit Loan: properties, vehicles and equipment."""
+    return {"assets": loan_collateral.choices(db, user)}
+
+
 @router.get("/vendors")
 async def loan_vendors(entity: str, accounts: Optional[str] = None, to: Optional[str] = None, scope: dict = Depends(entity_scope)):
     """The vendors a loan of `entity` can be wired to (Change Loan > Vendor,
@@ -1887,7 +1893,7 @@ class LoanEdit(BaseModel):
     prepayment: Optional[dict] = None
     creditLimit: Optional[float] = None
     loanOfficer: Optional[dict] = None           # {name, phone, email} at the lender (loan_officer.py); null = nobody
-    collateral: Optional[list] = None            # property ids of Asset Management (loan_collateral.py); null = nobody has said, [] = unsecured
+    collateral: Optional[list] = None            # asset ids of Asset Management (loan_collateral.py); null = nobody has said, [] = unsecured
 
 
 # Typed terms a person may clear: an explicit null stores what reads back as
