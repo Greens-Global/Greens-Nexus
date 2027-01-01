@@ -28,6 +28,7 @@ import kb_core
 import kb_filer
 import kb_graph
 import kb_handbook
+import kb_handbook_changes
 import kb_media
 import kb_search
 import models
@@ -359,7 +360,7 @@ def _page_full(db: Session, d: models.KbDocument, user: dict) -> dict:
         "versions": _versions(db, d), "translations": _translations_meta(d),
         "used_in_courses": courses, "task_runs": len(tasks),
         "related": related, "embeds": embeds, "steps": kb_blocks.step_list(blocks),
-        "can_edit": can_edit, "can_review": False,
+        "can_edit": can_edit, "can_review": False, **({"can_print": kb_handbook.may_print(user, db)} if kb_handbook.is_handbook(d) else {}),
         "open_revision": ({"id": rev.id, "status": rev.status, "author_email": rev.author_email, "author_name": _name(db, rev.author_email),
                            "change_kind": rev.change_kind, "updated_at": rev.updated_at, "reviewer_email": rev.reviewer_email} if rev and can_edit else None),
         "has_original": bool(d.original_content), "comments": _comments(db, d),
@@ -1184,7 +1185,11 @@ def get_revision(rid: str, user: dict = Depends(get_current_user), db: Session =
     me_ = user["email"].lower()
     if not (kb_access.can_edit_page(d, user, db) or (r.author_email or "").lower() == me_ or (r.reviewer_email or "").lower() == me_):
         raise HTTPException(404, "Revision not found")
-    return _rev_out(db, r, d, user)
+    out = _rev_out(db, r, d, user)
+    if kb_handbook.is_handbook(d):   # what the person approving it reads: the same list employees get afterwards
+        out["changes"] = (kb_handbook_changes.heading_changes(d.title, out["title"], d.summary, out["summary"])
+                          + kb_handbook_changes.changes(out["live_blocks"], out["blocks"]))
+    return out
 
 
 @router.patch("/revisions/{rid}")
@@ -1234,6 +1239,8 @@ def submit_revision(rid: str, body: SubmitIn, user: dict = Depends(get_current_u
     if kb_blocks.is_blank(kb_blocks.loads(r.blocks)):
         raise HTTPException(422, "The revision is empty")
     handbook = kb_handbook.is_handbook(d)
+    if handbook and d.status == "approved" and not (r.change_note or "").strip():
+        raise HTTPException(422, "Say what changed. Employees see it in the handbook's revision history.")
     if handbook:   # whoever sends it is its author
         r.author_email, r.author_name, r.reviewer_email = me_, _name(db, me_), ""
     elif kb_access.publishes_directly(d.page_type or "how_to") and kb_access.can_edit_page(d, user, db):
@@ -1466,6 +1473,18 @@ def get_handbook(user: dict = Depends(get_current_user), db: Session = Depends(g
         out.update({"title": d.title, "version": d.version, "status": d.status, "revision_status": rev.status if rev else "",
                     "revision_id": rev.id if rev and rev.status == "in_review" and kb_handbook.may_approve(user)[0] else ""})   # theirs to approve
     return out
+
+
+@router.get("/handbook/history")
+def handbook_history(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """What changed in each published version, for everyone who may read it."""
+    kb_access.get_page(db, kb_handbook.PAGE_ID, user)
+    rows = kb_handbook.history(db)
+    for v in rows:
+        v["author_name"] = _name(db, v.pop("author_email"))
+        by = v.pop("approved_by")
+        v["approved_by_name"] = _name(db, by) if by else ""
+    return rows
 
 
 @router.post("/handbook", status_code=201)
@@ -2233,22 +2252,23 @@ def print_page(doc_id: str, user: dict = Depends(get_current_user), db: Session 
     """A clean printable copy (Share > Print)."""
     import html as _html
     import kb_daily
-    from app_url import app_url
     d = kb_access.get_page(db, doc_id, user)
+    if kb_handbook.is_handbook(d) and not kb_handbook.may_print(user, db):
+        raise HTTPException(403, "Only HR and the principals can print the Employee Handbook.")
     blocks = kb_blocks.loads(d.blocks)
     text = _html.escape(kb_blocks.plain_text(blocks))
     paras = "".join(f"<p>{ln}</p>" for ln in text.split("\n") if ln.strip())
     title = _html.escape(d.title or "")
     day = kb_daily._us(d.verified_at or "")
     meta = _html.escape(f"{d.doc_code or ''} · v{d.version} · verified {day} · Greens Global Knowledge Base")
-    logo = ""
+    sub = ""
     if kb_handbook.is_handbook(d):   # its headings, lists and tables, not flattened lines
         from urllib.parse import quote
 
         from routers.files import parse_public_url
         paras = kb_blocks.to_html(blocks, lambda u: f"../../files/view?u={quote(u, safe='')}" if parse_public_url(u) else u)
         meta = _html.escape(" · ".join(x for x in (d.summary or "", f"Version {d.version}") if x))
-        logo = f'<img src="{_html.escape(app_url())}/brand/greens-global.png" alt="Greens Global" width="200">'
+        sub = f'<div class="sub">{kb_handbook.FOR}</div>'   # no company's logo: it is the State's handbook (Neil, 12/31/2026)
     return f"""<!doctype html><html><head><meta charset="utf-8"><title>{title}</title>
-<style>body{{font-family:Inter,Segoe UI,Arial,sans-serif;max-width:760px;margin:40px auto;color:#0f172a;line-height:1.5}}h1{{font-size:24px}}.meta{{color:#64748b;font-size:13px}}table{{border-collapse:collapse;width:100%}}th,td{{border-bottom:1px solid #cbd5e1;padding:6px 10px 6px 0;text-align:left;vertical-align:top}}td p,th p,li p{{margin:0}}h2,h3{{break-after:avoid}}img{{max-width:100%}}</style></head>
-<body>{logo}<h1>{title}</h1><div class="meta">{meta}</div>{paras}</body></html>"""
+<style>body{{font-family:Inter,Segoe UI,Arial,sans-serif;max-width:760px;margin:40px auto;color:#0f172a;line-height:1.5}}h1{{font-size:24px;margin-bottom:0}}.sub{{font-size:16px;margin:2px 0 6px}}.meta{{color:#64748b;font-size:13px}}table{{border-collapse:collapse;width:100%}}th,td{{border-bottom:1px solid #cbd5e1;padding:6px 10px 6px 0;text-align:left;vertical-align:top}}td p,th p,li p{{margin:0}}h2,h3{{break-after:avoid}}img{{max-width:100%}}</style></head>
+<body><h1>{title}</h1>{sub}<div class="meta">{meta}</div>{paras}</body></html>"""

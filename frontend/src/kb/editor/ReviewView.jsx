@@ -11,6 +11,7 @@ import { useToast, errText } from '../components/Toast';
 import { useTrailCrumbs } from '../../components/PageTrail';
 import { goKb, fmtDateTime, PAGE_TYPES } from '../lib';
 import { HANDBOOK_ID } from '../handbook/handbookModel';
+import { Changes } from '../handbook/HandbookHistory';
 import { HandbookPreview } from '../handbook/HandbookView';
 
 function ChangesOnly({ diff }) {
@@ -90,7 +91,7 @@ export default function ReviewView({ kind, id, me }) {
                   {[['changes', 'Changes Only'], ['whole', 'Whole Page'], ['side', 'Side by Side']].map(([k, l]) => <button key={k} type="button" className={mode === k ? 'on' : ''} onClick={() => setMode(k)}>{l}</button>)}
                 </div>
               )}
-              {mode === 'changes' && <ChangesOnly diff={data.diff} />}
+              {mode === 'changes' && (handbook ? <Changes rows={data.changes} /> : <ChangesOnly diff={data.diff} />)}
               {mode === 'whole' && handbook && <HandbookPreview doc={isRev ? data.blocks : page.blocks} />}
               {mode === 'whole' && !handbook && <Blocks doc={isRev ? data.blocks : page.blocks} embeds={page.embeds} />}
               {mode === 'side' && (

@@ -1217,7 +1217,7 @@ class EndpointTests(unittest.TestCase):
             r = row()
             self.assertEqual(said, {k: r[k] for k in ("collateral", "collateralRecorded", "collateralHidden", "collateralSuggested")})   # the save answers what the list will say
             self.assertEqual(([p["name"] for p in r["collateral"]], r["collateral"][0]["open"], r["collateralRecorded"], r["collateralSuggested"]), (["Oak Street Storage", "Depot"], True, True, []))
-            self.assertEqual(row(VIEWER)["collateral"][0], {"id": "cl-main", "name": "Oak Street Storage", "open": False})   # its name is the loan's; no link
+            self.assertEqual(row(VIEWER)["collateral"][0], {"id": "cl-main", "name": "Oak Street Storage", "kind": "property", "detail": "", "open": False})   # its name is the loan's; no link
             self.assertEqual(put(["cl-private"]), 400)      # could not have picked it
             self.assertEqual(put(["nope"]), 400)
             self.assertEqual(put(["cl-main"], VIEWER), 403)
@@ -1250,6 +1250,52 @@ class EndpointTests(unittest.TestCase):
             finally:
                 db.close()
             cache.module_grants.invalidate()
+
+    def test_a_vehicle_secures_a_loan(self):
+        """Neil, 12/31/2026: "a vehicle loan with the vehicle as collateral - not just a property asset"."""
+        ids = ["cv-car", "cv-lift", "cv-private"]
+        db = database.SessionLocal()
+        try:
+            for i, name, more in (("cv-car", "Kia", {"kind": "vehicle", "make": "Kia", "model": "Sorento", "yearBuilt": "2025", "vin": "TESTVIN0000123456", "entity": "A Person"}),
+                                  ("cv-lift", "CAT Forklift", {"kind": "equipment", "serialNumber": "SN00012345"}),
+                                  ("cv-private", "Quiet Car", {"kind": "vehicle", "private": True})):
+                db.add(models.PropertyAsset(id=i, name=name, payload={"name": name, **more}))
+            db.commit()
+            _as(VIEWER)
+            self.assertEqual(self.client.get("/accounting/loans/collateral-choices").status_code, 403)
+            _as(EDITOR)
+            got = self.client.get("/accounting/loans/collateral-choices").json()["assets"]
+            self.assertEqual([(a["id"], a["kind"], a["detail"]) for a in got if a["id"] in ids],
+                             [("cv-car", "vehicle", "2025 Sorento, VIN ending 123456"), ("cv-lift", "equipment", "serial number ending 012345")])
+            self.assertEqual(self.client.put("/accounting/loans/FL1", json={"collateral": ["cv-private"]}).status_code, 400)
+            r = self.client.put("/accounting/loans/FL1", json={"collateral": ["cv-car", "cv-lift"]})
+            self.assertEqual(r.status_code, 200, r.text)
+            self.assertEqual([(a["id"], a["kind"]) for a in r.json()["collateral"]["collateral"]], [("cv-car", "vehicle"), ("cv-lift", "equipment")])
+            # A ticket's property is still a property.
+            self.assertFalse([p for p in self.client.get("/ticket-properties").json()["properties"] if p["id"] in ids])
+            self.assertEqual(self.client.put("/accounting/loans/FL1", json={"collateral": None}).status_code, 200)
+        finally:
+            db.query(models.PropertyAsset).filter(models.PropertyAsset.id.in_(ids)).delete(synchronize_session=False)
+            db.commit()
+            db.close()
+
+    def test_a_vehicle_loan_is_offered_its_vehicle_never_the_house(self):
+        import loan_collateral as lc
+        car = lambda i, make, owner: {"id": i, "name": i, "kind": "vehicle", "make": make, "owner": owner, "entityCode": "", "loanNumber": ""}   # noqa: E731
+        props = [{"id": "house", "name": "House", "kind": "property", "owner": "Pat & Sam Rivera", "entityCode": "", "loanNumber": ""},
+                 car("y", "Tesla", "Pat & Sam Rivera"), car("x", "Tesla", "Lee & Dana Chen"), car("kia", "Kia", "Alex & Robin Hale"),
+                 car("h1", "Honda", "One"), car("h2", "Honda", "Two"), {**car("trailer", "Wells", "Pat & Sam Rivera"), "kind": "equipment"}]
+
+        def got(entity, title, lender="First Bank", **more):
+            return [p["id"] for p in lc.suggest({"kind": "external", "entityName": entity, "glTitle": title, "lender": lender, **more}, props)]
+        me = "(G) Pat & Sam Rivera"
+        self.assertEqual(got(me, "First Bank - Tesla Loan-0001"), ["y"])
+        self.assertEqual(got("(G) Sample Services, Inc.", "Kia Financial Services"), ["kia"])      # a person's car on a company's loan
+        self.assertEqual(got("Sample Services", "Honda loan"), [])                                  # two of them: nothing is guessed
+        self.assertEqual(got(me, "Auto Loan 11"), ["y"])
+        self.assertEqual(got(me, "Some Bank - 0002"), ["house"])
+        self.assertEqual(got(me, "Mortgage", "Wells Fargo"), ["house"])                                 # a trailer's make is not read
+        self.assertEqual(got(me, "First Bank - Tesla Loan", lineOfCredit=True), [])
 
     def test_which_properties_a_borrower_is_offered(self):
         import loan_collateral as lc

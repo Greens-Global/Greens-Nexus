@@ -14,7 +14,8 @@ import { requestReportDrill } from './drill';
 import LinesPanel from './LinesPanel';
 import NewButton from '../NewButton';
 import AnchoredMenu from '../AnchoredMenu';
-import { GROUPS, NEEDS, STATUSES, assetNames, expectedPaid, groupLoans, marketLine, maturityWords, missingTerms, needsOk, owedTotal, owing, periodMonths, plainEntity, ratePctText, statusOk, summaryParts, underIndex } from './loansView';
+import { GROUPS, NEEDS, STATUSES, assetNames, expectedPaid, groupLoans, marketLine, maturityWords, missingTerms, needsOk, owedTotal, owing, periodMonths, plainEntity, ratePctText, statusOk, summaryParts, underIndex, withSubEntities } from './loansView';
+import { SkeletonBlocks } from '../AsyncState';
 import { downloadBlob, iso, presetRange } from './reportModel';
 import { useAccountingPrefs } from './prefs';
 import { linesFile } from './linesExport';
@@ -456,25 +457,28 @@ export default function LoansTab({ canEdit = false }) {
   const ts = useTableSync();
   const [box, setBox] = useState(null);
   const fit = useFitHeight(box);   // item 05: the loans scroll inside their own box
-  const key = JSON.stringify([period.from, period.to, picked, reloads, ts.tick]);
+  // The entities picked are not part of the question: every loan is read once and the picks
+  // narrow it here, so switching entities waits for nothing (Neil, 12/31/2026).
+  const key = JSON.stringify([period.from, period.to, reloads, ts.tick]);
   // What was asked for, whatever read answers it: the figures on screen may still be another entity's.
-  const asked = JSON.stringify([period.from, period.to, picked]);
+  const asked = JSON.stringify([period.from, period.to]);
   // The accounting audit, 12/22/2026 (item 8): the first open waited about 40
   // seconds on the ledger. The last answer for the same start and entities is
   // kept on this device for this person (the offline store: cleared on sign
   // out and Act As) and shown at once, said in a quiet line, while the fresh
   // one is read - the fresh answer always replaces it, so a loan added
   // anywhere still shows (Oct 6).
-  const keptName = `accounting:loans-review:${period.from}|${[...picked].sort().join(',')}`;
+  const keptName = `accounting:loans-review:${period.from}|`;
   useEffect(() => {
     let alive = true;
-    if (!res.data) {
+    if (!res.data || res.asked !== asked) {
       getCached(keptName).then((hit) => {
-        if (alive && hit?.data) setRes((cur) => (cur.data ? cur : { key: 'kept', asked, data: hit.data, error: null, keptAt: hit.savedAt }));
+        // Another period's copy is never shown for this one: the first open takes the last answer, a switch only its own.
+        if (alive && hit?.data && (!res.data || hit.data.to === period.to)) setRes((cur) => (cur.data && cur.asked === asked ? cur : { key: 'kept', asked, data: hit.data, error: null, keptAt: hit.savedAt }));
       });
     }
     const read = api.getLoansReviewSlow || api.getLoansReview;
-    ts.read(() => read({ from: period.from, to: period.to, entities: picked }))
+    ts.read(() => read({ from: period.from, to: period.to }))
       .then((d) => { if (alive) { setRes({ key, asked, data: d, error: null, at: new Date().toISOString() }); putCached(keptName, d); } })
       // A read that failed takes nothing off the screen: the last figures for the same question stay, with the reason over them.
       .catch((e) => { if (alive) setRes((cur) => (cur.data && cur.asked === asked ? { ...cur, key, error: e } : { key, asked, data: null, error: e })); });
@@ -517,11 +521,13 @@ export default function LoansTab({ canEdit = false }) {
   }, [offerKey, canEdit]);
   const loading = res.key !== key;
   const error = loading ? null : res.error;      // Error | null
-  const elsewhere = !!res.data && res.asked !== asked;   // the rows are still the last entities' or period's
-  const review = res.data;
+  const elsewhere = !!res.data && res.asked !== asked;   // what was read is still another period's
+  // Another period's figures are not dimmed and left standing: the rows are skeletons until this one's are in.
+  const review = loading && elsewhere ? null : res.data;
 
   const rates = useMarketRates();
-  const all = useMemo(() => (review?.loans || []).map((r) => (underIndex(r, rates) ? { ...r, underIndex: true } : r)), [review, rates]);
+  const reach = useMemo(() => withSubEntities(entities, picked), [entities, picked]);
+  const all = useMemo(() => (review?.loans || []).filter((r) => !reach || reach.has(String(r.entityCode || ''))).map((r) => (underIndex(r, rates) ? { ...r, underIndex: true } : r)), [review, rates, reach]);
   const asOf = review?.to || period.to;
   const [scheduleTurn, setScheduleTurn] = useState(0);   // moves when a schedule is saved, so the open loan reads it again
   const filtered = useMemo(() => visibleLoans(all, { type, status, needs, lenders, matures, asOf }), [all, type, status, needs, lenders, matures, asOf]);
@@ -897,7 +903,7 @@ export default function LoansTab({ canEdit = false }) {
         </BarMore>
         <div className="acct-bar-end">
           <BarMore level={4}>
-          <SyncButton onSync={ts.sync} busy={loading && !!review} syncedAt={ts.syncedAt} />
+          <SyncButton onSync={ts.sync} busy={loading && !!res.data} syncedAt={ts.syncedAt} />
           </BarMore>
           <BarMore level={1}>
           <CustomizeButton {...custom} />
@@ -933,7 +939,7 @@ export default function LoansTab({ canEdit = false }) {
           <button type="button" onClick={() => setSent(null)} style={{ border: 'none', background: 'none', padding: 0, font: 'inherit', fontSize: 12, color: 'var(--text-muted)', cursor: 'pointer', textDecoration: 'underline' }}>Dismiss</button>
         </div>
       )}
-      {loading && res.keptAt && <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Showing the copy from {formatDateTime(res.keptAt)} - reading the ledger again.</div>}
+      {loading && review && res.keptAt && <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Showing the copy from {formatDateTime(res.keptAt)} - reading the ledger again.</div>}
       {(review?.notes || []).length > 0 && <div style={{ fontSize: 13, color: 'var(--warn-fg)' }}><WarnMark />{review.notes.join(' · ')} - open again to retry.</div>}
       {view === 'loans' && offersOpen && offers.length > 0 && <LoanTermOffers offers={offers} busy={filling} onApply={fillOffers} onClose={() => setOffersOpen(false)} />}
 
@@ -970,7 +976,7 @@ export default function LoansTab({ canEdit = false }) {
 
       {view === 'loans' && !unavailable && (loading || rows.length > 0 || boxes.filtering) && (
         <div style={{ overflow: 'hidden' }} aria-busy={loading}>
-          {asRows ? <LoanPhoneList rows={paged.rows} asOf={asOf} total={totals.balance} busy={loading} onOpen={setOpenId} /> : <div className="req-table-wrapper acct-scroll-box" ref={setBox} data-testid="loans-box" style={fit}>
+          {asRows && loading && !review ? <SkeletonBlocks count={6} height={72} /> : asRows ? <LoanPhoneList rows={paged.rows} asOf={asOf} total={totals.balance} busy={loading} onOpen={setOpenId} /> : <div className="req-table-wrapper acct-scroll-box" ref={setBox} data-testid="loans-box" style={fit}>
             <table className="req-table acct-loans acct-sticky-head" style={{ fontVariantNumeric: 'tabular-nums', '--loan-py': py }}>
               <thead>
                 <tr>

@@ -176,13 +176,23 @@ paths:
   balloon in plain sight, never folded into the last payment. Any change to the
   math is checked to the cent against a calculator written apart from it, and
   against what a lender posted (the fixtures in `loanMath.test.js`).
+- **Switching entities waits for nothing (Neil, 12/31/2026: "loan just kind of
+  hangs").** The loans are read once for every entity a person may read and the
+  Entities filter narrows them in the browser (`withSubEntities`). Another
+  period is a new read: skeleton rows (or that period's kept copy), never the
+  last period's figures dimmed. In EVERY Accounting multi-select the ticked ones
+  stand over the list with Clear All (`OptionList` in `reportControls.jsx`).
 - **A loan reads borrower first (Neil, 12/31/2026: "it should say the borrower
   first ... then the assets that are collateralized and then the lender and the
   loan number"; `LoanSheet.jsx`, `backend/loan_collateral.py`).** The list too:
   Entity with its assets under it, then Lender with the loan number.
-  - COLLATERAL is properties picked from Asset Management. Until someone says,
-    the ones the borrower owns are shown as OWNED, with Confirm as Collateral -
-    never called collateral by a rule. A private asset is counted, never named.
+  - COLLATERAL is properties, VEHICLES and equipment picked from Asset Management
+    (Neil, 12/31/2026: "it could be a vehicle loan with the vehicle as
+    collateral - not just a property asset"; `GET /accounting/loans/collateral-choices`).
+    Until someone says, the properties the borrower owns are shown as OWNED, with
+    Confirm as Collateral - never called collateral by a rule. A loan whose
+    account or lender names a vehicle's make is offered that vehicle, never the
+    borrower's house; equipment is never offered, only picked. A private asset is counted, never named.
     A save shows from its own answer (`saved` in LoansTab), never after the
     ledger is read again: it looked like nothing had saved (Neil, 12/30/2026).
   - DSCR always stands beside the minimum it is judged against, a typed one or

@@ -2697,6 +2697,7 @@ export const api = {
   // left out of the run. The ledger reads behind these take longer than the
   // 18s default, which also used to flag the API as down (see LoansTab).
   deleteLoan:            (id)              => req(`/accounting/loans/${encodeURIComponent(id)}`, { method: 'DELETE', timeoutMs: 60_000 }),
+  getLoanCollateralChoices: ()             => req('/accounting/loans/collateral-choices'),
   getLoansByEntity:      (code, to = '')   => req(`/accounting/loans/by-entity/${encodeURIComponent(code)}${to ? `?to=${encodeURIComponent(to)}` : ''}`, { timeoutMs: 120_000 }),
   // Rate and maturity typed on a property, offered for the loans that lack them (11/19/2026).
   getLoanTermSuggestions: (month = '')     => req(`/accounting/loans/term-suggestions${month ? `?month=${encodeURIComponent(month)}` : ''}`, { timeoutMs: 60_000 }),
@@ -3295,6 +3296,7 @@ export const api = {
   // extra: { time_zone, version } - the signer's own zone (their local date is kept) and the version on their screen.
   kbSign: (id, typed_name, extra = {}) => req(`/kb/pages/${id}/sign`, { method: "POST", body: JSON.stringify({ typed_name, ...extra }) }),
   kbHandbook: () => req("/kb/handbook"),
+  kbHandbookHistory: () => req("/kb/handbook/history"),
   kbLoadHandbook: (data) => req("/kb/handbook", { method: "POST", body: JSON.stringify(data), timeoutMs: 90_000 }),
   kbSignatures: (id) => req(`/kb/pages/${id}/signatures`),
   kbNudge: (id, emails = null) => req(`/kb/pages/${id}/nudge`, { method: "POST", body: JSON.stringify({ emails }) }),

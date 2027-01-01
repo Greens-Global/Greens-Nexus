@@ -92,6 +92,7 @@ vi.mock('../../api', () => ({
     getLoanEntityNoi: vi.fn(async () => ({ entities: { 15000: { noi: 200000, annualized: 266000 } } })),
     getPlannedLoans: vi.fn(async () => ({ planned: [] })),
     egnyteStatus: vi.fn(async () => ({ configured: true, oauth: { enabled: false, mustConnect: false } })),
+    getLoanCollateralChoices: vi.fn(async () => ({ assets: [] })),
     getLoanVendors: vi.fn(async () => ({ vendors: [{ code: 'V-FM', name: 'F&M Bank', lines: 24 }] })),
     getLoanSchedule: vi.fn(async () => ({ schedule: null })),
   },
@@ -192,7 +193,7 @@ describe('LoansTab', () => {
     expect(screen.queryByText('Maturities - Next 24 Months')).toBeNull();
     for (const name of ['Matures', 'Needs', 'Status']) expect(screen.queryByRole('combobox', { name })).toBeNull();
     expect(api.getLoansReview).toHaveBeenCalledTimes(1);
-    expect(api.getLoansReview.mock.calls[0][0]).toMatchObject({ from: expect.stringMatching(/^\d{4}-\d{2}-01$/), to: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), entities: [] });
+    expect(api.getLoansReview.mock.calls[0][0]).toMatchObject({ from: expect.stringMatching(/^\d{4}-\d{2}-01$/), to: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) });
   });
 
   it('filters by lender from the top bar; the totals and the export follow (Neil, 12/02/2026)', async () => {
@@ -325,7 +326,7 @@ describe('LoansTab', () => {
     expect(shown()).toHaveLength(4);
   });
 
-  it('filters by Internal / External, and reads again for the entities picked', async () => {
+  it('filters by Internal / External, and narrows to the entities picked without reading again', async () => {
     render(<LoansTab canEdit />);
     await rowOf('F&M Bank');
     fireEvent.change(screen.getByLabelText('Internal or External'), { target: { value: 'internal' } });
@@ -337,8 +338,41 @@ describe('LoansTab', () => {
     const list = await screen.findByRole('listbox', { name: 'Entities' });
     expect(within(list).queryByText('(H) Old Holdings LLC')).toBeNull();
     fireEvent.click(within(list).getByText('MCD Services, Inc.'));
-    await waitFor(() => expect(api.getLoansReview).toHaveBeenCalledTimes(2));
-    expect(api.getLoansReview.mock.calls[1][0].entities).toEqual(['56000']);
+    expect(screen.queryByText('F&M Bank')).toBeNull();
+    expect(screen.getAllByText('Chase').length).toBeGreaterThan(0);
+    // What is ticked stands over the list, and one click there unticks it (Neil, 12/31/2026).
+    fireEvent.click(within(within(list).getByRole('group', { name: 'Selected' })).getByRole('button', { name: 'Remove MCD Services, Inc.' }));
+    expect(within(list).queryByRole('group', { name: 'Selected' })).toBeNull();
+    expect((await screen.findAllByText('F&M Bank')).length).toBeGreaterThan(0);
+    expect(api.getLoansReview).toHaveBeenCalledTimes(1);
+  });
+
+  it('another period shows loading rows, never the last period\'s figures', async () => {
+    render(<LoansTab canEdit />);
+    await rowOf('F&M Bank');
+    let answer;
+    api.getLoansReview.mockImplementation(() => new Promise((r) => { answer = r; }));
+    fireEvent.change(screen.getByLabelText('Period'), { target: { value: 'last-year' } });
+    expect(screen.queryByText('F&M Bank')).toBeNull();
+    expect(document.querySelectorAll('.acct-loans .nx-skel').length).toBeGreaterThan(0);
+    await act(async () => { answer(review); });
+    await rowOf('F&M Bank');
+  });
+
+  it('a vehicle loan offers its vehicle, and says whose it is', async () => {
+    api.getLoansReview.mockImplementation(async () => ({ ...review, loans: [loan({ collateralRecorded: false, collateral: [], collateralSuggested: [{ id: 'v1', name: 'Kia', kind: 'vehicle', detail: '2025 Sorento, VIN ending 123456', owner: 'A Person' }] })] }));
+    api.getLoanCollateralChoices.mockImplementation(async () => ({ assets: [{ id: 'p1', name: 'Oak Street Storage', kind: 'property' }, { id: 'v1', name: 'Kia', kind: 'vehicle', detail: '2025 Sorento, VIN ending 123456', owner: 'A Person' }] }));
+    render(<LoansTab canEdit />);
+    fireEvent.click(await rowOf('F&M Bank'));
+    const sheet = await openedLoan();
+    expect(sheet.textContent).toContain('The loan names Kia (2025 Sorento, VIN ending 123456, owned by A Person).');
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Choose Assets' }));
+    const group = await screen.findByRole('group', { name: 'Collateral' });
+    await within(group).findByText('Suggested');
+    fireEvent.change(within(group).getByLabelText('Kind of Asset'), { target: { value: 'vehicle' } });
+    expect(within(group).queryByText(/Oak Street/)).toBeNull();
+    fireEvent.click(within(group).getByRole('checkbox', { name: /Kia/ }));
+    expect(within(group).getByText('Selected')).toBeTruthy();
   });
 
   it('+ New is the last thing on the bar, after Export (Neil, 12/31/2026)', async () => {
@@ -1103,11 +1137,11 @@ describe('LoansTab, one loan edited (Neil, 12/30/2026)', () => {
     expect(screen.getAllByText('F&M Bank').length).toBeGreaterThan(0);
   });
 
-  it('Enter in Find a property searches, it does not save the form', async () => {
+  it('Enter in Find an Asset searches, it does not save the form', async () => {
     render(<LoansTab canEdit />);
     fireEvent.click(within(await openSheet()).getByRole('button', { name: 'Edit' }));
     const form = await screen.findByRole('dialog', { name: 'Edit Loan' });
-    expect(fireEvent.keyDown(within(form).getByLabelText('Find a property'), { key: 'Enter' })).toBe(false);
+    expect(fireEvent.keyDown(within(form).getByLabelText('Find an asset'), { key: 'Enter' })).toBe(false);
   });
 
   it('a calculation being typed is still there after a look at the loans', async () => {
