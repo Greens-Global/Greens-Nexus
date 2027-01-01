@@ -15,7 +15,7 @@ vi.mock('../api', () => ({ api: {
   timeSelfPunch: (...a) => timeSelfPunch(...a),
 } }));
 
-const { punchDurable, replayPending, readPending, clearPending, holdPunch, signedIn } = await import('./punchQueue');
+const { punchDurable, replayPending, replayNotice, readPending, clearPending, holdPunch, signedIn } = await import('./punchQueue');
 // Round Three (11/11/2026): the same module instance punchQueue reads (a later test resets modules).
 const { setPunchCostCode, rememberCode, rememberedCode } = await import('./punchCostCode');
 
@@ -54,7 +54,7 @@ describe('punchDurable', () => {
   it('does not park a punch that actually committed behind a 5xx', async () => {
     timePunch.mockRejectedValue(httpErr(502));
     timeStatus.mockResolvedValue({ lastPunch: { kind: 'break_end', at: '2026-08-29T20:31:45' }, allowed: ['out'] });
-    const r = await run(() => punchDurable({ kind: 'break_end', tzOffsetMin: 420 }));
+    const r = await run(() => punchDurable({ kind: 'break_end', tzOffsetMin: 420, clickedAt: '2026-08-29T20:31:45' }));
     expect(r.ok).toBe(true);
     expect(r.recovered).toBe(true);
     expect(readPending()).toBeNull();
@@ -69,9 +69,17 @@ describe('punchDurable', () => {
     expect(readPending()).toBeNull();
   });
 
+  it("does not take yesterday's clock-in, never closed, for the one just pressed", async () => {
+    timePunch.mockRejectedValue(httpErr(502));
+    timeStatus.mockResolvedValue({ lastPunch: { kind: 'in', at: iso(Date.now() - 24 * 3600000) }, allowed: ['in'], staleOpenShift: true });
+    const r = await run(() => punchDurable({ kind: 'in', tzOffsetMin: 420 }));
+    expect(r).toMatchObject({ ok: false, queued: true });
+    expect(readPending()).toMatchObject({ kind: 'in' });
+  });
+
   it('reads a 409 as "our own earlier attempt landed" only when the state agrees', async () => {
     timePunch.mockRejectedValue(httpErr(409, "Duplicate punch - you just did that."));
-    timeStatus.mockResolvedValue({ lastPunch: { kind: 'break_end' }, allowed: ['out'] });
+    timeStatus.mockResolvedValue({ lastPunch: { kind: 'break_end', at: iso(Date.now()) }, allowed: ['out'] });
     await expect(run(() => punchDurable({ kind: 'break_end', tzOffsetMin: 420 }))).resolves.toMatchObject({ ok: true });
 
     timeStatus.mockResolvedValue({ lastPunch: { kind: 'out' }, allowed: ['in'] });
@@ -80,10 +88,10 @@ describe('punchDurable', () => {
 });
 
 describe('replayPending', () => {
-  const park = async (at) => {
+  const park = async (at, kind = 'break_end') => {
     timePunch.mockRejectedValue(netErr());
     timeStatus.mockResolvedValue({ lastPunch: { kind: 'break_start' }, allowed: ['break_end', 'out'] });
-    await run(() => punchDurable({ kind: 'break_end', tzOffsetMin: 420, clickedAt: at }));
+    await run(() => punchDurable({ kind, tzOffsetMin: 420, clickedAt: at }));
     timePunch.mockReset(); timeStatus.mockReset();
   };
 
@@ -116,7 +124,7 @@ describe('replayPending', () => {
     // Exactly Beth's Aug 29: the phone punch was parked, then she ended the break
     // again from her desktop. Replaying it would double-punch the break end.
     await park(iso(Date.now() - 3 * 60000));
-    timeStatus.mockResolvedValue({ lastPunch: { kind: 'break_end' }, allowed: ['out', 'break_start'] });
+    timeStatus.mockResolvedValue({ lastPunch: { kind: 'break_end', at: iso(Date.now()) }, allowed: ['out', 'break_start'] });
     const r = await run(() => replayPending());
     expect(r).toMatchObject({ dropped: true, stale: true });
     expect(timePunch).not.toHaveBeenCalled();
@@ -145,6 +153,43 @@ describe('replayPending', () => {
     expect(r.dropped).toBe(true);
     expect(r.error.message).toMatch(/punch fix request/);
     expect(readPending()).toBeNull();
+  });
+
+  // Workday review, 12/31/2026: last punch a break end at 1:00 PM, clock-out saved
+  // offline at 5:30 PM, Nexus opened the next morning - past the 16-hour guard only
+  // a clock-in is allowed, and the clock-out was thrown away as "already recorded".
+  const H = 3600000;
+  it('sends a clock-out saved before the shift went stale, at its own time', async () => {
+    const at = iso(Date.now() - 15 * H);
+    await park(at, 'out');
+    const last = { kind: 'break_end', at: iso(Date.now() - 19 * H) };
+    timeStatus.mockResolvedValue({ allowed: ['in'], staleOpenShift: true, lastPunch: last, days: { d: { punches: [{ kind: 'in', at: iso(Date.now() - 23 * H) }, last] } } });
+    timeSelfPunch.mockResolvedValue({ id: 'p9', kind: 'out', at });
+    const r = await run(() => replayPending());
+    expect(timeSelfPunch).toHaveBeenCalledWith(expect.objectContaining({ kind: 'out', at, offline_queue: true }));
+    expect(r).toMatchObject({ restored: true, backfilled: true });
+    expect(replayNotice(r)).toMatch(/clock-out at .* is on your time sheet now/);
+  });
+
+  it('still places it when they clocked in again first, and says so when it went to the manager', async () => {
+    const at = iso(Date.now() - 15 * H);
+    await park(at, 'out');
+    const ps = [{ kind: 'in', at: iso(Date.now() - 23 * H) }, { kind: 'in', at: iso(Date.now() - H) }];
+    timeStatus.mockResolvedValue({ allowed: ['out', 'break_start'], lastPunch: ps[1], days: { a: { punches: [ps[0]] }, b: { punches: [ps[1]] } } });
+    timeSelfPunch.mockResolvedValue({ requested: true });
+    const r = await run(() => replayPending());
+    expect(timePunch).not.toHaveBeenCalled();
+    expect(r.requested).toBe(true);
+    expect(replayNotice(r)).toMatch(/sent to your manager to approve/);
+  });
+
+  it('never calls a punch recorded when it is not: one that fits nowhere is dropped with a reason', async () => {
+    await park(iso(Date.now() - 2 * H), 'out');
+    timeStatus.mockResolvedValue({ allowed: ['in'], lastPunch: { kind: 'out', at: iso(Date.now() - 3 * H) } });
+    const r = await run(() => replayPending());
+    expect(timeSelfPunch).not.toHaveBeenCalled();
+    expect(r.stale).toBeUndefined();
+    expect(replayNotice(r)).toMatch(/is not on your time sheet/);
   });
 
   it('sends once when the page and the mini-timer both replay on load', async () => {

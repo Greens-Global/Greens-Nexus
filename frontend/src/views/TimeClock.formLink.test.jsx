@@ -27,6 +27,23 @@ const SLOW = 20000;
 beforeEach(() => { Element.prototype.scrollIntoView = vi.fn(); });
 
 describe('Workday form deep link', () => {
+  // Workday review, 12/31/2026: the address stayed "form:pick", so a second press
+  // changed nothing; and the panel came back on every return to Overview.
+  it('rewrites the address so the next press opens it again, and opens once', async () => {
+    const TimeClock = (await import('./TimeClock')).default;
+    const onSubChange = vi.fn();
+    const { rerender } = render(<TimeClock initialTab="overview" activeSub="overview" onSubChange={onSubChange} />);
+    rerender(<TimeClock initialTab="overview" activeSub="form:pick" onSubChange={onSubChange} />);
+    expect(await screen.findByText(/FormsTile open:pick/)).toBeTruthy();
+    expect(onSubChange).toHaveBeenCalledWith('overview');
+    onSubChange.mockClear();
+    rerender(<TimeClock initialTab="overview" activeSub="sign:p1" onSubChange={onSubChange} />);
+    expect(onSubChange).toHaveBeenCalledWith('overview');
+    rerender(<TimeClock initialTab="overview" activeSub="timeoff" onSubChange={onSubChange} />);
+    rerender(<TimeClock initialTab="overview" activeSub="overview" onSubChange={onSubChange} />);
+    expect(await screen.findByText(/FormsTile closed/)).toBeTruthy();
+  }, SLOW);
+
   it('form:<id> opens the tile on that form', async () => {
     const TimeClock = (await import('./TimeClock')).default;
     render(<TimeClock initialTab="overview" activeSub="form:abc" onSubChange={() => {}} />);

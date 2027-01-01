@@ -37,7 +37,7 @@ import AddTimeFromRecordModal from './AddTimeFromRecordModal';
 import RecordTag from './RecordTag';
 import { recordOf } from '../lib/duplicateDay';
 import AnchoredMenu from './AnchoredMenu';
-import { Spinner, SkeletonBlocks } from './AsyncState';
+import { LoadFailed, Spinner, SkeletonBlocks } from './AsyncState';
 import { Modal, DateField, AvatarName } from '../tasks/components';
 import EmployeeCombobox from './EmployeeCombobox';
 import { downloadBlob } from './accounting/reportModel';
@@ -730,6 +730,11 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
   const [busy, setBusy] = useState(false);
   const [stepLocked, setStepLocked] = useState(false);   // payroll $ needs a fresh step-up
   const [exceptions, setExceptions] = useState([]);      // per-employee missing/exception counts (sidebar)
+  // What could not be read, '' when it was: the card, the team list, the counts.
+  // Each says so with Retry - an empty team, a skeleton or clean counts would be wrong.
+  const [loadErr, setLoadErr] = useState('');
+  const [teamErr, setTeamErr] = useState('');
+  const [countsErr, setCountsErr] = useState(false);
   const [showRawPick, setShowRaw] = useState(false);     // SwipeClock's "Show Unrounded Times"
   // Only a card whose company rounds punches has unrounded times to show.
   const rounds = !!data?.rounding?.enabled;
@@ -799,11 +804,11 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
     api.timeTeam(perA, perB).then(r => {
       const list = (r.rows || []).map(x => ({ email: x.email, name: x.name || x.email, pendingEdits: x.pendingEdits || 0, department: x.department || '', company: x.company || '', companyId: x.companyId || '', review: x.review?.status || '' }));
       setPeople(list);
-      setPeopleLoaded(true);
+      setPeopleLoaded(true); setTeamErr('');
       // Someone remembered from before a reload who is no longer in scope
       // falls back to the first person, like an empty start.
       setEmail(e => (e && (initialEmail === e || list.some(p => p.email === e))) ? e : list[0]?.email || '');
-    }).catch(() => setPeopleLoaded(true));
+    }).catch(e => { setPeopleLoaded(true); setTeamErr(e?.message || 'Could not load your team.'); });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [self, perA, perB, teamTick]);
   useEffect(() => {
@@ -815,16 +820,17 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
     catch { /* per-tab convenience only */ }
   }, [self, email, pStart, data?.payType]);
   // Per-employee missing/exception counts for the sidebar (re-loads per period).
+  const [countsTick, setCountsTick] = useState(0);
   useEffect(() => {
     if (self) return;
-    api.timeTeamExceptions(perA, perB).then(r => setExceptions(r || [])).catch(() => setExceptions([]));
-  }, [self, perA, perB]);
+    api.timeTeamExceptions(perA, perB).then(r => { setExceptions(r || []); setCountsErr(false); }).catch(() => { setExceptions([]); setCountsErr(true); });
+  }, [self, perA, perB, countsTick]);
 
   // When the TARGET changes (employee or period) paint the CACHED card for it
   // immediately if we have one - otherwise the neutral loader. Never the previous
   // target's card, or the wrong pay-type shell. A manual refetch after a mutation
   // keeps the current card (no blink, the HR sidebar stays put).
-  useEffect(() => { setData(_timecardCache.get(cacheKey) ?? null); }, [cacheKey]);
+  useEffect(() => { setData(_timecardCache.get(cacheKey) ?? null); setLoadErr(''); }, [cacheKey]);
 
   // Stale-response guard. The fixed-salary snap moves pStart mid-mount (bi-weekly
   // anchor -> current month), firing a SECOND fetch while the first is still in
@@ -842,8 +848,9 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
       api.timeMyPayroll(start).then(d => {
         _timecardCache.set(key, d);
         if (reqKeyRef.current !== key) return;   // period moved on before this arrived
-        setStepLocked(false); setData(d);
-      }).catch(e => { if (reqKeyRef.current === key) { setData(null); toastErr?.(e?.message || 'Could not load your time sheet.'); } });
+        setStepLocked(false); setLoadErr(''); setData(d);
+        // A failed refresh keeps the card already on screen.
+      }).catch(e => { if (reqKeyRef.current === key) setLoadErr(e?.message || 'Could not load your time sheet.'); });
       return;
     }
     if (!email) return;
@@ -852,18 +859,14 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
     api.timePayroll(email, start, end, !!custom).then(d => {
       _timecardCache.set(key, d);
       if (reqKeyRef.current !== key) return;
-      setStepLocked(false); setData(d);
+      setStepLocked(false); setLoadErr(''); setData(d);
     }).catch(e => {
       if (reqKeyRef.current !== key) return;
       // Payroll shows $ - the backend requires a fresh step-up MFA. Show the
       // Verify gate (a gesture) rather than popping a challenge on mount.
       if (isStepUpRequired(e)) { setStepLocked(true); return; }
-      setData(null); toastErr?.(e?.message || 'Could not load the time sheet.');
+      setLoadErr(e?.message || 'Could not load the time sheet.');
     });
-    // toastErr is only used in the catch; excluding it keeps `load` stable so a
-    // parent that re-creates the callback each render (TimeClock's 1s stopwatch)
-    // can't trigger an endless refetch loop that pins the spinner.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [self, email, start, end, custom]);
   useEffect(load, [load]);
   // Any punch change made elsewhere (the clock widget, My Time, another card)
@@ -1143,19 +1146,22 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
   };
   (data?.pendingRequests || []).forEach(showReq);
   Object.entries(data?.punchMeta || {}).filter(([, m]) => m.fixId && m.editStatus === 'pending' && m.pendingAt)
-    .forEach(([id, m]) => showReq({ id, isEdit: true, action: 'edit', fixId: m.fixId, fixText: m.fixText, reason: m.editReason, localDate: m.localDate }));
-  const decideReq = async (id, status, isEdit = false) => {
+    .forEach(([id, m]) => showReq({ id, isEdit: true, action: 'edit', pendingAt: m.pendingAt, fixId: m.fixId, fixText: m.fixText, reason: m.editReason, localDate: m.localDate }));
+  const decideReq = async (id, status, isEdit = false, pendingAt = undefined) => {
     let note = '';
     if (status === 'rejected') {
       note = await dialog.prompt('', { title: 'Reject request', message: 'The employee is notified.', placeholder: 'Reason (optional)', confirmText: 'Reject', danger: true });
       if (note === null) return;
     }
     try {
-      const res = isEdit ? await api.timePunchEditDecide(id, { status, note: note || '' }) : await api.timeDecidePunchRequest(id, { status, note: note || '' });
+      const res = isEdit ? await api.timePunchEditDecide(id, { status, note: note || '', pending_at: pendingAt }) : await api.timeDecidePunchRequest(id, { status, note: note || '' });
       const extra = /Replaced|Also added/.test(res?.decisionNote || '') ? ` ${res.decisionNote}` : '';
       toastOk?.(status === 'approved' ? (res?.fixId ? 'Breaks changed on the time sheet.' : `Punch added to the time sheet.${extra}`) : 'Request rejected.');
       load();
-    } catch (e) { toastErr?.(e?.message || 'Could not update the request.'); }
+    } catch (e) {
+      toastErr?.(e?.message || 'Could not update the request.');
+      if (e?.status === 409) load();   // changed or decided since: show what is there now
+    }
   };
   const photos = usePhotoMap();
 
@@ -1461,9 +1467,9 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
         ? <span style={{ fontSize: 11, color: 'var(--muted)' }}>with your approver - not in your hours yet</span>
         : !noEdit && (
           <span style={{ display: 'inline-flex', gap: 6 }}>
-            <button onClick={() => decideReq(r.req.id, 'rejected', r.req.isEdit)} title="Reject - the employee is notified"
+            <button onClick={() => decideReq(r.req.id, 'rejected', r.req.isEdit, r.req.pendingAt)} title="Reject - the employee is notified"
               style={{ borderRadius: 999, padding: '3px 12px', cursor: 'pointer', font: 'inherit', fontSize: 12, fontWeight: 700, border: '1px solid var(--wk-line2)', background: 'var(--card)', color: 'var(--ink)' }}>Reject</button>
-            <button onClick={() => decideReq(r.req.id, 'approved', r.req.isEdit)} title={r.req.fixText ? 'Approve - changes the breaks on the time sheet' : 'Approve - adds this punch to the time sheet'}
+            <button onClick={() => decideReq(r.req.id, 'approved', r.req.isEdit, r.req.pendingAt)} title={r.req.fixText ? 'Approve - changes the breaks on the time sheet' : 'Approve - adds this punch to the time sheet'}
               style={{ borderRadius: 999, padding: '3px 12px', cursor: 'pointer', font: 'inherit', fontSize: 12, fontWeight: 700, border: 'none', background: 'hsl(var(--color-green-solid))', color: '#fff' }}>Approve</button>
           </span>
         )}
@@ -1918,6 +1924,10 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
   // no company picked the file is the SELECTED PERSON's card instead
   // (Charmi, Teams 11/03/2026: "should also work on individual employees").
   const pickLabel = (p) => `${p.name}${p.pendingEdits ? ` (${p.pendingEdits} to review)` : exByEmail[p.email]?.missing ? ` (${exByEmail[p.email].missing} missing)` : ''}${!showRail && REVIEW_MARK[p.review] ? ` · ${REVIEW_MARK[p.review].text}` : ''}`;
+  const listErrors = (teamErr || countsErr) ? (<>
+    {teamErr && <LoadFailed text={teamErr} onRetry={() => setTeamTick(n => n + 1)} style={{ fontSize: 12 }} />}
+    {countsErr && <LoadFailed text="Missing punches could not be checked." onRetry={() => setCountsTick(n => n + 1)} style={{ fontSize: 12 }} />}
+  </>) : null;
   const missingOnly = !showRail && exceptions.length > 0 && (
     <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 500, color: 'var(--ink)', cursor: 'pointer', whiteSpace: 'nowrap' }}>
       <input type="checkbox" checked={onlyMissing} onChange={e => setOnlyMissing(e.target.checked)} /> Only People With Missing Punches
@@ -1955,6 +1965,7 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
         style={{ flex: '0 1 240px', minWidth: 180 }} />}
       {filterSel(company, (v) => { setCompany(v); setDept(''); }, 'Company', companies)}
       {filterSel(dept, setDept, 'Department', depts)}
+      {!showRail && listErrors}
       {missingOnly}
       <div style={{ flex: 1 }} />
       {!narrow && <span className="ts-kbd" aria-hidden="true"><kbd>↑</kbd> <kbd>↓</kbd> People · <kbd>←</kbd> <kbd>→</kbd> Periods</span>}
@@ -1978,6 +1989,7 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
           {iifButton}
         </div>
         )}
+      {listErrors && <div style={{ padding: '7px 10px' }}>{listErrors}</div>}
       {exceptions.length > 0 && (
         <label style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '7px 10px', fontSize: 12, fontWeight: 500, color: 'var(--ink)', borderBottom: '1px solid var(--line)', cursor: 'pointer' }}>
           <input type="checkbox" checked={onlyMissing} onChange={e => setOnlyMissing(e.target.checked)} /> Only People With Missing Punches
@@ -2085,7 +2097,10 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
   if (data === null && !stepLocked) {
     // Team mode with nobody in scope: say so instead of spinning forever
     // (Oct 16: a manager with no reports yet saw an endless loader).
-    const spinner = (!self && !email && peopleLoaded && people.length === 0) ? (
+    const noTeam = !self && !email && peopleLoaded && people.length === 0;
+    const spinner = loadErr ? <LoadFailed text={loadErr} onRetry={() => { setLoadErr(''); load(); }} style={{ padding: '52px 0', textAlign: 'center' }} />
+      : noTeam && teamErr ? <LoadFailed text={teamErr} onRetry={() => setTeamTick(n => n + 1)} style={{ padding: '52px 0', textAlign: 'center' }} />
+      : noTeam ? (
       <div style={{ fontFamily: 'var(--wk-font)', padding: '52px 0', textAlign: 'center', color: 'var(--muted)', fontSize: 13 }}>
         No one on your team yet. People whose manager is you, or who you back up, show here.
       </div>
@@ -2375,6 +2390,7 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
       {employeeSidebar}
 
       <div style={{ flex: 1, minWidth: 0 }}>
+      {loadErr && <LoadFailed text={`This time sheet could not be refreshed, so it may be out of date. ${loadErr}`} onRetry={() => { setLoadErr(''); load(); }} style={{ paddingBottom: 12 }} />}
       {/* HR reviewing someone whose hiring paperwork is not done: hold their pay (Neil, 12/18/2026). */}
       {!self && data?.review?.isHr && <PaperworkNotice email={email} />}
       {/* Toolbar: whose sheet, then every action labeled (nothing behind a menu - Neil, 11/04/2026). */}
@@ -2388,6 +2404,7 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
                 onOpenProfile={() => openPersonProfile(email)} />)
             : <EmployeeCombobox people={pickable} value={email} onChange={setEmail}
                 labelFor={pickLabel} />}
+        {!payrollToolbar && !showRail && listErrors}
         {!payrollToolbar && missingOnly}
         {liveSeg && <span className="ts-pill-live" title="Still clocked in">Clocked In · {timeWords(liveSeg.in)}</span>}
         {!employeeSidebar && !payrollToolbar && periodNav(self && !phone)}
@@ -2878,6 +2895,15 @@ function InlineTime({ seg, k, meta, showRaw, locked, onSaved, toastErr, self, lo
   const adjustNote = k === 'in' ? seg?.inAdjustNote : seg?.outAdjustNote;   // why this punch was changed
   if (!raw) return <span style={{ color: 'var(--muted)' }}>-</span>;
   const word = PUNCH_WORD[meta?.kind] || (k === 'in' ? 'Clock-in' : 'Clock-out');
+  // The decision names the time it was made on. The employee may have asked for
+  // another since (409): say so and reload, so the new time is the one on screen.
+  const decideEdit = async (status, note = '') => {
+    try { await api.timePunchEditDecide(punchId, { status, note, pending_at: pendingAt }); onSaved?.(punchId); }
+    catch (e) {
+      toastErr?.(e?.message || (status === 'approved' ? 'Could not approve.' : 'Could not reject.'));
+      if (e?.status === 409) onSaved?.('');
+    }
+  };
 
   async function commit(atUtc, confirmLong = false) {
     if (self) {
@@ -3014,9 +3040,9 @@ function InlineTime({ seg, k, meta, showRaw, locked, onSaved, toastErr, self, lo
           {!self && !locked && punchId && (
             <>
               <button type="button" title="Approve this time" aria-label="Approve this edited time" style={{ ...mini, color: 'hsl(var(--color-green))' }}
-                onClick={async () => { try { await api.timePunchEditDecide(punchId, { status: 'approved' }); onSaved?.(punchId); } catch (e) { toastErr?.(e?.message || 'Could not approve.'); } }}>&#10003;</button>
+                onClick={() => decideEdit('approved')}>&#10003;</button>
               <button type="button" title="Reject this time" aria-label="Reject this edited time" style={{ ...mini, color: 'var(--dk-red-ink, #b91c1c)' }}
-                onClick={async () => { const note = await dialog.prompt('', { title: 'Reject edit', message: 'Sent to the employee.', placeholder: 'Reason (optional)', confirmText: 'Reject', danger: true }); if (note === null) return; try { await api.timePunchEditDecide(punchId, { status: 'rejected', note: note || '' }); onSaved?.(punchId); } catch (e) { toastErr?.(e?.message || 'Could not reject.'); } }}>&#10007;</button>
+                onClick={async () => { const note = await dialog.prompt('', { title: 'Reject edit', message: 'Sent to the employee.', placeholder: 'Reason (optional)', confirmText: 'Reject', danger: true }); if (note !== null) decideEdit('rejected', note || ''); }}>&#10007;</button>
             </>
           )}
         </span>
