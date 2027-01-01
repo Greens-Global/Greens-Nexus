@@ -712,6 +712,9 @@ export const api = {
   putTaskProjectColorRules: (id, rules, rev) => req(`/task-projects/${id}/color-rules`, { method: "PUT", body: JSON.stringify({ rules, rev }) }),
   deleteTaskProject: (id) => req(`/task-projects/${id}`, { method: "DELETE" }),
   // Follow a project (Oct 22 2026): yourself, or (owners / editors) someone else.
+  // Who is on a project, one person at a time (the Share panel).
+  setTaskProjectMember: (id, email, role) => req(`/task-projects/${id}/members/${encodeURIComponent(email)}`, { method: "PUT", body: JSON.stringify({ role }) }),
+  removeTaskProjectMember: (id, email) => req(`/task-projects/${id}/members/${encodeURIComponent(email)}`, { method: "DELETE" }),
   followTaskProject: (id) => req(`/task-projects/${id}/follow`, { method: "POST" }),
   unfollowTaskProject: (id) => req(`/task-projects/${id}/follow`, { method: "DELETE" }),
   addTaskProjectFollower: (id, email) => req(`/task-projects/${id}/followers`, { method: "POST", body: JSON.stringify({ email }) }),

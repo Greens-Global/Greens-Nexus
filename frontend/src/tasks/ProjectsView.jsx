@@ -679,6 +679,24 @@ export function DeleteProjectModal({ state, onConfirm, onClose }) {
   );
 }
 
+/** What an edited project form really changed. The rest is left out, so a save
+ *  never puts back what somebody else set while the form was open - and the
+ *  health status is not on this form at all. A custom field goes by itself,
+ *  cleared by sending it empty. */
+function changedFields(from, to) {
+  const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  const out = {};
+  for (const k of Object.keys(to)) {
+    if (k !== 'id' && k !== 'status' && !same(from[k], to[k])) out[k] = to[k];
+  }
+  if (out.customFieldValues) {
+    const was = from.customFieldValues || {};
+    out.customFieldValues = Object.fromEntries(Object.entries(to.customFieldValues)
+      .filter(([id, v]) => !same(was[id], v)).map(([id, v]) => [id, v ?? '']));
+  }
+  return out;
+}
+
 // ── Add / Edit modal ─────────────────────────────────────────────────────────
 // Owns the full save flow (project fields + team assignment diffs), since
 // applying team assignments needs the project's id, which for a new project
@@ -729,11 +747,14 @@ export function ProjectModal({ form, setForm, people, portfolios, onClose, onSav
   // keyboard-open scroll entirely - desktop keeps the autofocus convenience.
   const isMobile = useIsMobile();
   const [wasOpen] = useState(() => !!form.id && form.accessLevel === 'org');
+  const [opened] = useState(form);   // an edit sends only what was changed from this
 
   // Teams currently assigned to this project (none yet for a brand-new one),
   // staged locally until Save so create and edit behave the same way.
   const [teamIds, setTeamIds] = useState(() => teams.filter((t) => teamInProject(t, form.id)).map((t) => t.id));
   const toggleTeam = (id) => { setTeamIds((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id])); setDirty(true); };
+
+  const saveChanges = (id, changed) => (Object.keys(changed).length ? updateProject(id, changed) : { id });
 
   const save = async (override) => {
     if (!valid || saving) return;
@@ -751,7 +772,7 @@ export function ProjectModal({ form, setForm, people, portfolios, onClose, onSav
         // endpoint's own team_ids, so create-blank and create-from-template
         // apply teams by one mechanism instead of two.
         ? await createProjectFromTemplate(template.id, data)
-        : id ? await updateProject(id, data) : await createProject(data);
+        : id ? await saveChanges(id, changedFields(opened, data)) : await createProject(data);
       // A team can serve several projects, so this edits only THIS project's membership
       // in each team's list - a bare project_id would replace the team's whole set and
       // drop the other projects it works on.
@@ -760,10 +781,11 @@ export function ProjectModal({ form, setForm, people, portfolios, onClose, onSav
       const toAssign = teamIds.filter((tid) => !wasAssigned.includes(tid));
       const toUnassign = wasAssigned.filter((tid) => !teamIds.includes(tid));
       const projectsOf = (tid) => teamProjectIds(teams.find((t) => t.id === tid));
+      const setTeamProjects = (tid, next) => updateTeam(tid, { project_ids: next, base_project_ids: projectsOf(tid) });
       const refused = [];
       await Promise.all([
-        ...toAssign.map((tid) => updateTeam(tid, { project_ids: [...projectsOf(tid), pid] }).catch((e) => refused.push([tid, e]))),
-        ...toUnassign.map((tid) => updateTeam(tid, { project_ids: projectsOf(tid).filter((x) => x !== pid) }).catch((e) => refused.push([tid, e]))),
+        ...toAssign.map((tid) => setTeamProjects(tid, [...projectsOf(tid), pid]).catch((e) => refused.push([tid, e]))),
+        ...toUnassign.map((tid) => setTeamProjects(tid, projectsOf(tid).filter((x) => x !== pid)).catch((e) => refused.push([tid, e]))),
       ]);
       // The project itself is saved: say which teams did not change, then close.
       if (refused.length) {

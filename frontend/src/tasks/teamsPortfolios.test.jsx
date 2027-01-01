@@ -114,7 +114,7 @@ describe('adding a team in the Share panel', () => {
     expect(screen.getByRole('button', { name: 'Viewer' })).toBeTruthy();
     expect(screen.queryByText(LINE)).toBeNull();
     await add();
-    expect(store.updateTeam).toHaveBeenCalledWith('team1', { project_ids: ['p1', 'p2', 'p3'] });
+    expect(store.updateTeam).toHaveBeenCalledWith('team1', { project_ids: ['p1', 'p2', 'p3'], base_project_ids: ['p1', 'p2'] });
   });
 
   it('changes it only when picked, and says how far that reaches', async () => {
@@ -123,7 +123,34 @@ describe('adding a team in the Share panel', () => {
     fireEvent.click(screen.getAllByText('Editor').at(-1));
     expect(screen.getByText(LINE)).toBeTruthy();
     await add();
-    expect(store.updateTeam).toHaveBeenCalledWith('team1', { project_ids: ['p1', 'p2', 'p3'], access_role: 'editor' });
+    expect(store.updateTeam).toHaveBeenCalledWith('team1', { project_ids: ['p1', 'p2', 'p3'], base_project_ids: ['p1', 'p2'], access_role: 'editor' });
+  });
+});
+
+// The Tasks review, 01/01/2027: the panel sent the whole list it held, so the
+// one opened first dropped whoever had been added since.
+describe('the Share panel changes one person at a time', () => {
+  const ana = 'ana@greensglobal.com';
+  const open = async () => {
+    const project = { ...projects[2], memberIds: [ana], memberRoles: { [ana]: 'viewer' } };
+    Object.assign(store, { setProjectMember: vi.fn(() => Promise.resolve({})), removeProjectMember: vi.fn(() => Promise.resolve({})) });
+    await act(async () => { render(<ProjectAccessButton project={project} teams={[]} people={[{ email: ana, name: 'Ana Ruiz' }]} />); });
+    fireEvent.click(screen.getByTitle('Share - manage who has access'));
+  };
+
+  it('a new role', async () => {
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: 'Viewer' }));
+    await act(async () => { fireEvent.click(screen.getAllByText('Commenter').at(-1)); });
+    expect(store.setProjectMember).toHaveBeenCalledWith('p3', ana, 'commenter');
+    expect(store.updateProject).not.toHaveBeenCalled();
+  });
+
+  it('taken off', async () => {
+    await open();
+    await act(async () => { fireEvent.click(screen.getByTitle('Remove Access')); });
+    expect(store.removeProjectMember).toHaveBeenCalledWith('p3', ana);
+    expect(store.updateProject).not.toHaveBeenCalled();
   });
 });
 
