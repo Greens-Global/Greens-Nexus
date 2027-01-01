@@ -84,7 +84,9 @@ paths:
   and never writes a clock-out still ahead. Acting as somebody is no way to
   decide your own time off or hours (`_is_own`), and a pay rate or a bonus is
   not opened through Act As. `leave_balances` counts a request's days inside a
-  finalized period as booked, never as upcoming too.
+  finalized period as booked, never as upcoming too. Only its OWN days: other leave in
+  that period never comes off it (`_split_left`). A Mark Out cut short keeps
+  `decided_at`, so the days left can still be taken back (`is_mark_out`).
 - **Hours are typed the way they are read (Neil, 12/31/2026; 41:31 had gone in
   as 41.31, which is 41h 19m):** a box where HR types leave hours is
   `components/HoursBox.jsx` (`parseHours` in `lib/hoursText.js`): it takes

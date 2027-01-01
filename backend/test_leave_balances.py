@@ -306,6 +306,23 @@ class LeaveBalanceTests(unittest.TestCase):
         self.assertEqual(b["sick"]["upcoming"], 8)                 # 24 asked, 16 already used
         self.assertEqual(extras["bereavement"]["upcoming"], 16)
 
+    def test_other_leave_in_the_same_period_never_comes_off_a_split(self):
+        """01/01/2027: a period's ledger row is all its leave. Vacation taken
+        on another day came off the request still going too, and the person was
+        shown 8 hours they do not have."""
+        self._cutover()
+        self.db.add(models.TimeApproval(id="fin-1", employee_email=A, kind="final", period_start="2026-10-05",
+                                        period_end="2026-10-18", revoked=0))
+        self.db.add(models.TimeOffRequest(id="s1", employee_email=A, type="personal", start_date="2026-10-16",
+                                          end_date="2026-10-27", status="approved", created_at="x", pay_with="vacation",
+                                          pay_split='{"sick": 0, "vacation": 64, "unpaid": 0}'))
+        for day in ("2026-10-07", "2026-10-16"):      # another day off, then the first day of this one
+            _p(self.db, A, "in", f"{day}T09:00", "Vacation")
+            _p(self.db, A, "out", f"{day}T17:00")
+        lb.add_entry(self.db, A, "vacation", -16, "used", "2026-10-16", "", HR_EMAIL, "fin-1")
+        self.db.commit()
+        self.assertEqual(lb.balances(self.db, A, today=TODAY)["vacation"]["upcoming"], 56)
+
     def test_next_years_sick_days_never_touch_this_years(self):
         """Neil, 12/29/2026: sick is use it or lose it - a 2027 day comes out
         of 2027's 40 hours, whatever 2026 has left."""
