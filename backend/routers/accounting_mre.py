@@ -42,6 +42,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+import company_time
 import models
 import recurring_coverage
 from auth import require_module_grant
@@ -940,7 +941,7 @@ async def _vendor_months(scope: dict, entity: str, vendor: str, from_: str, to: 
 
 
 def _window() -> tuple[str, str, list[str]]:
-    this = date.today().isoformat()[:7]
+    this = company_time.today().isoformat()[:7]
     months = [shift_month(this, back) for back in range(11, -1, -1)]
     return month_bounds(months[0])[0], month_bounds(this)[1], months
 
@@ -1253,7 +1254,7 @@ async def get_grid(year: Optional[int] = None, entities: Optional[str] = None, i
     `ids` (Oct 22, Urmi: adding a manual expense was slow - the whole grid
     re-read the ledger, one read per line): only those lines, so a saved line
     refreshes its own row with one ledger read."""
-    today = date.today()
+    today = company_time.today()
     year = year or today.year
     if not 2000 <= year <= today.year + 1:
         raise HTTPException(status_code=400, detail="Pick a year up to next year.")
@@ -1289,7 +1290,7 @@ async def get_grid(year: Optional[int] = None, entities: Optional[str] = None, i
 
 def coverage_months() -> list[str]:
     """The last twelve COMPLETE months, oldest first (this month is still posting)."""
-    this = date.today().isoformat()[:7]
+    this = company_time.today().isoformat()[:7]
     return [shift_month(this, back) for back in range(12, 0, -1)]
 
 
@@ -1415,7 +1416,7 @@ class EndBody(BaseModel):
 @router.post("/lines/{line_id}/end")
 async def end_line(line_id: str, body: EndBody, user: dict = Depends(_edit), scope: dict = Depends(entity_scope)):
     """A bill that stopped is ended - kept with its history, never deleted."""
-    end = body.endDate or date.today().isoformat()
+    end = body.endDate or company_time.today().isoformat()
     if not _ISO.match(end):
         raise HTTPException(status_code=400, detail="The end date must be a date (YYYY-MM-DD).")
     await _must_reach(scope, await asyncio.to_thread(_entity_of, line_id))

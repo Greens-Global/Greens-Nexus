@@ -67,8 +67,11 @@ export default function BudgetTab({ canEdit = false }) {
   const [view, setView] = useState('grid');        // grid | bva
   const [through, setThrough] = useState(() => new Date().getMonth() + 1);
   const [actuals, setActuals] = useState(null);    // Map for the Budget vs Actual view
+  const [actualsError, setActualsError] = useState('');
   const [busy, setBusy] = useState('');
   const seq = useRef(0);
+  const rowsNow = useRef(rows);
+  rowsNow.current = rows;
   // Historical (H) entities follow the person's Customize choice elsewhere in the module.
   const [prefs, setPrefs] = useAccountingPrefs();
   // Export Intacct Import File (item 43): the panel, the budget ID typed
@@ -126,11 +129,13 @@ export default function BudgetTab({ canEdit = false }) {
     let alive = true;
     const quiet = actualsTick !== lastActualsTick.current;
     lastActualsTick.current = actualsTick;
+    setActualsError('');
     if (quiet) setActualsBusy(true); else setActuals(null);
     const read = () => api.getAccountingBuckets({ from: `${year}-01-01`, to: `${year}-12-31`, by: 'month', location });
     (quiet ? withFreshReads(read) : read())
       .then((d) => { if (alive) setActuals(actualsByAccount(d?.rows || [], year)); })
-      .catch(() => { if (alive && !quiet) setActuals(new Map()); })
+      // Said, never shown as zeros: an account with nothing read looked 100% under budget.
+      .catch((e) => { if (alive) setActualsError(`The actuals could not be read${e?.message ? ` - ${e.message}` : ''}. ${quiet ? 'The figures below are from before. ' : ''}Press Refresh to try again.`); })
       .finally(() => { if (alive) setActualsBusy(false); });
     return () => { alive = false; };
   }, [view, location, year, actualsTick]);
@@ -181,11 +186,18 @@ export default function BudgetTab({ canEdit = false }) {
 
   async function save() {
     setBusy('save');
+    const sent = rows;
+    const mine = seq.current;
     try {
-      const d = await api.saveAccountingBudget({ location, year, rows: rows.map((r) => ({ accountNo: r.accountNo, months: r.months })) });
+      const d = await api.saveAccountingBudget({ location, year, rows: sent.map((r) => ({ accountNo: r.accountNo, months: r.months })) });
+      if (mine !== seq.current) { setBusy(''); return; }      // another entity or year is on screen now
       setData(d);
-      setRows((d.rows || []).map((r) => ({ ...r, months: [...r.months] })));
-      setDirty(false);
+      // What was typed while it saved stays, unsaved (review, 01/01/2027).
+      const was = new Map(sent.map((r) => [r.accountNo, r.months]));
+      const now = new Map(rowsNow.current.map((r) => [r.accountNo, r.months]));
+      const typed = (no, m) => now.has(no) && now.get(no)[m] !== was.get(no)?.[m];
+      setRows((d.rows || []).map((r) => ({ ...r, months: r.months.map((v, m) => (typed(r.accountNo, m) ? now.get(r.accountNo)[m] : v)) })));
+      setDirty([...now.keys()].some((no) => now.get(no).some((_, m) => typed(no, m))));
     } catch (e) { await dialog.alert(e?.message || 'Could not save the budget.', { title: 'Budget' }); }
     setBusy('');
   }
@@ -224,6 +236,7 @@ export default function BudgetTab({ canEdit = false }) {
   }
 
   function exportCsv() {
+    if (view === 'bva' && !bva) return;
     const stamp = iso(new Date());
     if (view === 'bva' && bva) {
       downloadCsv(`Budget vs Actual - ${entityName} - ${year} through ${MONTHS[bva.through - 1]} - ${stamp}.csv`,
@@ -257,7 +270,7 @@ export default function BudgetTab({ canEdit = false }) {
       <div style={{ display: 'grid', gap: 10 }}>
         {/* Step 2 of the 12/06 plan: one Export at the far right (it was a CSV button and a bare download icon). */}
         <ControlBar style={{ ...card, padding: '8px 10px' }} trailing={(
-          <ExportMenu disabled={!rows.length} items={[
+          <ExportMenu disabled={!rows.length || (view === 'bva' && !bva)} items={[
             { key: 'csv', label: 'CSV', hint: 'The grid on screen, plain values', onPick: exportCsv },
             ...(view === 'grid' ? [{ key: 'intacct', label: 'Intacct Import File', hint: 'A budget file to import in Intacct', onPick: () => setIntacct((v) => (v ? null : { problems: [] })) }] : []),
           ]} />
@@ -377,8 +390,9 @@ export default function BudgetTab({ canEdit = false }) {
               )}
             </div>
           ) : (
-            <AsyncSection loading={!bva} skeleton={<SkeletonBlocks count={2} />}>
-              <div className="acct-scroll-box" ref={setBox} data-testid="budget-box" style={{ ...card, ...fit }}>
+            <AsyncSection loading={!bva && !actualsError} skeleton={<SkeletonBlocks count={2} />}>
+              {actualsError && <div role="alert" style={{ color: 'var(--bad-fg, #dc2626)', fontSize: 13, padding: '4px 2px 8px' }}>{actualsError}</div>}
+              {bva && <div className="acct-scroll-box" ref={setBox} data-testid="budget-box" style={{ ...card, ...fit }}>
                 {!bva?.rows.length ? (
                   <p style={{ margin: 0, padding: 24, color: 'var(--text-secondary)', fontSize: 14, textAlign: 'center' }}>Nothing budgeted or posted for {entityName} through {MONTHS[(bva?.through || 1) - 1]} {year}.</p>
                 ) : (
@@ -427,7 +441,7 @@ export default function BudgetTab({ canEdit = false }) {
                     </tfoot>
                   </table>
                 )}
-              </div>
+              </div>}
             </AsyncSection>
           )}
           {explainPanel}

@@ -16,6 +16,7 @@ import unittest
 
 os.environ.setdefault("NEXUS_SKIP_AUTH", "true")
 
+import company_time
 import recurring_coverage as rc
 from routers import accounting_leasing, accounting_mre, acct_scan
 
@@ -122,9 +123,8 @@ class Routes(unittest.TestCase):
 
     def test_the_window_is_twelve_complete_months(self):
         months = accounting_mre.coverage_months()
-        from datetime import date
         self.assertEqual(len(months), 12)
-        self.assertLess(months[-1], date.today().isoformat()[:7])
+        self.assertLess(months[-1], company_time.today().isoformat()[:7])
 
     def test_the_ledger_is_read_once_for_a_reach(self):
         asyncio.run(accounting_mre.coverage(scope={"allowed": None}))

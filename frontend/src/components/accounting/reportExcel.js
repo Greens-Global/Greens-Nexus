@@ -176,8 +176,28 @@ export function statementCells({ title, result, entities = [] }) {
   const sectionTotalRow = {};     // section key -> row number of its total
   const sectionRange = {};        // section key -> [first account row, last]
   let open = null;
+  // Rows taken off the screen (inactive accounts, a Flux filter) are still in its
+  // totals: what they come to is one line, so the sums add up to the same figures.
+  const someHidden = !!(result.hiddenInactive || result.fluxFiltered || result.hiddenZero);
+  const shownIn = {};             // section key ('' = the whole report) -> what its rows on the sheet add up to
+  const count = (r) => ['', r.section || ''].filter((k, i) => !i || k).forEach((k) => {
+    const sums = (shownIn[k] = shownIn[k] || []);
+    dataCols.forEach((c) => { sums[c.i] = (sums[c.i] || 0) + (Number(r.values[c.i]) || 0); });
+  });
+  const hiddenLine = (key, totals) => {
+    if (!someHidden) return;
+    const off = columns.map((c, i) => (c.type === 'amount' || c.type === 'variance' || i === totalCol ? round2((Number(totals[i]) || 0) - (shownIn[key]?.[i] || 0)) : ''));
+    if (!dataCols.some((c) => !columns[c.i].blank && Math.abs(off[c.i]) >= 0.005)) return;
+    const rowNo = rows.length + 1;
+    const cells = figures(rowNo, off);
+    cells[0] = { text: '', s: S.muted };
+    cells[1] = { text: 'Accounts Not Shown', s: S.muted };
+    push(cells);
+    if (key) { const cur = sectionRange[key]; sectionRange[key] = cur ? [cur[0], rowNo] : [rowNo, rowNo]; }
+  };
   const closeSection = () => {
     if (!open) return;
+    hiddenLine(open.section, open.values);
     const rowNo = rows.length + 1;
     const [a, b] = sectionRange[open.section] || [];
     const cells = formulaRow(rowNo, `Total ${open.label}`, open.values, (col) => (a ? `SUM(${ref(col, a)}:${ref(col, b)})` : null));
@@ -218,6 +238,7 @@ export function statementCells({ title, result, entities = [] }) {
       return;
     }
     if (r.kind === 'line') {
+      count(r);
       const rowNo = rows.length + 1;
       const cells = [];
       Object.assign(cells, figures(rowNo, r.values));
@@ -228,6 +249,7 @@ export function statementCells({ title, result, entities = [] }) {
       return;
     }
     if (r.kind === 'account') {
+      count(r);
       const rowNo = rows.length + 1;
       const cells = [{ text: r.code || '', s: S.muted }, { text: r.title || '', s: S.text }, ...[]];
       Object.assign(cells, figures(rowNo, r.values));
@@ -238,6 +260,7 @@ export function statementCells({ title, result, entities = [] }) {
       return;
     }
     closeSection();
+    if (r.kind === 'grand' && (def.key === 'trial-balance' || def.key === 'cash-position')) hiddenLine('', r.values);
     const rowNo = rows.length + 1;
     const rev = (col) => totalRef('revenue', col);
     const cogs = (col) => totalRef('cogs', col);

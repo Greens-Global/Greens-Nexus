@@ -21,6 +21,8 @@
 // on the month, not states to move through. A reviewed month comes back by
 // itself when the ledger no longer shows the figure the reviewer saw.
 
+import { pacificToday } from '../../lib/pacificToday';
+
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const STEP = { monthly: 1, quarterly: 3, semi_annual: 6, annual: 12 };
 const VARIANCES = Array.from({ length: 11 }, (_v, i) => i * 5);
@@ -297,7 +299,7 @@ const prevMonth = (key) => {
  * Over months under Fix The Line, a Missed month under Needs A Look).
  */
 export function buildExceptions(rows, { span = [0, 11], asOf = '', notes = {} } = {}) {
-  const day = /^\d{4}-\d{2}-\d{2}/.test(asOf) ? asOf.slice(0, 10) : new Date().toISOString().slice(0, 10);
+  const day = /^\d{4}-\d{2}-\d{2}/.test(asOf) ? asOf.slice(0, 10) : pacificToday();
   const thisMonth = day.slice(0, 7);
   const waitMonth = Number(day.slice(8, 10)) < WAIT_DAY ? prevMonth(thisMonth) : '';
   const out = { fix: [], look: [], waiting: [], reviewed: [] };

@@ -120,7 +120,7 @@ export const MODULE_CAPABILITIES = {
   },
   pfs: {
     viewer: 'Open statements and produce the lender PDF.',
-    editor: 'Also guarantors, accounts, holdings and loans.',
+    editor: 'Also guarantors, accounts, holdings and loans, from the entities they read in Accounting.',
     full:   'Also delete a guarantor profile.',
     tiers:  { super: 'the only tier that opens these without the grant; an Administrator never does' },
   },

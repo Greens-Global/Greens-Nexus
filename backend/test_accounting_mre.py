@@ -26,6 +26,7 @@ from fastapi.testclient import TestClient
 
 import auth
 import cache
+import company_time
 import database
 import main
 import models
@@ -54,7 +55,7 @@ TITLES = {"62100": ("expense", "Utilities - Electric"), "62500": ("expense", "In
           "61000": ("expense", "Repairs & Maintenance"), "65000": ("expense", "Software Subscriptions"), "41101": ("revenue", "Rental Income")}
 PNL = {"15000": ["62100", "62500", "68000", "61000", "41101"], "56000": ["65000"], "12027-1": ["62100"], "12027": ["62100"], "H15500": ["62100"], "17000": ["62100"]}
 LABELS = {"V-SDGE": "San Diego Gas & Electric", "V-STATE": "State Farm", "V-BANK": "F&M Bank", "V-FIX": "Handyman Joe", "V-MSFT": "Microsoft", "V-EDISON": "SC Edison"}
-THIS = date.today().isoformat()[:7]
+THIS = company_time.today().isoformat()[:7]
 WINDOW = [shift_month(THIS, b) for b in range(11, -1, -1)]   # oldest first
 LAST = WINDOW[-2]   # last month
 
@@ -373,7 +374,7 @@ class EndpointTests(unittest.TestCase):
     def test_grid_reads_paid_from_the_ledger(self):
         _as(EDITOR)
         self.assertEqual(self._line().status_code, 201)
-        year = date.today().year
+        year = company_time.today().year
         d = self.client.get(f"/accounting/mre/grid?year={year}").json()
         [row] = d["rows"]
         cells = {c["month"]: c for c in row["months"]}

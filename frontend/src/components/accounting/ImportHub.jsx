@@ -126,7 +126,7 @@ function StatementToIntacct() {
     open.length && !(useDefault && offset) ? `an account for ${open.length} unclassified ${open.length === 1 ? 'line' : 'lines'}` : '',
   ].filter(Boolean);
   const ready = file && transactions.length > 0 && missing.length === 0;
-  const setPick = (i, patch) => setPicks((p) => ({ ...p, [i]: { ...(p[i] || {}), ...patch } }));
+  const setPick = (row, patch) => setPicks((p) => ({ ...p, [row]: { ...(p[row] || {}), ...patch } }));
   const partnerName = (kind, id) => lists[kind].find((x) => x.id === id)?.name || '';
   const accountName = (no) => lists.accounts.find((a) => String(a.account_no) === no)?.title || '';
   const vendorsOn = [...new Set(lines.map((l) => l.vendorId).filter(Boolean))].sort();
@@ -279,17 +279,17 @@ function StatementToIntacct() {
               <thead><tr><th>Date</th><th>Description</th><th style={{ textAlign: 'right' }}>Money In</th><th style={{ textAlign: 'right' }}>Money Out</th><th>Account</th><th>Vendor</th><th>Customer</th><th>Classified By</th><th aria-label="Save as Rule" /></tr></thead>
               <tbody>
                 {(all ? shown : shown.slice(0, PREVIEW)).map((l) => (
-                  <tr key={l.index} data-unclassified={l.classified ? undefined : '1'} style={l.classified ? undefined : { background: 'var(--warn-bg, #fff7e6)' }}>
+                  <tr key={l.row} data-unclassified={l.classified ? undefined : '1'} style={l.classified ? undefined : { background: 'var(--warn-bg, #fff7e6)' }}>
                     <td style={{ whiteSpace: 'nowrap' }}>{usDate(l.date)}</td>
                     <td style={{ minWidth: 200 }}>{l.description}{(l.memo || l.reference) && <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{[l.memo, l.reference].filter(Boolean).join(' - ')}</div>}</td>
                     <td style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{l.amount > 0 ? fmt(l.amount) : ''}</td>
                     <td style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{l.amount < 0 ? fmt(-l.amount) : ''}</td>
                     <td><input value={l.account} list="ih-accounts" placeholder={offset && useDefault ? offset : 'Account'} aria-label={`Account for line ${l.index + 1}`} title={accountName(l.account) || undefined}
-                      onChange={(e) => setPick(l.index, { account: e.target.value.trim(), accountName: accountName(e.target.value.trim()) })} style={cellInput} /></td>
+                      onChange={(e) => setPick(l.row, { account: e.target.value.trim(), accountName: accountName(e.target.value.trim()) })} style={cellInput} /></td>
                     <td><input value={l.vendorId} list="ih-vendors" placeholder="None" aria-label={`Vendor for line ${l.index + 1}`} title={l.vendorName || partnerName('vendors', l.vendorId) || undefined}
-                      onChange={(e) => setPick(l.index, { vendorId: e.target.value.trim(), vendorName: partnerName('vendors', e.target.value.trim()) })} style={cellInput} /></td>
+                      onChange={(e) => setPick(l.row, { vendorId: e.target.value.trim(), vendorName: partnerName('vendors', e.target.value.trim()) })} style={cellInput} /></td>
                     <td><input value={l.customerId} list="ih-customers" placeholder="None" aria-label={`Customer for line ${l.index + 1}`} title={l.customerName || partnerName('customers', l.customerId) || undefined}
-                      onChange={(e) => setPick(l.index, { customerId: e.target.value.trim(), customerName: partnerName('customers', e.target.value.trim()) })} style={cellInput} /></td>
+                      onChange={(e) => setPick(l.row, { customerId: e.target.value.trim(), customerName: partnerName('customers', e.target.value.trim()) })} style={cellInput} /></td>
                     <td style={{ fontSize: 12, whiteSpace: 'nowrap', color: l.classified ? 'var(--text-secondary)' : 'var(--warn-fg)', fontWeight: l.classified ? 400 : 600 }}>
                       {l.how === 'hand' ? 'Set on the Line' : l.rule ? `Rule: ${l.rule.matchText}` : 'Unclassified'}
                     </td>

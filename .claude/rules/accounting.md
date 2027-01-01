@@ -124,6 +124,18 @@ paths:
   `locations` only when there are several. Anything that only exists
   consolidated (the dashboard tabs, the accounting app) takes
   `require_unlimited`.
+- **What the code review of 01/01/2027 settled (Neil: "Fix all these issues in
+  one PR").** Accounting is checked against PRODUCTION (read only), never
+  made-up figures alone (Neil, 01/01/2027). The entity of a LINE is the ledger's:
+  the browser sends one, `accounting_ask.line_is_in` checks it for someone limited,
+  and a push holds a line that is in another entity (`_read_one`). Cash and
+  Profitability never add a parent and its sub-entity (`accounting._tops`). Only
+  the LEDGER's balance says a loan is paid off - the typed `balance` of a ledger
+  loan reads 0.00 on real ones. One principal account, one loan. Today is
+  `company_time.today()` / `pacificToday()`, never `date.today()`. A read that
+  failed is said, never shown as zeros or "none". An Excel total is a formula
+  only where its rows add up to it; hidden rows are one line, Accounts Not Shown.
+  The accounting app's sign-in list follows Launch's own rule.
 - **A loan's prepayment penalty and a line of credit (Neil, 12/28/2026,
   `backend/loan_prepayment.py`, `components/accounting/loanPrepay.js`).** The
   penalty is typed under Edit Loan only (never on the form that adds a loan)

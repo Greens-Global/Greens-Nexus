@@ -65,6 +65,7 @@ import uuid
 from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 
+import company_time
 import models
 from database import SessionLocal
 import job_switch
@@ -465,7 +466,7 @@ async def check(today: Optional[date] = None) -> dict:
     """One full pass over MRI and MRE. Safe to run twice: a flagged line is
     never re-flagged or given a second task."""
     started = _now()
-    today = today or date.today()
+    today = today or company_time.today()
     settings = await asyncio.to_thread(load_settings)
     months = settings["staleMonths"]
     out = {}

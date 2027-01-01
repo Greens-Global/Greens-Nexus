@@ -35,7 +35,7 @@ EDITOR = "editor.pfs.test@greensglobal.com"      # pfs:editor
 VIEWER = "viewer.pfs.test@greensglobal.com"      # pfs:viewer
 ACCOUNTANT = "acct.pfs.test@greensglobal.com"    # accounting:full, no pfs grant
 EVERYONE = (OWNER, ADMIN, EDITOR, VIEWER, ACCOUNTANT)
-GROUPS = {"grp-pfs-test-editor": ("pfs:editor", EDITOR), "grp-pfs-test-viewer": ("pfs:viewer", VIEWER),
+GROUPS = {"grp-pfs-test-editor": ("pfs:editor,accounting:viewer", EDITOR), "grp-pfs-test-viewer": ("pfs:viewer", VIEWER),
           "grp-pfs-test-acct": ("accounting:full", ACCOUNTANT)}
 
 # Balance sheets the stand-in accounting service answers with, per entity -
@@ -337,11 +337,62 @@ class PfsTests(unittest.TestCase):
         self.assertEqual(self.client.post(f"/pfs/profiles/{pid}/lines", json={"section": "real_estate", "category": "international_commercial", "label": "Pune office", "manualValue": 1}).status_code, 201)
 
     def test_accounts_for_the_picker(self):
-        _as(EDITOR)
-        r = self.client.get("/pfs/ledger/accounts?entity=60100&asof=2026-09-28").json()
+        pid = self._profile()["id"]
+        r = self.client.get(f"/pfs/ledger/accounts?entity=60100&profile={pid}&asof=2026-09-28").json()
         self.assertEqual([(a["code"], a["section"], a["amount"]) for a in r["accounts"]],
                          [("10100", "asset", 1000000.0), ("10120", "asset", 250000.5), ("25000", "liability", 400000.0)])
-        self.assertEqual(self.client.get("/pfs/ledger/accounts?entity=60100&asof=yesterday").status_code, 400)
+        self.assertEqual(self.client.get(f"/pfs/ledger/accounts?entity=60100&profile={pid}&asof=yesterday").status_code, 400)
+
+    def test_the_picker_keeps_to_the_callers_entities_and_the_file(self):
+        """Review, 01/01/2027: it answered any PFS viewer with any entity's balances."""
+        pid = self._profile()["id"]
+        url = "/pfs/ledger/accounts?entity={}&asof=2026-09-28"
+        self.assertEqual(self.client.get(url.format("60100")).status_code, 422)                       # no file named
+        self.assertEqual(self.client.get(url.format("60100") + "&profile=nope").status_code, 404)
+        self._line(pid, section="asset", category="bank", label="Chkg", source="ledger", ledgerEntity="60100", ledgerAccounts=["10100"])
+        _as(VIEWER)
+        self.assertEqual(self.client.get(url.format("60100") + f"&profile={pid}").status_code, 403)   # a viewer sets nothing up
+        db = database.SessionLocal()
+        try:
+            db.add(models.NexusAccessScope(id="sc-pfs-test", email=EDITOR, module_id="accounting", scope_type="ledger", scope_id="15000"))
+            db.commit()
+        finally:
+            db.close()
+        try:
+            _as(EDITOR)
+            self.assertEqual(self.client.get(url.format("15000") + f"&profile={pid}").status_code, 200)   # theirs
+            self.assertEqual(self.client.get(url.format("60100") + f"&profile={pid}").status_code, 200)   # on the file already
+            self.assertEqual(self.client.get(url.format("70000") + f"&profile={pid}").status_code, 403)
+            line = {"section": "asset", "category": "bank", "label": "X", "source": "ledger", "ledgerEntity": "70000", "ledgerAccounts": ["11301"]}
+            self.assertEqual(self.client.post(f"/pfs/profiles/{pid}/lines", json=line).status_code, 403)
+            self.assertEqual(self.client.post(f"/pfs/profiles/{pid}/lines", json={"section": "asset", "category": "business", "label": "Y", "manualValue": 1, "details": {"schedule_entity": "70000"}}).status_code, 403)
+            self.assertEqual(self.client.post(f"/pfs/profiles/{pid}/lines/bulk", json={"section": "asset", "category": "bank", "entity": "70000", "accounts": [{"code": "11301"}]}).status_code, 403)
+            self.assertEqual([e["code"] for e in self.client.get(f"/pfs/ledger/entities?profile={pid}").json()["entities"]], ["60100"])
+            self.assertEqual(self.client.get("/pfs/ledger/entities").json()["entities"], [])
+        finally:
+            db = database.SessionLocal()
+            db.query(models.NexusAccessScope).filter(models.NexusAccessScope.id == "sc-pfs-test").delete()
+            db.commit()
+            db.close()
+
+    def test_a_statement_never_goes_out_without_a_schedule_it_could_not_read(self):
+        pid = self._profile()["id"]
+        self._line(pid, section="asset", category="business", label="Shop", manualValue=5, details={"schedule_entity": "60100"})
+        real = accounting._acct_get
+
+        def failing(status):
+            async def get(path, params):
+                if path.endswith("/reports/pnl"):
+                    raise accounting.UpstreamError(status, "timed out")
+                return await real(path, params)
+            return get
+        accounting._acct_get = failing(504)
+        st = self.client.get(f"/pfs/profiles/{pid}/statement?asof=2026-09-28").json()
+        self.assertEqual(st["schedulesUnread"], ["60100"])
+        self.assertIn("60100", st["warnings"][0])
+        self.assertEqual(self.client.post(f"/pfs/profiles/{pid}/statements", json={"asof": "2026-09-28"}).status_code, 424)
+        accounting._acct_get = failing(404)          # not an entity it reports on: no schedule, as before
+        self.assertEqual(self.client.post(f"/pfs/profiles/{pid}/statements", json={"asof": "2026-09-28"}).status_code, 201)
 
     # ── Oct 2: classification, Move to..., bulk liabilities and real estate,
     #    co-borrower, jewelry, Schedule E and C ─────────────────────────────
@@ -351,8 +402,8 @@ class PfsTests(unittest.TestCase):
         retirement; a brokerage is investment; loans, lines of credit and
         credit cards are their liability categories; land and buildings are
         real estate; contra and working-capital accounts fall to Other."""
-        _as(EDITOR)
-        r = self.client.get("/pfs/ledger/accounts?entity=70000&asof=2026-09-28").json()
+        pid = self._profile()["id"]
+        r = self.client.get(f"/pfs/ledger/accounts?entity=70000&profile={pid}&asof=2026-09-28").json()
         got = {a["code"]: (a["suggested"]["section"], a["suggested"]["category"]) for a in r["accounts"]}
         self.assertEqual(got["11301"], ("asset", "bank"))            # "NRK & ANK - F&M - 6870"
         self.assertEqual(got["11352"], ("asset", "bank"))            # "ANK Earmarked ETC-7047"

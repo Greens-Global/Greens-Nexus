@@ -64,6 +64,7 @@ import accounting_assumptions as assumptions
 import acct_store
 import ama_push_help
 import ama_review
+import company_time
 import entry_edit
 import entry_templates
 import intacct_client
@@ -597,7 +598,7 @@ async def habits(vendor: str, location: str = "", side: int = 1, date: str = "",
     this entry's day, with how many times."""
     if not re.fullmatch(r"[A-Za-z0-9 _.-]{1,40}", vendor or "") or side not in (1, -1):
         _no(400, "Pick the vendor.")
-    to = date if entry_edit._DAY.match(date or "") else datetime.now(timezone.utc).date().isoformat()
+    to = date if entry_edit._DAY.match(date or "") else company_time.today().isoformat()
     (rows, every), skip = await asyncio.gather(_vendor_lines(who, vendor, to), _ama_codes(who))
     return entry_edit.habits(rows, vendor=vendor, location=location, side=side, skip_accounts=skip, entry_no=entryNo, every=every)
 
@@ -609,7 +610,7 @@ async def _unusual(who: dict, d_entry_no: str, draft: dict) -> dict:
     vendors = list(dict.fromkeys(ln["vendor"] for ln in lines))[:HABIT_VENDORS]
     if not vendors:
         return {}
-    to = draft["header"]["date"] if entry_edit._DAY.match(draft["header"]["date"] or "") else datetime.now(timezone.utc).date().isoformat()
+    to = draft["header"]["date"] if entry_edit._DAY.match(draft["header"]["date"] or "") else company_time.today().isoformat()
     got = await asyncio.gather(_ama_codes(who), *(_vendor_lines(who, v, to) for v in vendors), return_exceptions=True)
     if isinstance(got[0], Exception):
         return {}
@@ -1125,9 +1126,13 @@ async def balances(body: BalancesBody, who: dict = Depends(caller)):
     date, in the accrual book (whole cents, debits positive): a profit and loss
     account for the year so far. A bank or card account is one balance, not
     one per location: it is not split here."""
+    await asyncio.to_thread(_must_push, who["email"])
     if not entry_edit.is_day(body.date):
         _no(400, "Pick the posting date.")
-    pairs = {tuple(p.split("|", 1)) for p in accounting._csv(body.pairs) if "|" in p}
+    pairs = {(a.strip(), loc.strip()) for a, loc in (p.split("|", 1) for p in accounting._csv(body.pairs) if "|" in p)}
+    # A blank location reads as every entity's ledger: refused, never sent on.
+    if any(not a or not loc for a, loc in pairs):
+        _no(400, "Each account needs its location.")
     places = sorted({loc for _, loc in pairs})
     if len(places) > BALANCE_LOCATIONS:
         return {"balances": {}, "bank": [], "tooMany": True}

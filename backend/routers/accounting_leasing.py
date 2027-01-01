@@ -54,13 +54,13 @@ import asyncio
 import os
 import re
 from collections import Counter, defaultdict
-from datetime import date
 from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+import company_time
 import models
 import recurring_coverage
 from auth import require_module_grant
@@ -221,7 +221,7 @@ def _active_leases() -> dict[tuple[str, str], str]:
 
 
 def _window() -> tuple[str, str]:
-    this = date.today().isoformat()[:7]
+    this = company_time.today().isoformat()[:7]
     from_, _ = month_bounds(shift_month(this, 11))
     _, to = month_bounds(this)
     return from_, to
@@ -474,7 +474,7 @@ async def coverage(scope: dict = Depends(entity_scope)):
         if not codes or not acct_scan.aggregate_available():
             return {"available": False}
         await _limit(scope, None, ",".join(codes))
-        this = date.today().isoformat()[:7]
+        this = company_time.today().isoformat()[:7]
         months = [shift_month(this, back) for back in range(12, 0, -1)]
         key = ("mri", months[0], None if scope["allowed"] is None else tuple(codes))
         rows = recurring_coverage.cached(key)
@@ -632,7 +632,7 @@ async def ledger_sync(scope: dict, user: dict) -> dict:
         return {"linked": linked, "created": [], "notes": []}
     scan = await scan_result(_scan_key(scope), lambda job: _scan(scope, job))
     created = []
-    for p in new_tenants(scan["proposals"], await asyncio.to_thread(_all_leases), directory, date.today().isoformat()[:7]):
+    for p in new_tenants(scan["proposals"], await asyncio.to_thread(_all_leases), directory, company_time.today().isoformat()[:7]):
         fields, rates = _lease_from(p, "Added automatically from the ledger")
         fields["link_source"] = "auto-ledger"
         lease = await asyncio.to_thread(leasing._save_lease, None, fields, rates, user)

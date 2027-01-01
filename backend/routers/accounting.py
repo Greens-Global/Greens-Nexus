@@ -25,12 +25,12 @@ import os
 import re
 import threading
 import time
-from datetime import date
 
 import httpx
 
 import acct_store
 import closed_books
+import company_time
 
 _ACCT_BASE = os.environ.get("ACCOUNTING_BASE_URL", "").rstrip("/")
 _ACCT_KEY = os.environ.get("ACCOUNTING_INTERNAL_KEY", "")
@@ -392,6 +392,16 @@ async def _with_children(codes: set[str]) -> set[str]:
     return out
 
 
+async def _tops(codes: list[str]) -> list[str]:
+    """`codes` without the ones under another of them, in the order given."""
+    if len(codes) < 2:
+        return codes
+    under: set[str] = set()
+    for c in codes:
+        under |= await _with_children({c}) - {c}
+    return [c for c in dict.fromkeys(codes) if c not in under]
+
+
 def _csv(v: str | None) -> list[str]:
     return [x.strip() for x in (v or "").split(",") if x.strip()]
 
@@ -518,7 +528,7 @@ async def list_accounts(scope: dict = Depends(entity_scope)):
         if not _is_404(e):
             raise
     location, locations = await _limit(scope, None, None)
-    data = await _acct_get("/api/internal/reports/buckets", {"to": date.today().isoformat(), "by": "total", "location": location, "locations": locations})
+    data = await _acct_get("/api/internal/reports/buckets", {"to": company_time.today().isoformat(), "by": "total", "location": location, "locations": locations})
     seen: dict = {}
     for r in data.get("rows") or []:
         code = str(r.get("account_no") or "").strip()
@@ -597,7 +607,11 @@ async def report_cash_position(asof: str | None = None, location: str | None = N
     optionally for one entity. Several entities (a picked set, or a limited
     caller's own) are read one by one and added up account by account."""
     location, locations = await _limit(scope, location, locations)
-    codes = _csv(locations)
+    # An entity's answer already holds its sub-entities' cash: one whose parent
+    # is read too would be counted twice.
+    codes = await _tops(_csv(locations))
+    if len(codes) == 1:
+        location, codes = codes[0], []
     if not codes:
         return await _acct_get("/api/internal/reports/cash-position", {"asof": asof, "location": location})
     parts = await asyncio.gather(*[_acct_get("/api/internal/reports/cash-position", {"asof": asof, "location": c}) for c in codes])

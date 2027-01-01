@@ -22,6 +22,7 @@ from fastapi.testclient import TestClient
 
 import auth
 import cache
+import company_time
 import database
 import main
 import models
@@ -40,7 +41,7 @@ ENTITIES = [
     {"code": "56000-1", "name": "MCD Services Sub", "parent_code": "56000"},
     {"code": "90000", "name": "Greens Asset Management", "parent_code": None},
 ]
-YEAR = date.today().year
+YEAR = company_time.today().year
 URL = "/accounting/ama/agreements"
 
 
@@ -274,7 +275,7 @@ class EndpointTests(unittest.TestCase):
         r = self.client.get(f"/accounting/ama/summary?year={YEAR}")
         self.assertEqual(r.status_code, 200, r.text)
         rows = {x["id"]: x for x in r.json()["rows"]}
-        today = date.today()
+        today = company_time.today()
         p = rows[pct["id"]]
         # 12/16/2026 (Neil): Expected stops at the last finished month; what was paid is read through today.
         exp_to = ama.expected_through(today, today)
