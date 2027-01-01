@@ -16,13 +16,13 @@
 //
 // This file draws; the rule and every word come from move.js, so the list
 // and the open ticket can never disagree.
-import { useEffect, useRef } from 'react';
+import { memo, useEffect, useRef } from 'react';
 import { Reply, Hourglass, Check, UserPlus } from 'lucide-react';
 import { NX, FONT, PRIORITY_META } from '../tasks/theme';
 import { FS } from '../lib/typeScale';
 import { SECTION_RULE, SECTION_TITLE } from '../lib/sectionLook';
 import Face from './Face';
-import { TICKET_TYPE_META, ticketNoShort } from './ticketMeta';
+import { CLOSED_STATES, TICKET_TYPE_META, ticketNoShort } from './ticketMeta';
 import { MOVES, MOVE_LABEL, MOVE_HINT, moveReason, moveClock, isUnread } from './move';
 
 const TONE = {
@@ -153,6 +153,40 @@ export function Say({ lead, children = null, compact = false }) {
   );
 }
 
+// The rows as the two lists draw them. Memoized: a letter typed in the search
+// box, or the highlight moving, redraws the rows that changed and not all of
+// them - so every prop here is the ticket, a flag or a stable callback.
+const MineRow = memo(function MineRow({ t, act, nudge, compact, mobile, onOpen, onNudge, ...row }) {
+  const nameOf = row.ctx.nameOf || (() => '');
+  // Finished already, and the requester wrote again: it is owed a reply, not a second Resolve.
+  const finished = CLOSED_STATES.includes(t.status);
+  return (
+    <MoveRow t={t} compact={compact} mobile={mobile} onOpen={onOpen} {...row}
+      actions={act && !mobile && !compact ? (
+        <>
+          <RowAction label="Reply" Icon={Reply} onClick={() => onOpen?.(t.id, 'reply')} />
+          {!finished && <RowAction label="Send and Wait" Icon={Hourglass} onClick={() => onOpen?.(t.id, 'wait')} />}
+          {!finished && <RowAction label="Resolve" Icon={Check} onClick={() => onOpen?.(t.id, 'resolve')} />}
+        </>
+      ) : null}
+      trailing={nudge && !compact ? (
+        <RowButton onClick={() => onNudge(t)}>Nudge {first(nameOf(t.requesterId)) || 'Them'}</RowButton>
+      ) : null} />
+  );
+});
+
+const OwnerlessRow = memo(function OwnerlessRow({ t, assignable, compact, onTake, onAssign, ...row }) {
+  return (
+    <MoveRow t={t} compact={compact} {...row}
+      trailing={assignable && !compact ? (
+        <>
+          <RowButton onClick={(e) => onAssign?.(t, e.currentTarget)} aria-haspopup="dialog"><UserPlus size={14} />Assign</RowButton>
+          <RowButton primary onClick={() => onTake?.(t)}>Take It</RowButton>
+        </>
+      ) : null} />
+  );
+});
+
 function Phrase({ on, onClick, children }) {
   return <button type="button" className="tk-move-phrase" aria-pressed={on} onClick={onClick} style={{ fontFamily: FONT }}>{children}</button>;
 }
@@ -245,7 +279,6 @@ export default function MoveList({
   onOpen, onHighlight, onNudge, canAct = () => true, foot = '', onFoot = null, onKeys = null,
 }) {
   const ref = useRowInView(focusedId);
-  const nameOf = ctx.nameOf || (() => '');
   const shown = MOVES.filter((m) => (!only || m === only) && groups[m].length > 0);
   return (
     <div ref={ref} className={`tk-move${mobile ? ' is-phone' : ''}`} data-testid="ticket-moves" style={{ fontFamily: FONT, color: NX.ink }}>
@@ -254,20 +287,10 @@ export default function MoveList({
         <MoveSection key={m} label={MOVE_LABEL[m]} count={groups[m].length} hint={mobile ? '' : MOVE_HINT[m]} small={compact || mobile}>
           {groups[m].slice(0, 200).map((t) => {
             const act = canAct(t);
-            const nudge = m === 'yours' && act && t.status === 'waiting_user' && onNudge;
             return (
-              <MoveRow key={t.id} t={t} ctx={ctx} focused={focusedId === t.id} open={openId === t.id} compact={compact} mobile={mobile}
-                onOpen={onOpen} onHighlight={onHighlight}
-                actions={act && !mobile && !compact ? (
-                  <>
-                    <RowAction label="Reply" Icon={Reply} onClick={() => onOpen?.(t.id, 'reply')} />
-                    <RowAction label="Send and Wait" Icon={Hourglass} onClick={() => onOpen?.(t.id, 'wait')} />
-                    <RowAction label="Resolve" Icon={Check} onClick={() => onOpen?.(t.id, 'resolve')} />
-                  </>
-                ) : null}
-                trailing={nudge && !compact ? (
-                  <RowButton onClick={() => onNudge(t)}>Nudge {first(nameOf(t.requesterId)) || 'Them'}</RowButton>
-                ) : null} />
+              <MineRow key={t.id} t={t} ctx={ctx} focused={focusedId === t.id} open={openId === t.id} compact={compact} mobile={mobile}
+                onOpen={onOpen} onHighlight={onHighlight} onNudge={onNudge}
+                act={act} nudge={m === 'yours' && act && t.status === 'waiting_user' && !!onNudge} />
             );
           })}
           {groups[m].length > 200 && <div style={{ padding: '8px 0', fontSize: FS.label, color: NX.faint }}>+ {groups[m].length - 200} more - search to narrow down</div>}
@@ -295,14 +318,8 @@ export function OwnerlessList({
       <OwnerlessSay summary={summary} compact={compact || mobile} />
       <MoveSection label="Unassigned" count={rows.length} hint={mobile ? '' : 'most urgent first'} small={compact || mobile}>
         {rows.slice(0, 200).map((t) => (
-          <MoveRow key={t.id} t={t} ctx={ctx} focused={focusedId === t.id} open={openId === t.id} compact={compact} mobile={mobile}
-            onOpen={onOpen} onHighlight={onHighlight}
-            trailing={canAssign(t) && !compact ? (
-              <>
-                <RowButton onClick={(e) => onAssign?.(t, e.currentTarget)} aria-haspopup="dialog"><UserPlus size={14} />Assign</RowButton>
-                <RowButton primary onClick={() => onTake?.(t)}>Take It</RowButton>
-              </>
-            ) : null} />
+          <OwnerlessRow key={t.id} t={t} ctx={ctx} focused={focusedId === t.id} open={openId === t.id} compact={compact} mobile={mobile}
+            onOpen={onOpen} onHighlight={onHighlight} assignable={canAssign(t)} onTake={onTake} onAssign={onAssign} />
         ))}
         {rows.length > 200 && <div style={{ padding: '8px 0', fontSize: FS.label, color: NX.faint }}>+ {rows.length - 200} more - search to narrow down</div>}
       </MoveSection>

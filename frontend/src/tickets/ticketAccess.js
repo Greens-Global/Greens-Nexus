@@ -15,6 +15,7 @@ import { api } from '../api';
 export const NO_DESK_ACCESS = Object.freeze({
   role: 'requester', deskAccess: 'legacy', onDesk: false, canAct: false,
   canWorkQueue: false, canReadInternal: false, canAssign: false, canDelete: false, canManageDesk: false,
+  loaded: false,       // the server has answered (or refused)
   privileged: false,   // manager+ or Super Administrator - full ticket edit rights
 });
 
@@ -24,8 +25,8 @@ export function useTicketAccess() {
     let alive = true;
     Promise.resolve()
       .then(() => api.getMyTicketAccess())
-      .then((r) => { if (alive && r) setAccess({ ...NO_DESK_ACCESS, ...r }); })
-      .catch(() => {});
+      .then((r) => { if (alive) setAccess({ ...NO_DESK_ACCESS, ...r, loaded: true }); })
+      .catch(() => { if (alive) setAccess({ ...NO_DESK_ACCESS, loaded: true }); });
     return () => { alive = false; };
   }, []);
   return access;

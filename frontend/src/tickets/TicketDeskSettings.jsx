@@ -284,16 +284,17 @@ export default function TicketDeskSettings({ company: scoped = '' }) {
 
   // A roster change saves at once: shown now, sent after any save still in
   // flight, and put back with the reason when the server refuses it.
-  const saveRosters = (nextAgents, nextByCompany) => {
-    setAgents(nextAgents); setByCompany(nextByCompany);
+  // `body` names only the roster that changed (one company's, or the default):
+  // the server keeps every other one as stored, so a colleague's change made
+  // since this page opened is never undone. An empty list clears a desk.
+  const saveRosters = (body) => {
+    if (body.agentEmails) setAgents(body.agentEmails);
+    if (body.agentEmailsByCompany) setByCompany((cur) => ({ ...cur, ...body.agentEmailsByCompany }));
     setErr(''); setSaved(false);
     pendingSaves.current += 1; setSaving(true);
     queue.current = queue.current.then(async () => {
       try {
-        // Whole-list replace, same contract as before - a company missing from
-        // this patch would not be "left alone", it would be dropped, so every
-        // known company's roster (even an emptied one) goes in the payload.
-        const next = await api.updateTicketNotifySettings({ agentEmails: nextAgents, agentEmailsByCompany: nextByCompany });
+        const next = await api.updateTicketNotifySettings(body);
         confirmed.current = { agents: next.agentEmails || [], byCompany: next.agentEmailsByCompany || {} };
         if (pendingSaves.current === 1) {
           setAgents(confirmed.current.agents); setByCompany(confirmed.current.byCompany);
@@ -309,7 +310,7 @@ export default function TicketDeskSettings({ company: scoped = '' }) {
       }
     });
   };
-  const setCompanyRoster = (companyId, next) => saveRosters(agents, { ...byCompany, [companyId]: next });
+  const setCompanyRoster = (companyId, next) => saveRosters({ agentEmailsByCompany: { [companyId]: next } });
 
   // Both endpoints return the whole updated roster for one company - merge it
   // back into the flat list rather than refetching everyone else's.
@@ -386,7 +387,7 @@ export default function TicketDeskSettings({ company: scoped = '' }) {
     <DeskRoster
       title="Default Agents" icon={<Headset size={15} style={{ color: NX.dim }} />}
       hint="Used for any company with no agents of its own, and for tickets with no company on file."
-      value={agents} people={people} onChange={(next) => saveRosters(next, byCompany)}
+      value={agents} people={people} onChange={(next) => saveRosters({ agentEmails: next })}
       status={defaultStatus(agents, companies.length)}
     />
   );

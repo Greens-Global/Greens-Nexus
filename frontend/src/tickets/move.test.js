@@ -46,6 +46,17 @@ describe('moveOf', () => {
     expect(moveOf(base({ status: 'resolved' }), ctx)).toBe('done');
     expect(moveOf(base({ status: 'closed', needsReply: true }), ctx)).toBe('done');
   });
+  it('is yours again when the requester writes after it was resolved (Neil, 12/31/2026)', () => {
+    const t = base({ status: 'resolved', resolvedAt: h(-30), needsReply: true, slaDueAt: h(-40), latestComment: said(REQ, 2, 'It is still broken.') });
+    expect(moveOf(t, ctx)).toBe('yours');
+    expect(moveReason(t, ctx)).toMatchObject({ who: REQ, lead: 'replied 2h ago, after it was resolved', text: 'It is still broken.' });
+    expect(moveClock(t, ctx).label).toBe('');
+    expect(ticketSentence(t, ctx)).toEqual({ strong: 'Elena replied 2h ago, after it was resolved.', rest: '', tone: 'yours' });
+    // A desk note written since does not answer it, and is not quoted as the requester's words.
+    expect(moveReason({ ...t, latestComment: said(ME, 1, 'Looking.', true) }, ctx)).toMatchObject({ who: REQ, lead: 'replied after it was resolved', text: '' });
+    const g = groupByMove([t], ctx);
+    expect(moveSummary(g, ctx)).toMatchObject({ yours: 1, overdue: 0 });
+  });
   it('a follow-up day means nothing on a ticket that is not waiting', () => {
     expect(followUpDue(base({ followUpAt: h(-5) }), NOW)).toBe(false);
   });
@@ -182,6 +193,9 @@ describe('the list helpers', () => {
       { assigneeId: 'other@example.com', status: 'resolved', resolvedAt: at(2, 10), createdAt: at(2, 9), firstResponseAt: at(2, 9, 5) },
     ];
     expect(weekLine(rows, { me, now })).toBe('This week: 2 resolved, first reply in 40m.');
+    // The week starts on Monday, as Reports' This Week does.
+    const sunday = mine({ status: 'resolved', resolvedAt: new Date(2026, 10, 29, 10).toISOString(), createdAt: new Date(2026, 10, 29, 9).toISOString() });
+    expect(weekLine([...rows, sunday], { me, now })).toBe('This week: 2 resolved, first reply in 40m.');
     expect(weekLine([], { me, now })).toBe('');
     expect(weekLine(rows, { me: '', now })).toBe('');
   });

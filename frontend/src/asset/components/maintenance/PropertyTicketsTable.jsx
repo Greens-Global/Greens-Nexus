@@ -11,6 +11,7 @@ import { NX, FONT } from '../../../tasks/theme';
 import { Avatar } from '../../../tasks/components';
 import { useTableColumns, ColResizer } from '../../../tasks/tableCols';
 import { TICKET_STATUS_META, TICKET_STATUS_ORDER } from '../../../tickets/ticketMeta';
+import SortButton, { ariaSort } from '../../../tickets/SortButton';
 import { LatestCommentPreview } from '../../../tickets/LatestComment';
 import { formatDateTime } from '../../../lib/datetime.js';
 
@@ -56,15 +57,17 @@ export function PropertyTicketsTable({ rows, onOpen, tableKey }) {
   return (
     <div style={{ overflowX: 'auto' }}>
       <div style={{ display: 'grid', gridTemplateColumns: 'max-content', fontFamily: FONT, minWidth: 'fit-content' }}>
-        <div ref={wrapRef} style={{ '--nx-grid': template, display: 'grid', gridTemplateColumns: 'var(--nx-grid)', borderBottom: `1px solid ${NX.border}` }}>
+        <div ref={wrapRef} role="row" style={{ '--nx-grid': template, display: 'grid', gridTemplateColumns: 'var(--nx-grid)', borderBottom: `1px solid ${NX.border}` }}>
           {cols.map((col) => {
             const active = sort.key === col.key;
             const SortIcon = active ? (sort.dir === 'asc' ? ArrowUp : ArrowDown) : ArrowUpDown;
             return (
-              <div key={col.key} onClick={() => onSort(col.key)} title={`Sort by ${col.label}`}
+              <div key={col.key} role="columnheader" aria-sort={ariaSort(active, sort.dir)} onClick={() => onSort(col.key)} title={`Sort by ${col.label}`}
                 style={{ position: 'relative', display: 'flex', alignItems: 'center', gap: 4, minHeight: 34, padding: '0 10px', cursor: 'pointer', userSelect: 'none', boxSizing: 'border-box' }}>
+                <SortButton>
                 <span style={{ flex: 1, minWidth: 0, fontSize: 12, fontWeight: 500, color: active ? NX.ink : NX.dim, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{col.label}</span>
                 <SortIcon size={11} style={{ flexShrink: 0, opacity: active ? 1 : 0.4 }} />
+                </SortButton>
                 <ColResizer onMouseDown={startResize(col.key, widths[col.key] ?? col.width)} onReset={() => resetWidth(col.key)} onAutofit={() => autofitWidth(col.key)} />
               </div>
             );

@@ -23,6 +23,10 @@ describe('the ticket screens carry nothing the 11/17 rule bans', () => {
   // Names the files, never prints them: a failure should fit on a screen.
   const offenders = (re) => sources.filter((f) => re.test(read(f)));
 
+  it('has no capitals in the Help Center\'s ticket table either', () => {
+    expect(readFileSync(join(here, '..', 'views', 'Support.jsx'), 'utf8')).not.toMatch(/textTransform:\s*['"]uppercase['"]/);
+  });
+
   it('has no uppercase eyebrow', () => {
     expect(offenders(/textTransform:\s*['"]uppercase['"]|text-transform:\s*uppercase/)).toEqual([]);
     expect(moveRules.filter((r) => /text-transform:\s*uppercase/.test(r))).toEqual([]);

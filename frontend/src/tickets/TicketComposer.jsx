@@ -43,6 +43,7 @@ import { hasRichText, returnToTicketAfterRecording } from './ticketViewShared';
 
 export const COMPOSER_MODES = ['reply', 'note', 'resolve'];
 const MODE_LABEL = { reply: 'Reply', note: 'Internal Note', resolve: 'Resolve' };
+const RESOLUTION_MAX = 2000;
 const canRecordScreen = () => typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getDisplayMedia;
 const costOk = (s) => s.trim() === '' || /^\$?(\d{1,3}(,\d{3})+|\d+)(\.\d{1,2})?$/.test(s.trim());
 
@@ -59,6 +60,10 @@ export function TicketComposer({
   reply, onReplyChange, parked = '',
   busy = false, voiceRec = false, onVoiceRecordingChange,
   onSend, onSendAndWait = null, onAddNote, onResolve,
+  // A kept note this person may no longer post: shown, and why, never sent.
+  noteBlocked = '',
+  // (html, note): a finished upload's link, for the side it was started on.
+  onAttached,
   resolveTarget = 'resolved',
   recipients = [], requesterFirst = '',
   savedReplies = false,
@@ -68,7 +73,7 @@ export function TicketComposer({
   const people = usePeople();
   const wrapRef = useRef(null);
   const editorHandle = useRef(null);
-  const { attaching, attach } = useReplyAttach(ticket.id, onReplyChange);
+  const { attaching, attach } = useReplyAttach(ticket.id, mode === 'note', onAttached);
   const [format, setFormat] = useState(false);
   const [dictating, setDictating] = useState(false);
   const [pickingReply, setPickingReply] = useState(false);
@@ -124,6 +129,8 @@ export function TicketComposer({
   };
 
   const noteText = richToPlain(body).trim();
+  // The server keeps 2,000 characters of a resolution: say so, never cut it.
+  const tooLong = mode === 'resolve' && noteText.length > RESOLUTION_MAX;
   const waiting = busy || voiceRec || attaching;
   // The save is the drawer's and its one `busy` serves every button here: the
   // button that was pressed carries the ring and the check (a box that
@@ -132,17 +139,17 @@ export function TicketComposer({
   const primary = () => {
     if (waiting) return;
     if (mode === 'resolve') {
-      if (!noteText || !costOk(cost)) return;
+      if (!noteText || tooLong || !costOk(cost)) return;
       pressed.press('resolve');
       onResolve?.({
-        status: resolveTarget, resolution, resolutionNote: noteText.slice(0, 2000),
+        status: resolveTarget, resolution, resolutionNote: noteText,
         ...(onProperty && vendorChanged
           ? { maintenanceVendor: vendor.name.trim(), maintenanceVendorId: vendor.vendorId } : {}),
         ...(onProperty && (cost.trim() || ticket.maintenanceCost) ? { maintenanceCost: cost.trim() } : {}),
       });
       return;
     }
-    if (empty) return;
+    if (empty || (mode === 'note' && noteBlocked)) return;
     pressed.press(mode === 'note' ? 'note' : 'send');
     if (mode === 'note') onAddNote?.(); else onSend?.();
   };
@@ -176,7 +183,7 @@ export function TicketComposer({
             </button>
           ))}
           <span className="tks-to">
-            {mode === 'note' ? 'Only the desk sees this'
+            {mode === 'note' ? (noteBlocked ? 'Not sent' : 'Only the desk sees this')
               : mode === 'resolve' ? `${requesterFirst || 'The requester'} sees this as the resolution`
               : to.length ? <>To {to.map((n, i) => (i % 2 === 0 ? <b key={i}>{n}</b> : n))}</> : null}
           </span>
@@ -208,10 +215,16 @@ export function TicketComposer({
             </>)}
           </div>
         )}
+        {mode === 'note' && noteBlocked && <div className="tks-status is-bad" role="status">{noteBlocked}</div>}
+        {tooLong && (
+          <div className="tks-status is-bad" role="status">
+            A resolution holds {RESOLUTION_MAX.toLocaleString('en-US')} characters and this is {noteText.length.toLocaleString('en-US')}. Shorten it, or send the detail as a reply.
+          </div>
+        )}
         {voiceRec && !voice.recording && <div className="tks-status is-bad" role="status">{STOP_VOICE_FIRST}</div>}
         <div className="tks-crow">
           <button ref={attachBtn} type="button" className="tks-tool" aria-label="Attach" title="Attach a file, a recording or a voice note"
-            aria-haspopup="menu" aria-expanded={attachOpen} disabled={attaching || screenRec}
+            aria-haspopup="menu" aria-expanded={attachOpen} disabled={attaching || screenRec || (mode === 'note' && !!noteBlocked)}
             onClick={() => { primeReturnCue(); setAttachOpen((o) => !o); }}>
             {attaching || screenRec ? <Spinner size="inline" /> : <Paperclip size={16} aria-hidden="true" />}
           </button>
@@ -268,7 +281,7 @@ export function TicketComposer({
             )}
           </>)}
           <LoadingButton className="tks-btn is-primary" {...main} onClick={primary} busyLabel={words[0]} doneLabel={words[1]}
-            disabled={waiting || (mode === 'resolve' ? !noteText || !costOk(cost) : empty)}
+            disabled={waiting || (mode === 'resolve' ? !noteText || tooLong || !costOk(cost) : empty || (mode === 'note' && !!noteBlocked))}
             icon={mode === 'resolve' ? <Check size={15} aria-hidden="true" /> : null}
             title={mode === 'resolve' ? 'Saves the resolution and resolves the ticket (Ctrl+Enter)'
               : mode === 'note' ? 'Add the note (Ctrl+Enter)' : 'Send the reply - the ticket stays open (Ctrl+Enter)'}>

@@ -97,6 +97,29 @@ describe('useListKeys', () => {
     expect(result.current.focusId).toBe('b');
   });
 
+  it('leaves Enter to a button inside a row, and opens from the row\'s own title', () => {
+    document.body.innerHTML = '<div class="tk-move-row"><button class="tk-move-open" id="title">Printer</button><button id="take">Take It</button></div>';
+    const onOpen = vi.fn();
+    renderHook(() => useListKeys({ ids: ['a', 'b'], onOpen }));
+    act(() => { key('ArrowDown'); });
+    let ev;
+    act(() => { ev = key('Enter', document.getElementById('take')); });
+    expect(ev.defaultPrevented).toBe(false);
+    expect(onOpen).not.toHaveBeenCalled();
+    act(() => { key('Enter', document.getElementById('title')); });
+    expect(onOpen).toHaveBeenCalledWith('a');
+  });
+
+  it('in the pane Enter keeps to the open ticket, however it was opened', () => {
+    const onOpen = vi.fn();
+    const { rerender } = renderHook(({ openId }) => useListKeys({ ids: ['a', 'b', 'c'], onOpen, onMove: () => true, openId }), { initialProps: { openId: null } });
+    act(() => { key('ArrowDown'); });
+    rerender({ openId: 'a' });
+    rerender({ openId: 'c' });   // a click
+    act(() => { key('Enter'); });
+    expect(onOpen).toHaveBeenCalledWith('c');
+  });
+
   it('does not open or clear a highlight whose row has left the list', () => {
     const onOpen = vi.fn();
     const { result, rerender } = renderHook(({ ids }) => useListKeys({ ids, onOpen }), { initialProps: { ids: ['a', 'b'] } });

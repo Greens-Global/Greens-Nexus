@@ -1,7 +1,6 @@
 // TicketActionDialog - split out of TicketsView.jsx (Oct 2026); the code below
 // moved verbatim, see TicketsView.jsx for the module overview.
 import { useRef, useState } from 'react';
-import { Star } from 'lucide-react';
 import { NX, FONT, btn, input as inputStyle } from '../tasks/theme';
 import { Modal } from '../tasks/components';
 import { dialog as appDialog } from '../ui/dialog';
@@ -9,6 +8,7 @@ import { requiredHint, TICKET_RESOLUTION, label, field, ticketNoShort } from './
 import { TicketSelect } from './TicketAtoms';
 import { textToHtml, CSAT_LABELS } from './ticketViewShared';
 import DictateButton from '../components/DictateButton';
+import TicketStars from './TicketStars';
 import VendorPick from '../components/VendorPick';
 
 // A field label with the mic on its right (Neil, Oct 30 2026): the
@@ -54,7 +54,6 @@ export function TicketActionDialog({ mode, ticket, targetStatus = 'resolved', on
   const costBad = onProperty && cost.trim() !== '' && !/^\$?(\d{1,3}(,\d{3})+|\d+)(\.\d{1,2})?$/.test(cost.trim());
   const noteBad = !note.trim();
   const [rating, setRating] = useState(0);
-  const [hover, setHover] = useState(0);
   const [comment, setComment] = useState('');
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
@@ -148,15 +147,9 @@ export function TicketActionDialog({ mode, ticket, targetStatus = 'resolved', on
       {mode === 'confirm' && (<>
         <div style={field}>
           <label style={label}>How satisfied are you with how your ticket was handled? <span style={{ color: NX.redInk }}>*</span></label>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }} onMouseLeave={() => setHover(0)}>
-            {[1, 2, 3, 4, 5].map((n) => (
-              <button key={n} type="button" aria-label={`${n} star${n > 1 ? 's' : ''}`} onClick={() => setRating(n)} onMouseEnter={() => setHover(n)}
-                style={{ border: 'none', background: 'none', padding: 2, cursor: 'pointer', display: 'grid', placeItems: 'center' }}>
-                <Star size={28} style={{ color: (hover || rating) >= n ? NX.amber : NX.border, fill: (hover || rating) >= n ? NX.amber : 'none' }} />
-              </button>
-            ))}
-            {(hover || rating) > 0 && <span style={{ fontSize: 13, color: NX.ink, fontWeight: 600, marginLeft: 8 }}>{CSAT_LABELS[hover || rating]}</span>}
-          </div>
+          <TicketStars rating={rating} onRate={setRating} size={28} label="How satisfied are you with how your ticket was handled?">
+            {(n) => n > 0 && <span style={{ fontSize: 13, color: NX.ink, fontWeight: 600, marginLeft: 8 }}>{CSAT_LABELS[n]}</span>}
+          </TicketStars>
           {showErr && invalid && <div style={requiredHint}>Pick 1 to 5 stars to close the ticket.</div>}
         </div>
         {ticket?.resolutionNote && (

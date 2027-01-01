@@ -12,14 +12,11 @@ import {
 // The help topic's optional "Which one?" level (Neil, Oct 1 2026).
 import { helpWithLabel } from './ticketMeta';
 import { latestCommentText } from './LatestComment';
+import { csvName, downloadCsv } from '../operations/csv';
 
-// Export - same client-side CSV pattern as the task module's own report export
-// (tasks/ManageView.jsx downloadCSV): a BOM'd CSV blob opens cleanly in Excel,
-// no server round-trip or xlsx binary needed.
-function csvEscape(v) {
-  const s = String(v ?? '');
-  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-}
+// Export - Operations' CSV writer (operations/csv.js): it quotes, adds the
+// BOM Excel needs, and defuses text a spreadsheet would run as a formula (a
+// ticket's title can come from an email anyone sent).
 function downloadTicketsCsv(rows, nameOf, companyName, hrDeptName) {
   const headers = ['Code', 'Title', 'Type', 'Help With', 'Service Area', 'Company', 'Department', 'Status', 'Priority', 'Next Clock', 'SLA Due', 'Requester', 'Assignee', 'Updated', 'Created', 'Resolved At', 'Resolution', 'Description', 'Latest Comment'];
   const body = rows.map((t) => [
@@ -29,19 +26,12 @@ function downloadTicketsCsv(rows, nameOf, companyName, hrDeptName) {
     TICKET_STATUS_META[t.status]?.label || t.status || '', PRIORITY_META[t.priority]?.label || t.priority || '',
     nextClock(t).label, (t.slaDueAt || t.slaDueOn) ? fmtDueAt(t) : '', t.requesterId ? (nameOf(t.requesterId) || t.requesterId) : '',
     t.assigneeId ? (nameOf(t.assigneeId) || t.assigneeId) : '', (t.modifiedAt || t.createdAt) ? fmtMoment(t.modifiedAt || t.createdAt) : '', t.createdAt ? fmtDate(t.createdAt) : '',
-    t.resolvedAt ? fmtDate(t.resolvedAt) : '', t.resolutionNote || '', richToPlain(t.description),
+    t.resolvedAt ? fmtDate(t.resolvedAt) : '', richToPlain(t.resolutionNote), richToPlain(t.description),
     latestCommentText(t.latestComment, nameOf),
   ]);
-  const lines = [headers, ...body].map((r) => r.map(csvEscape).join(','));
-  const blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `tickets-${new Date().toISOString().slice(0, 10)}.csv`;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  const d = new Date();   // the person's own day, never UTC's
+  const today = [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
+  downloadCsv(csvName('Tickets', '', today), headers, body);
 }
 
 export { downloadTicketsCsv };

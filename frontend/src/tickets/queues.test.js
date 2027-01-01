@@ -65,6 +65,34 @@ describe('needs_reply', () => {
   });
 });
 
+// Neil, 12/31/2026: a requester's reply after the ticket was Resolved asks for
+// an answer. It is the one finished ticket in Needs Reply, and in Mine.
+describe('a reply after Resolved', () => {
+  const REQ = 'req@example.com';
+  const done = (over = {}) => base({ status: 'resolved', assigneeId: ME, firstResponseAt: '2026-10-28T10:00:00', resolvedAt: '2026-10-29T10:00:00',
+    slaDueAt: '2026-10-29T09:00:00', latestComment: { authorId: REQ, createdAt: '2026-10-30T10:00:00' }, ...over });
+  const inQueues = (t) => QUEUES.map((q) => q.key).filter((k) => queueMatches(k, t, ctx));
+  it('stands in Needs Reply, Mine and Done - never in All Open, Due Soon or Unassigned', () => {
+    expect(inQueues(done())).toEqual(['mine', 'needs_reply', 'done']);
+    expect(inQueues(done({ needsReply: true, latestComment: null }))).toEqual(['mine', 'needs_reply', 'done']);
+    expect(inQueues(done({ assigneeId: '' }))).toEqual(['needs_reply', 'done']);
+    expect(queueCounts([done()], ctx)).toMatchObject({ mine: 1, needs_reply: 1, open: 0, due_soon: 0 });
+  });
+  it('every other finished ticket stays out', () => {
+    for (const over of [
+      { needsReply: false },
+      { latestComment: { authorId: REQ, createdAt: '2026-10-29T09:00:00' } },   // said before it was resolved
+      { latestComment: { authorId: ME, createdAt: '2026-10-30T10:00:00' } },
+      { latestComment: { authorId: REQ, internal: true, createdAt: '2026-10-30T10:00:00' } },
+      { latestComment: null },
+      { resolvedAt: '' },
+      { approvalStatus: 'pending' },
+      { assigneeId: REQ },
+      { status: 'closed' },
+    ]) expect(queueMatches('needs_reply', done(over), ctx), JSON.stringify(over)).toBe(false);
+  });
+});
+
 describe('the other queues', () => {
   it('unassigned: live with nobody on it', () => {
     expect(queueMatches('unassigned', base(), ctx)).toBe(true);
@@ -91,6 +119,9 @@ describe('the other queues', () => {
     expect(queueMatches('due_soon', base({ slaDueAt: far, firstResponseDueAt: past }), ctx)).toBe(true);
     expect(queueMatches('due_soon', base({ slaDueAt: past, status: 'closed' }), ctx)).toBe(false);
     expect(queueMatches('due_soon', base({ slaDueAt: past, slaPaused: true }), ctx)).toBe(false);
+    // No reply clock on a ticket someone is working (Neil, 11/05/2026) - only its resolution clock.
+    expect(queueMatches('due_soon', base({ slaDueAt: far, firstResponseDueAt: past, status: 'in_progress', assigneeId: ME }), ctx)).toBe(false);
+    expect(queueMatches('due_soon', base({ slaDueAt: atRisk, firstResponseDueAt: past, status: 'in_progress', assigneeId: ME }), ctx)).toBe(true);
     // The context's clock, not the machine's: the same row read a day later is breached.
     expect(queueMatches('due_soon', base({ slaDueAt: at(20) }), { ...ctx, now: NOW + 24 * 3600 * 1000 })).toBe(true);
   });

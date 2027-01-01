@@ -65,3 +65,45 @@ describe('Support - the ticket list when loading fails or changes', () => {
     expect(takePendingOpen('ticket')).toBeNull();
   });
 });
+
+// 12/31/2026 review: a reply from the desk used to wait for a reload.
+describe('Support - the list keeps up by itself', () => {
+  afterEach(() => vi.useRealTimers());
+  const CHANGED = { ...ROW, subject: 'Printer jam, answered' };
+  it('reads again every two minutes, and a failed quiet read says nothing', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    getMyTickets.mockResolvedValueOnce([ROW]).mockRejectedValueOnce(new Error('offline')).mockResolvedValue([CHANGED]);
+    render(<Support activeSub={null} onSubChange={() => {}} />);
+    await screen.findByText('Printer jam');
+    await act(async () => { await vi.advanceTimersByTimeAsync(120000); });
+    expect(getMyTickets).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('Printer jam')).toBeTruthy();
+    expect(screen.queryByText('offline')).toBeNull();
+    await act(async () => { await vi.advanceTimersByTimeAsync(120000); });
+    expect(screen.getByText('Printer jam, answered')).toBeTruthy();
+  });
+  it('reads again on coming back to the tab, not twice in 15 seconds', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    getMyTickets.mockResolvedValueOnce([ROW]).mockResolvedValue([CHANGED]);
+    render(<Support activeSub={null} onSubChange={() => {}} />);
+    await screen.findByText('Printer jam');
+    const back = () => act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    await back();
+    expect(getMyTickets).toHaveBeenCalledTimes(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(20000); });
+    await back();
+    expect(getMyTickets).toHaveBeenCalledTimes(2);
+    expect(await screen.findByText('Printer jam, answered')).toBeTruthy();
+  });
+});
+
+describe('Support - a recording made for a new ticket', () => {
+  it('comes back to the form', async () => {
+    const draft = await import('../tickets/recordingDraft');
+    const peek = vi.spyOn(draft, 'peekDraft').mockReturnValue({ resume: true });
+    getMyTickets.mockResolvedValue([ROW]);
+    render(<Support activeSub={null} onSubChange={() => {}} />);
+    expect(await screen.findByRole('dialog', {}, { timeout: 15000 })).toBeTruthy();
+    peek.mockRestore();
+  }, 20000);
+});

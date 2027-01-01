@@ -8,7 +8,8 @@
 // second "does this need me" test: add a case here.
 //
 //   yours    - the desk owes an answer (the server's needsReply), the ticket
-//              was reopened, or a waiting ticket's follow-up day has come
+//              was reopened, a waiting ticket's follow-up day has come, or the
+//              requester wrote again after it was Resolved (Neil, 12/31/2026)
 //   waiting  - Waiting for User / Vendor, On Hold, or an approval pending
 //   progress - everything else that is live
 //   done     - resolved or closed
@@ -17,7 +18,7 @@
 // The clock words stay nextClock's - the ONE SLA wording (ticketMeta.js).
 import { formatDate } from '../lib/datetime';
 import { CLOSED_STATES, nextClock, spanWords, richToPlain } from './ticketMeta';
-import { queueMatches } from './queues';
+import { queueMatches, repliedAfterResolve } from './queues';
 
 export const MOVES = ['yours', 'progress', 'waiting'];
 export const MOVE_LABEL = { yours: 'Your Move', progress: 'In Progress', waiting: 'Waiting', done: 'Done' };
@@ -44,7 +45,7 @@ export function followUpDue(t, now = Date.now()) {
 /** yours | progress | waiting | done */
 export function moveOf(t, ctx = {}) {
   const now = ctx.now ?? Date.now();
-  if (!t || CLOSED_STATES.includes(t.status)) return 'done';
+  if (!t || CLOSED_STATES.includes(t.status)) return repliedAfterResolve(t) ? 'yours' : 'done';
   if (t.approvalStatus === 'pending') return 'waiting';
   if (WAITING_STATES.includes(t.status)) return followUpDue(t, now) ? 'yours' : 'waiting';
   if (t.status === 'reopened') return 'yours';
@@ -83,6 +84,11 @@ export function moveReason(t, ctx = {}) {
 
   if (move === 'done') {
     return { kind: 'done', who: '', lead: t.resolvedAt ? `Resolved ${formatDate(asUtc(t.resolvedAt))}` : 'Resolved', text: t.resolutionNote ? richToPlain(t.resolutionNote) : '' };
+  }
+  if (t.status === 'resolved') {
+    // The reply's own words, unless a note of the desk's is newer than it.
+    const reply = author && author === req;
+    return { kind: 'afterResolve', who: req, lead: reply ? `replied ${ago(at, now)}, after it was resolved` : 'replied after it was resolved', text: reply ? said : '' };
   }
   if (t.approvalStatus === 'pending') {
     return { kind: 'approval', who: '', lead: t.approverId ? `Waiting for approval from ${theirs(t.approverId)}` : 'Waiting for an approver', text: '' };
@@ -175,6 +181,7 @@ export function ticketSentence(t, ctx = {}) {
   }
   if (move === 'yours') {
     if (r.kind === 'followup') return { strong: r.who ? `No answer from ${name(r.who)} ${r.lead.replace(/^has not answered /, '')}.` : `${r.lead}.`, rest, tone: 'yours' };
+    if (r.kind === 'afterResolve') return { strong: `${name(r.who)} ${r.lead}.`, rest: '', tone: 'yours' };
     if (r.kind === 'reopened') return { strong: `${name(r.who)} ${r.lead}.`, rest, tone: 'yours' };
     if (r.kind === 'new') return { strong: `${name(r.who)} ${r.lead} and has no reply yet.`, rest, tone: 'yours' };
     if (r.kind === 'replied') return { strong: `${name(r.who)} ${r.lead} and is waiting on ${owner}.`, rest, tone: 'yours' };
@@ -211,11 +218,11 @@ export function ownerlessSummary(tickets, ctx = {}) {
   };
 }
 
-// Sunday 12:00 AM of the caller's own week.
+// Monday 12:00 AM of the caller's own week - Reports' This Week (ticketReportRange).
 function weekStart(now) {
   const d = new Date(now);
   d.setHours(0, 0, 0, 0);
-  d.setDate(d.getDate() - d.getDay());
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
   return d.getTime();
 }
 

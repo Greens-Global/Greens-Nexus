@@ -11,6 +11,7 @@ import { Modal } from '../tasks/components';
 import { NX, FONT, btn, chip, input as inputStyle } from '../tasks/theme';
 import { richBodyHtml } from '../tasks/lib';
 import { SkeletonBlocks } from '../components/AsyncState';
+import { dialog } from '../ui/dialog';
 import { fillPlaceholders, placeholderValues, rankReplies, replyText } from './savedReplies';
 import TicketSavedRepliesSettings from './TicketSavedRepliesSettings';
 
@@ -22,6 +23,11 @@ export default function SavedReplyPicker({ ticket, agentEmail, nameOf, onInsert,
   // Manage: the Settings panel, right here - an agent who cannot open
   // Settings still keeps their own replies.
   const [managing, setManaging] = useState(false);
+  const [unsaved, setUnsaved] = useState(false);   // a reply being written under Manage
+  const back = async () => {
+    if (unsaved && !(await dialog.confirm('The saved reply you are writing has not been saved.', { title: 'Discard Your Changes?', confirmText: 'Discard', cancelText: 'Keep Editing', danger: true }))) return;
+    setUnsaved(false); setManaging(false);
+  };
   const [version, setVersion] = useState(0);
 
   useEffect(() => {
@@ -47,9 +53,9 @@ export default function SavedReplyPicker({ ticket, agentEmail, nameOf, onInsert,
 
   if (managing) {
     return (
-      <Modal title="Manage Saved Replies" onClose={onClose} minHeight="60vh"
-        footer={<button type="button" onClick={() => setManaging(false)} style={btn('primary')}>Back to Saved Replies</button>}>
-        <TicketSavedRepliesSettings onChanged={() => setVersion((v) => v + 1)} />
+      <Modal title="Manage Saved Replies" onClose={onClose} minHeight="60vh" isDirty={unsaved}
+        footer={<button type="button" onClick={back} style={btn('primary')}>Back to Saved Replies</button>}>
+        <TicketSavedRepliesSettings onChanged={() => setVersion((v) => v + 1)} onDirtyChange={setUnsaved} />
         <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 10 }}>The desk's shared replies are also under Settings &gt; Tickets &gt; Saved Replies.</div>
       </Modal>
     );
@@ -58,7 +64,7 @@ export default function SavedReplyPicker({ ticket, agentEmail, nameOf, onInsert,
   const footer = (
     <>
       <button type="button" onClick={() => setManaging(true)} style={{ ...btn('ghost'), marginRight: 'auto' }}>Manage</button>
-      <span style={{ fontSize: 12, color: NX.faint }}>Inserted into your reply for editing - nothing is sent until you click Done.</span>
+      <span style={{ fontSize: 12, color: NX.faint }}>Inserted into your reply for editing - nothing is sent until you send it.</span>
       <button type="button" onClick={onClose} style={btn('ghost')}>Cancel</button>
       <button type="button" onClick={insert} disabled={!sel} style={{ ...btn('primary'), opacity: sel ? 1 : 0.55 }}>Insert Reply</button>
     </>

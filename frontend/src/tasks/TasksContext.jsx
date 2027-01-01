@@ -113,11 +113,12 @@ function onTicketSurface(pathname = window.location.pathname) {
 }
 
 // Refetch the whole ticket list after a link change. A failed or odd answer
-// keeps the list on screen rather than replacing it with nothing.
-async function reloadTicketsInto(setTickets) {
+// keeps the list on screen rather than replacing it with nothing, and a ticket
+// changed here while it was on the wire keeps what the screen shows.
+async function reloadTicketsInto(setTickets, held) {
   let rows;
   try { rows = await api.getTaskTickets(); } catch { return; }
-  if (Array.isArray(rows)) setTickets(rows);
+  if (Array.isArray(rows)) setTickets((prev) => withRecent(prev, rows, held));
 }
 
 let pingChannelSeq = 0;
@@ -211,7 +212,13 @@ export function TasksProvider({ children }) {
   if (!applyRef.current) {
     applyRef.current = {
       projects: setProjects, portfolios: setPortfolios, teams: setTeams,
-      tickets: (v, ok = true) => { setTickets(v); setTicketsLoaded(true); setTicketsFailed(!ok); }, ticketComponents: setTicketComponents,
+      // `held`: the list as the load went out. A ticket changed or taken off
+      // here since then keeps what the screen shows - the answer is older.
+      tickets: (v, ok = true, held = []) => {
+        if (ok) setTickets((prev) => withRecent(prev, v, held));
+        setTicketsLoaded(true); setTicketsFailed(!ok);
+      },
+      ticketComponents: setTicketComponents,
       savedViews: setSavedViews, ticketViews: setTicketViews, rules: setRules,
       templates: setTemplates, projectTemplates: setProjectTemplates,
       customFields: setCustomFields, customStatuses: setCustomStatuses,
@@ -293,12 +300,18 @@ export function TasksProvider({ children }) {
   const loadCore = useCallback(async () => {
     if (!wireRef.current.loads) wireRef.current.held = tasksRef.current;
     wireRef.current.loads += 1;
+    const heldTickets = ticketsRef.current;
+    const ticketGen = ticketGenRef.current;
     let firstPaintLeft = FIRST_PAINT.length;
     let firstPaintFailed = false;
     // `ok` false: that collection's fetch failed and `value` is what was held.
     await loadTaskData((key, value, ok) => {
       if (key === 'tasks') landTasks(value);
-      else if (key === 'tickets') applyRef.current.tickets(value, ok !== false);
+      else if (key === 'tickets') {
+        const moved = ticketGenRef.current !== ticketGen;
+        applyRef.current.tickets(value, ok !== false, heldTickets);
+        if (moved) ticketPingRef.current?.();   // what was kept is read again, fresh
+      }
       else applyRef.current[key]?.(value);
       if (FIRST_PAINT.includes(key)) {
         if (ok === false) firstPaintFailed = true;
@@ -1029,6 +1042,9 @@ export function TasksProvider({ children }) {
     // land before this answer does, and the new ticket must not be listed twice.
     createTicket: async (data) => { const r = await api.createTaskTicket(toBody(data)); setTickets((p) => [r, ...p.filter((x) => x.id !== r?.id)]); return r; },
     updateTicket: mkUpd(api.updateTaskTicket, setTickets),
+    // Undo on an assignment: the server puts back who had it AND the status,
+    // quietly. It refuses (409, in a sentence) once the ticket has moved on.
+    undoTicketAssign: async (id) => { const r = await api.undoTicketAssign(id); setTickets((p) => p.map((x) => (x.id === id ? r : x))); return r; },
     deleteTicket: mkDel(api.deleteTaskTicket, setTickets),
     // The caller opened a ticket (12/05/2026): the server stamps their own
     // seenAt and the row here follows at once, so the list's unread dot goes
@@ -1048,8 +1064,8 @@ export function TasksProvider({ children }) {
     // inverse link on the other ticket (and any priority bump) is reflected too.
     // The link itself is saved; a failed refetch keeps the list we have
     // (it used to replace it with [], blanking every ticket on screen).
-    addTicketLink: async (id, targetId, type) => { const r = await api.addTicketLink(id, { ticket_id: targetId, type }); await reloadTicketsInto(setTickets); return r; },
-    removeTicketLink: async (id, targetId) => { const r = await api.removeTicketLink(id, targetId); await reloadTicketsInto(setTickets); return r; },
+    addTicketLink: async (id, targetId, type) => { const held = ticketsRef.current; const r = await api.addTicketLink(id, { ticket_id: targetId, type }); await reloadTicketsInto(setTickets, held); return r; },
+    removeTicketLink: async (id, targetId) => { const held = ticketsRef.current; const r = await api.removeTicketLink(id, targetId); await reloadTicketsInto(setTickets, held); return r; },
     escalateTicket: async (id) => { const r = await api.escalateTicket(id); setTickets((p) => p.map((x) => (x.id === id ? r : x))); return r; },
     // The ticket list alone (Oct 2026 review): an approval decision or a
     // deleted comment changes one ticket, and `refresh` (loadCore) re-pulled

@@ -70,7 +70,7 @@ describe('TicketHelpTopicsSettings', () => {
     expect(screen.getByText('IT already has that topic.')).toBeTruthy();
   });
 
-  it('saves one group per department and keeps lists no department uses yet', async () => {
+  it('saves the department that changed, and sends no other', async () => {
     render(<Panel />);
     await screen.findAllByRole('tab');
     fireEvent.click(screen.getByRole('tab', { name: /HR/ }));
@@ -78,17 +78,18 @@ describe('TicketHelpTopicsSettings', () => {
     fireEvent.click(screen.getByRole('button', { name: /Add Topic/ }));
     fireEvent.click(screen.getByRole('button', { name: /Save/ }));
     await waitFor(() => expect(api.updateTicketTaxonomySettings).toHaveBeenCalled());
-    const { helpTopics } = api.updateTicketTaxonomySettings.mock.calls[0][0];
-    expect(helpTopics).toEqual([
-      { label: 'IT', departments: ['it'], topics: [{ name: 'Nexus', area: 'tasks' }, { name: 'Printer or Scanner', area: 'hardware' }] },
-      { label: 'Construction', departments: ['construction'], topics: [{ name: 'Plumbing or Water Leak', area: 'facilities' }] },
-      { label: 'HR', departments: ['hr'], topics: [{ name: 'Payroll', area: 'general' }] },
-      { label: 'Admin', departments: ['admin'], topics: [{ name: 'Microsoft', area: 'email', options: ['Outlook', 'Teams'] }] },
-      // "IT Support" / "Information Technology" match no department today -
-      // kept, so renaming IT back to one of them does not lose its list.
-      { label: 'IT Support', departments: ['it support', 'information technology'],
-        topics: [{ name: 'Nexus', area: 'tasks' }, { name: 'Printer or Scanner', area: 'hardware' }] },
-    ]);
+    // The server keeps every department not named, and lists no department uses yet.
+    expect(api.updateTicketTaxonomySettings.mock.calls[0][0]).toEqual({ helpTopicsFor: [
+      { label: 'HR', departments: ['hr'], topics: [{ name: 'Payroll', area: 'general' }] }] });
+  });
+
+  it('clearing a department sends it with no topics', async () => {
+    render(<Panel />);
+    await screen.findAllByRole('tab');
+    fireEvent.click(screen.getByRole('tab', { name: /Admin/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Microsoft' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Save$/ }));
+    await waitFor(() => expect(api.updateTicketTaxonomySettings).toHaveBeenCalledWith({ helpTopicsFor: [{ label: 'Admin', departments: ['admin'], topics: [] }] }));
   });
 
   // Oct 1 2026 (Neil): Microsoft -> Outlook, Teams... an optional second level.
@@ -108,7 +109,7 @@ describe('TicketHelpTopicsSettings', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /^Save$/ }));
     await waitFor(() => expect(api.updateTicketTaxonomySettings).toHaveBeenCalled());
-    const admin = api.updateTicketTaxonomySettings.mock.calls[0][0].helpTopics.find((g) => g.label === 'Admin');
+    const admin = api.updateTicketTaxonomySettings.mock.calls[0][0].helpTopicsFor.find((g) => g.label === 'Admin');
     expect(admin.topics).toEqual([{ name: 'Microsoft', area: 'email', options: ['Outlook', 'OneDrive'] }]);
   });
 
@@ -120,7 +121,7 @@ describe('TicketHelpTopicsSettings', () => {
     fireEvent.click(screen.getByRole('button', { name: /Add Option/ }));
     fireEvent.click(screen.getByRole('button', { name: /^Save$/ }));
     await waitFor(() => expect(api.updateTicketTaxonomySettings).toHaveBeenCalled());
-    const it_ = api.updateTicketTaxonomySettings.mock.calls[0][0].helpTopics[0];
+    const it_ = api.updateTicketTaxonomySettings.mock.calls[0][0].helpTopicsFor[0];
     expect(it_.topics).toEqual([{ name: 'Nexus', area: 'tasks', options: ['Tasks'] }, { name: 'Printer or Scanner', area: 'hardware' }]);
   });
 
@@ -143,7 +144,7 @@ describe('TicketHelpTopicsSettings', () => {
     fireEvent.change(screen.getAllByLabelText('Topic name')[1], { target: { value: 'Printer or Scanner ' } });
     fireEvent.click(screen.getByRole('button', { name: /^Save$/ }));
     await waitFor(() => expect(api.updateTicketTaxonomySettings).toHaveBeenCalled());
-    const it_ = api.updateTicketTaxonomySettings.mock.calls[0][0].helpTopics[0];
+    const it_ = api.updateTicketTaxonomySettings.mock.calls[0][0].helpTopicsFor[0];
     expect(it_.topics[1]).toEqual({ name: 'Printer or Scanner', area: 'hardware', defaultAssignees: { c2: 'sam@x.com' } });
     expect(it_.topics[0]).toEqual({ name: 'Nexus', area: 'tasks' });
   });
@@ -169,7 +170,7 @@ describe('TicketHelpTopicsSettings', () => {
     fireEvent.change(screen.getAllByLabelText('Topic name')[0], { target: { value: 'Nexus ' } });
     fireEvent.click(screen.getByRole('button', { name: /^Save$/ }));
     await waitFor(() => expect(api.updateTicketTaxonomySettings).toHaveBeenCalled());
-    const it_ = api.updateTicketTaxonomySettings.mock.calls[0][0].helpTopics[0];
+    const it_ = api.updateTicketTaxonomySettings.mock.calls[0][0].helpTopicsFor[0];
     expect(it_.topics).toEqual([{ name: 'Nexus', area: 'tasks', questions: [] }, { name: 'Printer or Scanner', area: 'hardware', questions: qs }]);
   });
 });

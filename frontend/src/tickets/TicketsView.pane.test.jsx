@@ -96,6 +96,8 @@ describe('Tickets desk - side pane', () => {
   });
 
   it('↓ opens tickets as it moves, and Next / Previous step through the queue', async () => {
+    // The open ticket's own buttons - the list's Next Clock header is a button too.
+    const step = (name) => within(screen.getByTestId('ticket-drawer')).getByRole('button', { name });
     renderOn();
     await screen.findByText('Printer jam');
     key('ArrowDown');
@@ -103,13 +105,13 @@ describe('Tickets desk - side pane', () => {
     expect(within(pane).getByText('Ticket #1')).toBeTruthy();
     key('ArrowDown');
     await waitFor(() => expect(within(screen.getByTestId('ticket-drawer')).getByText('Ticket #2')).toBeTruthy());
-    fireEvent.click(screen.getByRole('button', { name: /Next/ }));
+    fireEvent.click(step(/Next/));
     await waitFor(() => expect(within(screen.getByTestId('ticket-drawer')).getByText('Ticket #3')).toBeTruthy());
     // The ring follows the open ticket, so the next ↓ steps from it (dev pass, 10/31/2026).
     expect(document.querySelector('.nx-row-hover[data-focused="true"]')).toHaveTextContent('Badge reader offline');
     // Nothing after the last row.
-    expect(screen.getByRole('button', { name: /Next/ }).disabled).toBe(true);
-    fireEvent.click(screen.getByRole('button', { name: /Previous/ }));
+    expect(step(/Next/).disabled).toBe(true);
+    fireEvent.click(step(/Previous/));
     await waitFor(() => expect(within(screen.getByTestId('ticket-drawer')).getByText('Ticket #2')).toBeTruthy());
     pane = screen.getByTestId('ticket-drawer');
     expect(pane).toBeTruthy();

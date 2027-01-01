@@ -6,8 +6,8 @@
 // instead - full width, big rows, the keyboard only when you tap Search, and
 // it follows the visible viewport (BottomSheet) so nothing hides under it.
 import { useState } from 'react';
-import { Check, ChevronDown, Search, UserMinus } from 'lucide-react';
-import { NX, FONT, btn, input as inputStyle } from '../tasks/theme';
+import { Check, Search, UserMinus } from 'lucide-react';
+import { NX, FONT, input as inputStyle } from '../tasks/theme';
 import { Avatar, UnassignedAvatar } from '../tasks/components';
 import { BottomSheet } from '../tasks/MobileTaskBar';
 import { matchPeople } from '../lib/peopleSearch';
@@ -51,27 +51,5 @@ export function TicketAssignSheet({ value, people, onPick, onClose, title = 'Ass
         {filtered.length === 0 && <div style={{ padding: '14px 4px', fontSize: 14, color: NX.faint }}>No one matches "{q.trim()}".</div>}
       </div>
     </BottomSheet>
-  );
-}
-
-/** The drawer's Assign To field on a phone: looks like the desktop picker's
- *  button, opens the sheet above. */
-export function MobileAssignField({ value, people, nameOf, onChange, disabled = false, placeholder = 'Unassigned' }) {
-  const [open, setOpen] = useState(false);
-  const name = value ? (nameOf?.(value) || people.find((p) => p.email === (value || '').toLowerCase())?.name || value) : '';
-  return (
-    <>
-      <button type="button" disabled={disabled} onClick={() => setOpen(true)}
-        style={{ ...btn('outline'), width: '100%', minHeight: 42, justifyContent: 'space-between', opacity: disabled ? 0.6 : 1, cursor: disabled ? 'not-allowed' : 'pointer' }}>
-        <span style={{ display: 'flex', alignItems: 'center', gap: 8, overflow: 'hidden', minWidth: 0 }}>
-          {value ? <Avatar email={value} name={name} size={22} card={false} /> : <UnassignedAvatar size={22} />}
-          <span style={{ color: value ? NX.ink : NX.faint, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 15 }}>{value ? name : placeholder}</span>
-        </span>
-        <ChevronDown size={16} style={{ color: NX.faint, flexShrink: 0 }} />
-      </button>
-      {open && !disabled && (
-        <TicketAssignSheet value={value} people={people} onPick={(email) => onChange(email || '')} onClose={() => setOpen(false)} />
-      )}
-    </>
   );
 }

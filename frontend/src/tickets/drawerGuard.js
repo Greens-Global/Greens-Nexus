@@ -12,8 +12,9 @@ import { heldNow, leaveQuestion } from './ticketDrafts';
 
 export function confirmSwitchTicket() {
   const held = heldNow();
-  // Only a reply is held: nothing is discarded, the draft stays with its ticket.
-  if (held && held.reply && !held.edits) {
+  // Only a reply is held: nothing is discarded, the draft stays with its
+  // ticket. A voice note still recording has its own question.
+  if (held && (held.voice || (held.reply && !held.edits))) {
     const q = leaveQuestion(held);
     return dialog.confirm(q.message, q.opts);
   }

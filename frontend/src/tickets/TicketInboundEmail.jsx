@@ -58,9 +58,7 @@ export function TicketInboundSettings({ cfg, set }) {
   }, [on, companies]);
 
   const setDefault = (companyId, deptId) => {
-    const next = { ...defaults };
-    if (deptId) next[companyId] = deptId; else delete next[companyId];
-    set('inboundDefaultDepartment', next);
+    set('inboundDefaultDepartment', { [companyId]: deptId || '' });   // this company only - the server merges
   };
 
   const runNow = async () => {

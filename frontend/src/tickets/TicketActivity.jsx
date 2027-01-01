@@ -1,11 +1,10 @@
 // TicketActivity - split out of TicketsView.jsx (Oct 2026); the code below
 // moved verbatim, see TicketsView.jsx for the module overview.
-import { useEffect, useState } from 'react';
 import { AlertTriangle, ClipboardList, Zap, Lock } from 'lucide-react';
 import { api } from '../api';
 import { richBodyHtml } from '../tasks/lib';
 import { formatDateTime } from '../lib/datetime';
-import { NX, chip, PRIORITY_META } from '../tasks/theme';
+import { NX, btn, chip, PRIORITY_META } from '../tasks/theme';
 import { Avatar } from '../tasks/components';
 import {
   TICKET_TYPE_META, TYPE_FIELDS,
@@ -15,6 +14,7 @@ import {
 // The help topic's optional "Which one?" level (Neil, Oct 1 2026).
 import { HELP_SUBTOPIC_KEY, HELP_SUBTOPIC_LABEL } from './ticketMeta';
 import { SkeletonBlocks } from '../components/AsyncState';
+import { useTaskRows } from '../tasks/useTaskRows';
 import { hasRichText, readOnlyFieldValue } from './ticketViewShared';
 
 // The field key from a "created" snapshot's typeFields (see _ticket_snapshot
@@ -109,6 +109,8 @@ function PlainSnapshot({ snapshot, nameOf, companies, allDepts }) {
   );
 }
 
+const fetchActivity = async (id) => { const r = await api.getTicketActivity(id); return Array.isArray(r) ? r : []; };
+
 // ── Activity log ─────────────────────────────────────────────────────────────
 // Server-side already drops the notification/auto-close "system" bookkeeping
 // (ticket_notify.py) before this ever sees it - what's left is exactly the
@@ -120,9 +122,18 @@ function PlainSnapshot({ snapshot, nameOf, companies, allDepts }) {
 // audit card above, not a one-line "created this ticket".
 // `plain` (the computer's ticket screen): rows parted by space, the time under
 // the line, an internal note said in words - no chip, no tinted box.
-function TicketActivity({ ticketId, nameOf, companies = [], allDepts = [], plain = false }) {
-  const [rows, setRows] = useState(null);
-  useEffect(() => { api.getTicketActivity(ticketId).then(setRows).catch(() => setRows([])); }, [ticketId]);
+// `reloadKey`: a change reads it again (the ticket moved, a reply went out);
+// the rows on screen stay until the answer, and a failed read says so.
+function TicketActivity({ ticketId, reloadKey = '', nameOf, companies = [], allDepts = [], plain = false }) {
+  const { rows, readFailed, reload } = useTaskRows(fetchActivity, ticketId, reloadKey);
+  if (readFailed && !rows?.length) {
+    return (
+      <div role="alert" style={{ fontSize: 13, color: NX.dim, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+        The activity could not be loaded.
+        <button type="button" onClick={reload} style={{ ...btn('outline'), padding: '4px 10px', fontSize: 12 }}>Try Again</button>
+      </div>
+    );
+  }
   if (rows === null) return <div style={{ padding: '6px 0' }}><SkeletonBlocks count={4} height={44} /></div>;
   if (rows.length === 0) return <div style={{ fontSize: 13, color: NX.faint, textAlign: 'center', padding: 16 }}>No activity yet.</div>;
   return (
@@ -142,10 +153,10 @@ function TicketActivity({ ticketId, nameOf, companies = [], allDepts = [], plain
         if (a.type === 'commented') {
           try { comment = JSON.parse(a.detail); } catch { /* pre-existing plain-text row */ }
         }
-        // A deleted comment is logged as JSON too ({internal, text, ...}) -
-        // never with the comment's words; show its `text` and the Internal chip.
+        // A deleted comment, and a file the desk keeps to itself, are logged as
+        // JSON too ({internal, text, ...}); show its `text` and that it is internal.
         let removed = null;
-        if (a.type === 'comment_deleted') {
+        if (['comment_deleted', 'attached', 'attachment_removed'].includes(a.type)) {
           try { removed = JSON.parse(a.detail); } catch { /* plain-text row */ }
         }
         // Default assignee (Oct 2026): written by Nexus, not by a person, so

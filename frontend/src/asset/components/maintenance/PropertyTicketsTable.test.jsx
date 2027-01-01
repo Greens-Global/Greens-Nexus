@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, cleanup } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 
 // A property's tickets for a read-only viewer (backend #643): latestComment
 // comes back null and resolutionNote / vendor / cost blank or null. The table
@@ -42,5 +42,19 @@ describe('Property tickets - read-only fields', () => {
   it('exports blank, not "null", for those fields', () => {
     const csv = historyCsv({ history: [ROW] }, 'Austin');
     expect(csv).not.toMatch(/null|undefined/);
+  });
+
+  it('exports a title that would run as a formula as text, and leaves the empty dash alone', () => {
+    const csv = historyCsv({ history: [{ ...ROW, subject: '=1+1', vendor: '-', cost: '-250.00' }] }, 'Austin');
+    expect(csv).toContain(",'=1+1,");
+    expect(csv).toContain(',-,-250.00,');
+  });
+
+  it('sorts from a header button and says which way', () => {
+    render(<PropertyTicketsTable rows={[ROW]} onOpen={() => {}} tableKey="test-property-tickets" />);
+    const title = () => screen.getByRole('columnheader', { name: /^Title/ });
+    expect(title().getAttribute('aria-sort')).toBe('none');
+    fireEvent.click(title().querySelector('button'));
+    expect(title().getAttribute('aria-sort')).toBe('ascending');
   });
 });

@@ -52,9 +52,8 @@ const tid = () => `t${++_seq}`;
 const norm = (s) => (s || '').trim().toLowerCase();
 
 // Current department names (unique, case-insensitive, in desk order) -> their
-// topic lists, read out of the saved groups. Also returns the groups (or the
-// parts of groups) that match NO current department, so saving never throws
-// away a list that belongs to a department about to be renamed back.
+// topic lists, read out of the saved groups. A save names only the departments
+// it changed, so a list whose department is gone for now stays stored.
 function buildState(groups, depts) {
   const names = [];
   const seen = new Set();
@@ -74,16 +73,13 @@ function buildState(groups, depts) {
       ...(Array.isArray(tp.questions) ? { questions: tp.questions } : {}),
     }));
   }
-  const orphans = (groups || [])
-    .map((g) => ({ ...g, departments: (g.departments || []).filter((a) => !seen.has(a)) }))
-    .filter((g) => g.departments.length && (g.topics || []).length);
-  return { names, lists, orphans };
+  return { names, lists };
 }
 
 export default function TicketHelpTopicsSettings() {
   const { myLevel } = useRole();
   const [depts, setDepts] = useState([]);
-  const [state, setState] = useState(null);     // what the server holds: { names, lists, orphans }
+  const [state, setState] = useState(null);     // what the server holds: { names, lists }
   const [sel, setSel] = useState('');           // normalized department name
   const [newTopic, setNewTopic] = useState('');
   const [optFor, setOptFor] = useState(null);   // id of the topic whose sub-options are open
@@ -124,7 +120,9 @@ export default function TicketHelpTopicsSettings() {
     if (!dirty || saving || !state) return false;
     setSaving(true); setErr('');
     try {
+      // Only the departments edited here: one somebody else changed meanwhile stays theirs.
       const out = state.names
+        .filter((n) => JSON.stringify(lists[norm(n)] || []) !== JSON.stringify(state.lists[norm(n)] || []))
         .map((n) => ({
           label: n, departments: [norm(n)],
           topics: (lists[norm(n)] || [])
@@ -137,9 +135,8 @@ export default function TicketHelpTopicsSettings() {
                 ...(Object.keys(asg).length ? { defaultAssignees: asg } : {}) };
             })
             .filter((tp, i, arr) => tp.name && arr.findIndex((x) => norm(x.name) === norm(tp.name)) === i),
-        }))
-        .filter((g) => g.topics.length);
-      const next = await api.updateTicketTaxonomySettings({ helpTopics: [...out, ...state.orphans] });
+        }));
+      const next = await api.updateTicketTaxonomySettings({ helpTopicsFor: out });
       apply(next.helpTopics || [], depts);
       await refreshTicketConfig();
       return true;
@@ -326,7 +323,7 @@ export default function TicketHelpTopicsSettings() {
 
       {err && <div role="alert" style={{ color: NX.redInk, fontSize: 13, fontWeight: 600, marginTop: 14 }}>{err}</div>}
       <SaveRow dirty={dirty} busy={saving} onSave={save} onDiscard={reset}
-        note="Saves every department's topics, their order, options and default assignees." />
+        note="Saves the departments you changed: their topics, order, options and default assignees." />
     </div>
   );
 }
