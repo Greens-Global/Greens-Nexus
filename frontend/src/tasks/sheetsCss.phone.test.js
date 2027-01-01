@@ -27,6 +27,17 @@ describe('phone CSS for sheets and the floating bar', () => {
     expect(css).not.toMatch(/^\s*\.main-content \{ padding-bottom: calc\(64px/m);
   });
 
+  // 01/01/2027: the Time Clock capsule stood on the last two bottom tabs, and
+  // on the home bar of an installed iPhone app.
+  it('stacks the bottom edge: the tabs, the clock capsule, then whatever floats', () => {
+    expect(css).toMatch(/body:has\(\.mobile-nav\) \{ --nx-nav-h: 60px; \}/);
+    const read = (f) => fs.readFileSync(path.resolve(__dirname, f), 'utf8');
+    expect(read('../components/TimeclockWidget.jsx')).toContain("calc(18px + env(safe-area-inset-bottom, 0px) + var(--nx-nav-h, 0px))");
+    for (const f of ['MobileTaskBar.jsx', 'BulkActionBar.jsx', 'components.jsx']) {
+      expect(read(f)).toContain("calc(64px + env(safe-area-inset-bottom) + 18px + var(--nx-float-lift, 0px))");
+    }
+  });
+
   it('.nx-gutter leaves the bottom padding to the page body', () => {
     const rules = css.split('\n').filter((l) => /^\s*\.nx-gutter\b/.test(l));
     expect(rules.length).toBeGreaterThan(0);

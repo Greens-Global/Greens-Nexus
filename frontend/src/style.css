@@ -2569,9 +2569,13 @@ html { overflow-x: hidden; }
   .mobile-nav ~ .main-content,
   .main-content:has(.fab),
   body:has(.tc-capsule) .main-content { padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
-  /* A floating module bar with no nav under it (Tickets) sits at the screen
-     edge; with the capsule in the corner it lifts above it instead of
-     covering it (tasks/MobileTaskBar.jsx reads this). */
+  /* The capsule stands above the module's tabs, where there are any: in the
+     corner it covered the last two of them (01/01/2027). The page's last row
+     then needs the room of both. */
+  body:has(.mobile-nav) { --nx-nav-h: 60px; }
+  body:has(.tc-capsule):has(.mobile-nav) .viewport:not(.viewport-flush)::after { content: ''; display: block; height: 52px; }
+  /* Whatever floats at the bottom (a module's bar, a round +, the cart) lifts
+     above the capsule instead of covering it. */
   body:has(.tc-capsule) { --nx-float-lift: 56px; }
 }
 
@@ -3685,7 +3689,7 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, [contentedita
 .fab { display: none; }
 @media (max-width: 900px) {
   .fab {
-    position: fixed; right: 18px; bottom: calc(20px + env(safe-area-inset-bottom));
+    position: fixed; right: 18px; bottom: calc(20px + env(safe-area-inset-bottom) + var(--nx-float-lift, 0px));
     width: 54px; height: 54px; border-radius: 50%; border: none;
     background: var(--pine); color: #fff;
     display: flex; align-items: center; justify-content: center;
@@ -10455,7 +10459,7 @@ body:has(.apv-phone) { overflow-x: clip; }
    whose bottom bar carries no names, keeps it. */
 @media (min-width: 901px) { .it-title { display: none; } .it-sub { margin-top: 0; } }
 @media (max-width: 900px) {
-  .it-cartbar { bottom: calc(74px + env(safe-area-inset-bottom)); }
+  .it-cartbar { bottom: calc(74px + env(safe-area-inset-bottom) + var(--nx-float-lift, 0px)); }
   .it-borrow.has-cart { padding-bottom: 140px; }
 }
 @media (max-width: 640px) {

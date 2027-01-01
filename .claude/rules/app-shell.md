@@ -219,3 +219,6 @@ paths:
   - *16px fields:* style.css gives them to a phone upright (640px and under)
     and sideways (a short touch screen). A field that iOS zooms is fixed there,
     never on the screen it was seen on.
+  - *The bottom edge is one stack:* the module's tabs (`--nx-nav-h`), the Time
+    Clock capsule above them, then whatever floats (a module's bar, a round +,
+    the cart) above that (`--nx-float-lift`). A new floating control adds both.

@@ -111,7 +111,7 @@ export default function BulkActionBar({ selected, clearSel, store, people, locke
   // one row that swipes sideways. It used to wrap into a three-row block
   // pinned to the list's bottom with the task bar's "+" sitting on top of it.
   const place = isMobile
-    ? { position: 'fixed', left: 12, right: 12, bottom: 'calc(64px + env(safe-area-inset-bottom) + 18px)', zIndex: 2500, padding: '8px 10px' }
+    ? { position: 'fixed', left: 12, right: 12, bottom: 'calc(64px + env(safe-area-inset-bottom) + 18px + var(--nx-float-lift, 0px))', zIndex: 2500, padding: '8px 10px' }
     // A computer: as wide as its controls, never wider than the list it sits
     // over (left/right + fit-content - 96vw ignored the left menu and Delete
     // went out of sight, 12/22/2026). `compact` keeps it to that width.

@@ -107,14 +107,18 @@ describe('the clock buttons', () => {
     expect(tip().dataset.side).toBe('right');   // the folded rail opens it beside the button
   });
 
+  // Retry is a button of its own since 01/01/2027, named after the punch that
+  // is saved; Stop is always Punch Out.
   it('a Retry says why, underneath', () => {
-    const lost = { state: 'in', timer: '2:10', sinceLabel: 'since 7:52 AM', lost: true, busy: false, actions: { punchOut: vi.fn(), toggleBreak: vi.fn(), openClock: vi.fn() } };
-    render(<ClockChip vm={lost} variant="wide" />);
-    hover(screen.getByRole('button', { name: 'Retry Punch Out' }));
+    const text = 'Your break end at 12:30 PM is saved on this phone and goes in at that time when there is signal.';
+    const lost = { state: 'in', timer: '2:10', sinceLabel: 'since 7:52 AM', lost: { text, retry: 'Retry End Break' }, busy: false, actions: { punchOut: vi.fn(), toggleBreak: vi.fn(), openClock: vi.fn(), retry: vi.fn() } };
+    render(<ClockChip vm={lost} variant="rail" />);
+    hover(screen.getByRole('button', { name: 'Retry End Break' }));
     wait(300);
-    expect(tip().querySelector('.navtip-label').textContent).toBe('Retry Punch Out');
-    expect(tip().querySelector('.navtip-detail').textContent).toBe('The last punch has not recorded');
-    expect(screen.getByRole('button', { name: 'Retry Punch Out' }).getAttribute('aria-describedby')).toBe(tip().id);
+    expect(tip().querySelector('.navtip-label').textContent).toBe('Retry End Break');
+    expect(tip().querySelector('.navtip-detail').textContent).toBe(text);
+    expect(screen.getByRole('button', { name: 'Retry End Break' }).getAttribute('aria-describedby')).toBe(tip().id);
+    expect(screen.getByRole('button', { name: 'Punch Out' })).toBeTruthy();
   });
 
   it('is the flyout card: a tooltip placed on the side it was asked for, label big, detail quieter', () => {

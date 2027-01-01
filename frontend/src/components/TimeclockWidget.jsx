@@ -668,7 +668,9 @@ export default function TimeclockWidget() {
   // Save/Discard buttons underneath are never covered. editGuard.dirty is the
   // same flag that save bar renders from, and this component re-renders every
   // second, so the offset tracks it closely enough.
-  const bottom = editGuard.dirty ? 88 : 18;
+  // Above the module's bottom tabs too (--nx-nav-h, style.css), which it used to
+  // cover two of, and clear of an iPhone's home bar (01/01/2027).
+  const bottom = editGuard.dirty ? 88 : 'calc(18px + env(safe-area-inset-bottom, 0px) + var(--nx-nav-h, 0px))';
   // Back to the plain corner (Neil, Sep 21: the AI Assistant bubble - the
   // thing this used to dodge - is hidden for now, see ASSISTANT_ENABLED in
   // AssistantWidget.jsx). Re-apply the clearance offset alongside re-enabling

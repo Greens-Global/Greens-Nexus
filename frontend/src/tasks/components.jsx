@@ -94,7 +94,7 @@ export function MobileFab({ onClick, title = 'Create' }) {
       // the Task module, which now always shows its own bottom tab bar on
       // mobile (MobileNav.jsx's TASK_ACTIONS) - float above it, same as
       // MobileTaskBar.jsx's identical offset.
-      position: 'fixed', left: '50%', bottom: 'calc(64px + env(safe-area-inset-bottom) + 18px)', transform: 'translateX(-50%)',
+      position: 'fixed', left: '50%', bottom: 'calc(64px + env(safe-area-inset-bottom) + 18px + var(--nx-float-lift, 0px))', transform: 'translateX(-50%)',
       width: 58, height: 52, borderRadius: 16, border: `1px solid ${NX.border}`,
       background: NX.primary, color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center',
       boxShadow: '0 10px 30px rgba(0,0,0,0.22)', zIndex: 2500, cursor: 'pointer', fontFamily: FONT,
