@@ -737,9 +737,12 @@ def row_company(db: Session, row, emp: dict | None = None) -> str:
     if c:
         return c
     import auth
+    import request_memo
     for who in ((getattr(row, "owner_email", "") or ""), (getattr(row, "created_by", "") or "")):
         if who.strip():
-            c2 = auth.company_of(who, db)
+            # Once per person per request: a write over many tasks asks for
+            # the same few people's company again and again.
+            c2 = request_memo.get(db, f"company_of:{who.strip().lower()}", lambda who=who: auth.company_of(who, db))
             if c2:
                 return c2
     return ""

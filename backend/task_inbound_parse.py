@@ -299,6 +299,19 @@ def has_text(html: str) -> bool:
     return bool(re.sub(r"<[^>]*>|&nbsp;|\s", "", html or ""))
 
 
+def storable(value):
+    """A fetched message without the characters a database refuses - a NUL,
+    half an emoji - wherever they sit in it. One such subject failed to save,
+    so the message stayed unread and came back every pass."""
+    if isinstance(value, str):
+        return value.replace("\x00", "").encode("utf-8", "ignore").decode("utf-8")
+    if isinstance(value, dict):
+        return {k: storable(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [storable(v) for v in value]
+    return value
+
+
 def plain_to_html(text: str) -> str:
     """Same shape richBodyHtml (tasks/lib.js) produces for a plain-text body, so
     a reply from a text-only client renders like every other comment."""

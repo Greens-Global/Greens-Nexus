@@ -16,6 +16,7 @@ stubbed.
 
 Run with: python -m unittest test_task_comments -v
 """
+import atexit
 import os
 import tempfile
 import unittest
@@ -32,6 +33,18 @@ import task_notify
 from routers.task_util import gen_id, now_iso, create_comment
 from routers.tasks import add_comment, CommentCreate
 
+
+
+@atexit.register
+def _drop_the_scratch_db():
+    """Module scope, not per class: two TestCases share this database."""
+    database.engine.dispose()
+    try:
+        os.remove(_tmp_db.name)
+    except OSError:
+        pass
+
+
 ACTOR = {"email": "actor@greensglobal.com", "level": 1}
 ASSIGNEE = "assignee@greensglobal.com"
 FOLLOWER = "follower@greensglobal.com"
@@ -45,10 +58,6 @@ class CreateCommentTests(unittest.TestCase):
     def setUpClass(cls):
         models.Base.metadata.create_all(bind=database.engine)
 
-    @classmethod
-    def tearDownClass(cls):
-        database.engine.dispose()
-        os.remove(_tmp_db.name)
 
     def setUp(self):
         self.db = database.SessionLocal()
@@ -214,6 +223,41 @@ class CreateCommentTests(unittest.TestCase):
                     user=ACTOR, db=self.db)
         self.assertEqual(self.emailed, [])            # nothing ran during the request
         self.assertEqual([t.args[1] for t in bt.tasks], ["commented"])
+
+class DeleteRaceTests(unittest.TestCase):
+    """Deleting a comment while another is being posted (the 01/01/2027
+    review): the new one dropped out of the task's list and its count."""
+
+    @classmethod
+    def setUpClass(cls):
+        models.Base.metadata.create_all(bind=database.engine)
+
+    def test_a_comment_posted_during_a_delete_stays_counted(self):
+        from unittest import mock
+        import routers.tasks as tasks_router
+        db = database.SessionLocal()
+        self.addCleanup(db.close)
+        t = models.Task(id=gen_id(), title="Race", code="TASK-2", comment_ids=[], activity_ids=[],
+                        created_at=now_iso(), modified_at=now_iso())
+        db.add(t)
+        db.commit()
+        tid = t.id
+        first = create_comment(db, t, actor_email=ACTOR["email"], body="<p>one</p>", notify=False).id
+        real, posted = tasks_router.task_visible_to, []
+
+        def meanwhile(*a, **kw):        # after the task was read, before its list is rebuilt
+            if not posted:
+                s = database.SessionLocal()
+                posted.append(create_comment(s, s.get(models.Task, tid), actor_email=ASSIGNEE,
+                                             body="<p>two</p>", notify=False).id)
+                s.close()
+            return real(*a, **kw)
+        other = database.SessionLocal()
+        with mock.patch.object(tasks_router, "task_visible_to", meanwhile):
+            tasks_router.delete_comment(first, user=ACTOR, db=other)
+        other.close()
+        db.expire_all()
+        self.assertEqual(db.get(models.Task, tid).comment_ids, posted)
 
 
 if __name__ == "__main__":

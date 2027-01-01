@@ -372,6 +372,13 @@ def _send_sms_or_stub(phone: str, code: str) -> str:
     return code
 
 
+# Every Passwords email leaves from the shared Nexus mailbox, which puts a reply
+# on a task or nowhere: in December people answered "Passwords - Expired" and
+# nobody read it. The email says where to go instead.
+NO_REPLIES = ("<p style='font-size:12px;color:#6b7280'>Replies to this email are not read. "
+              "Use Passwords in Nexus instead.</p>")
+
+
 def _send_email_otp(to_email: str, code: str) -> str:
     """Sends via Microsoft Graph when configured. Returns the code when it
     instead ran the dev stub (Graph app-only creds absent locally); empty
@@ -383,7 +390,7 @@ def _send_email_otp(to_email: str, code: str) -> str:
                 subject="Your Passwords Verification Code",
                 html=(f"<p>Your Greens Nexus Passwords verification code is:</p>"
                       f"<p style='font-size:28px;font-weight:700;letter-spacing:6px'>{code}</p>"
-                      f"<p>This code expires in 10 minutes. If you didn't request this, you can ignore this email.</p>"),
+                      f"<p>This code expires in 10 minutes. If you didn't request this, you can ignore this email.</p>{NO_REPLIES}"),
             )
         except graph_mail.GraphMailError as e:
             print(f"[credvault] OTP email failed: {e}")
@@ -2001,7 +2008,9 @@ def _share_outside(db: Session, user: dict, c: models.VaultCredential, outside: 
                     html=(f"<p>{_html.escape(sharer)} shared the login <b>{_html.escape(c.name)}</b> with you for {_html.escape(label or 'a limited time')}.</p>"
                           f"<p><a href=\"{link}\" style=\"display:inline-block;padding:10px 18px;background:#1f7a3a;color:#fff;border-radius:8px;text-decoration:none\">Get Password Details</a></p>"
                           f"<p>You will be asked for a one-time code we send you. The link stops working when the share ends. "
-                          f"If you were not expecting this, ignore this email.</p>"))
+                          f"If you were not expecting this, ignore this email.</p>"
+                          f"<p style='font-size:12px;color:#6b7280'>Replies to this email are not read. "
+                          f"Ask {_html.escape(sharer)} directly.</p>"))
             except graph_mail.GraphMailError as e:
                 print(f"[credvault] outside share email to {em} failed: {e}")
         elif not _ON_AZURE:
@@ -2031,7 +2040,7 @@ def external_ended_alert(db: Session, share: models.VaultExternalShare, c: model
     if people and graph_mail.graph_configured():
         try:
             graph_mail.send_mail(from_email=graph_mail.DEFAULT_FROM_EMAIL, to=people, cc=None,
-                                 subject=f"Change the Password for {c.name}", html=f"<p>{_html.escape(body)}</p>")
+                                 subject=f"Change the Password for {c.name}", html=f"<p>{_html.escape(body)}</p>{NO_REPLIES}")
         except graph_mail.GraphMailError as e:
             print(f"[credvault] outside share ended email failed: {e}")
 
@@ -2488,7 +2497,7 @@ def head_code_request(body: HeadCodeIn, user: dict = Depends(get_current_user), 
                                  html=(f"<p>{e_asker} wants to {e_what} in {e_where}.</p>"
                                        f"<p>If you agree, give them this code:</p>"
                                        f"<p style='font-size:28px;font-weight:700;letter-spacing:6px'>{code}</p>"
-                                       f"<p>It works for {OTP_CODE_TTL_SEC // 60} minutes. If you do not agree, ignore this email.</p>"))
+                                       f"<p>It works for {OTP_CODE_TTL_SEC // 60} minutes. If you do not agree, ignore this email.</p>{NO_REPLIES}"))
         except graph_mail.GraphMailError as e:
             print(f"[credvault] head code email failed: {e}")
             raise HTTPException(502, "Could not email the code to the department head - try again in a minute.")
@@ -3059,7 +3068,7 @@ def _run_alerts(db: Session, creds, only: str | None = None) -> int:
         link = f"{app_url.app_url()}/credentials/cred-{c.id}"
         try:
             graph_mail.send_mail(from_email=graph_mail.DEFAULT_FROM_EMAIL, to=people, cc=None, subject=title,
-                                 html=f"<p>{_html.escape(body)}</p><p><a href=\"{link}\">Open it in Passwords</a></p>")
+                                 html=f"<p>{_html.escape(body)}</p><p><a href=\"{link}\">Open it in Passwords</a></p>{NO_REPLIES}")
         except graph_mail.GraphMailError as e:
             print(f"[credvault] alert email failed for {c.id}: {e}")
 
@@ -3250,7 +3259,7 @@ def monthly_audit(db: Session, today=None) -> int:
                     html=(f"<p>{_html.escape(said)}</p>"
                           "<p>The file attached lists who can open each login, its health and everything that was done "
                           "in the month. It holds no passwords.</p>"
-                          f"<p><a href=\"{app_url.app_url()}/credentials/activity\">Open Activity in Passwords</a></p>"),
+                          f"<p><a href=\"{app_url.app_url()}/credentials/activity\">Open Activity in Passwords</a></p>{NO_REPLIES}"),
                     attachments=[(f"Passwords Audit {start[5:7]}-{start[:4]}.xlsx", vault_monthly.XLSX, data)])
                 mailed = True
             except graph_mail.GraphMailError as e:
