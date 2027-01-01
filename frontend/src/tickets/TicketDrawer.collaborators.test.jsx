@@ -11,6 +11,7 @@ vi.mock('../contexts/RoleContext', async (importOriginal) => ({
     myGrantedModules: new Set(), myEmail: 'agent@example.com' }),
 }));
 const PEOPLE = [{ email: 'urmi@example.com', name: 'Urmi Patel' }, { email: 'sai@example.com', name: 'Sai Kumar' }];
+vi.mock('./ticketAccess', () => ({ useTicketAccess: () => ({ canWorkQueue: true, canReadInternal: true, canDelete: true, canManageDesk: true }) }));
 vi.mock('../api', () => {
   const empty = () => Promise.resolve([]);
   return { api: new Proxy({}, { get: (_, k) => (k === 'getPeopleDirectory' ? () => Promise.resolve(PEOPLE) : empty) }) };

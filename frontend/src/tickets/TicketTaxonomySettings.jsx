@@ -70,6 +70,18 @@ function slugKey(label, existing) {
   return key;
 }
 
+// A comma-separated list as it is TYPED: the words stay as written while the
+// cursor is in the box (tidying each letter ate the commas and the spaces),
+// and the box shows the tidy list once it is left.
+const listOf = (text) => text.split(',').map((s) => s.trim()).filter(Boolean);
+function ListInput({ items, onChange, ...props }) {
+  const [text, setText] = useState(null);   // null = not being typed in
+  return (
+    <input {...props} value={text ?? items.join(', ')}
+      onChange={(e) => { setText(e.target.value); onChange(listOf(e.target.value)); }} onBlur={() => setText(null)} />
+  );
+}
+
 function FieldEditor({ typeKey, fields, onChange }) {
   const [adding, setAdding] = useState(false);
   const [newLabel, setNewLabel] = useState('');
@@ -105,11 +117,11 @@ function FieldEditor({ typeKey, fields, onChange }) {
             </label>
           </div>
           {OPTIONS_KINDS.has(f.type) && (
-            <input value={(f.options || []).join(', ')} onChange={(e) => set(i, { options: e.target.value.split(',').map((s) => s.trim()).filter(Boolean) })}
+            <ListInput items={f.options || []} onChange={(options) => set(i, { options })} aria-label={`Options for ${f.label}`}
               placeholder="Options, comma-separated" style={inputStyle} />
           )}
           {f.type === 'checklist' && (
-            <input value={(f.items || []).join(', ')} onChange={(e) => set(i, { items: e.target.value.split(',').map((s) => s.trim()).filter(Boolean) })}
+            <ListInput items={f.items || []} onChange={(items) => set(i, { items })} aria-label={`Checklist items for ${f.label}`}
               placeholder="Checklist items, comma-separated" style={inputStyle} />
           )}
         </div>
@@ -376,7 +388,7 @@ export default function TicketTaxonomySettings() {
               <div style={{ fontSize: 12, color: NX.faint }}>No companies yet. Add one in Settings &gt; Companies first.</div>
             ) : (
               <>
-                <div style={{ fontSize: 11, fontWeight: 700, color: NX.faint, letterSpacing: '.04em', marginBottom: 8 }}>OFFERED AT INTAKE</div>
+                <div style={{ fontSize: 12, fontWeight: 600, color: NX.dim, marginBottom: 8 }}>Offered at Intake</div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                   {companies.map((c) => (
                     <label key={c.id} style={{ display: 'flex', alignItems: 'center', gap: 9, fontSize: 13, color: NX.ink, cursor: 'pointer' }}>
@@ -422,9 +434,8 @@ export default function TicketTaxonomySettings() {
 
       {hidden.length > 0 && (
         <>
-          <div style={{ fontSize: 11, fontWeight: 700, color: NX.faint, letterSpacing: '.04em', margin: '16px 0 8px' }}>
-            TURNED OFF (not offered on Submit a Ticket - tickets already raised keep their type)
-          </div>
+          <div style={{ fontSize: 12, fontWeight: 600, color: NX.dim, margin: '16px 0 2px' }}>Turned Off</div>
+          <div style={{ fontSize: 12, color: NX.faint, marginBottom: 8 }}>Not offered on Submit a Ticket. Tickets already raised keep their type.</div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             {hidden.map((key) => TICKET_TYPE_META[key] && rowFor(key, false))}
           </div>

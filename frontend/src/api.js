@@ -839,6 +839,7 @@ export const api = {
   addTicketLink: (id, data) => req(`/task-tickets/${id}/links`, { method: "POST", body: JSON.stringify(data) }),
   removeTicketLink: (id, targetId) => req(`/task-tickets/${id}/links/${targetId}`, { method: "DELETE" }),
   escalateTicket: (id) => req(`/task-tickets/${id}/escalate`, { method: "POST" }),
+  undoTicketAssign: (id) => req(`/task-tickets/${id}/undo-assign`, { method: "POST" }),
   decideTicketApproval: (id, decision, note) => req(`/task-tickets/${id}/approval`, { method: "POST", body: JSON.stringify({ decision, note }) }),
   // IT Admin routes a parked request to whoever signs it off (backend refuses anyone else).
   requestTicketApproval: (id, approverEmail, note) => req(`/task-tickets/${id}/request-approval`, { method: "POST", body: JSON.stringify({ approver_email: approverEmail, note }) }),
@@ -2647,7 +2648,6 @@ export const api = {
   getMyMaintenanceWork:   () => req('/maintenance/my-work'),
   startMaintenanceWork:   (ticketId) => req(`/maintenance/tickets/${encodeURIComponent(ticketId)}/start`, { method: 'POST' }),
   finishMaintenanceWork:  (ticketId, body) => req(`/maintenance/tickets/${encodeURIComponent(ticketId)}/done`, { method: 'POST', body: JSON.stringify(body) }),
-  tickMaintenanceStep:    (ticketId, label, done) => req(`/maintenance/tickets/${encodeURIComponent(ticketId)}/checklist`, { method: 'POST', body: JSON.stringify({ label, done }) }),
   getPlaceTags:           (propertyId) => req('/maintenance/tags', { method: 'POST', body: JSON.stringify({ property_id: propertyId }) }),
   // Marketing > Google Ads, read-only (backend/routers/marketing_ads.py).
   getAdsStatus: () => req('/marketing/ads/status'),

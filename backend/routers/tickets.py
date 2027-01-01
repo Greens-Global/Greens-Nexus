@@ -118,14 +118,15 @@ def _require_ticket_participant(db: Session, user: dict, t) -> None:
     without any module grant - it is their support request. So may whoever
     filed it for someone else, and the person it is waiting on for approval
     (_ticket_readers). Everyone else needs the desk grant."""
-    ticket_roles.assert_company(getattr(t, "company_id", "") or "", user, db)
     # A confidential (Ask HR) ticket: its own people and HR for its company
     # only - the desk grant does not open it, and its existence does not leak
-    # (404, like the company wall). ticket_confidential.py.
+    # (404, like the company wall). ticket_confidential.py. Asked BEFORE the
+    # wall: an HR contact may work at another company than the one they serve.
     if ticket_confidential.is_confidential(t):
         if not ticket_confidential.may_read(db, user, t):
             raise HTTPException(404, "Ticket not found")
         return
+    ticket_roles.assert_company(getattr(t, "company_id", "") or "", user, db)
     if _has_desk_grant(user, db):
         return
     if (user.get("email") or "").lower() in _ticket_readers(t):
@@ -1236,17 +1237,27 @@ def list_tickets(mine: bool = False, user: dict = Depends(get_current_user),
 
 
 def _needs_reply(t: "models.TaskTicket", latest_public: dict | None) -> bool:
-    """Does the desk owe this ticket an answer? Live, not paused, not waiting
+    """Does the desk owe this ticket an answer? Live (or resolved, and the
+    requester has written since), not paused, not waiting
     for an approval, not something its own assignee filed for themselves, and
     either nobody has answered yet (no first response) or the requester wrote
     the last PUBLIC comment. One rule, read by the Tickets main page's Needs
     Reply tab (frontend tickets/queues.js) - the client only falls back to its
     own copy for a row that lacks the flag."""
-    live = (t.status or "open") not in ("resolved", "closed")
-    if not live or t.sla_paused_at or (t.approval_status or "none") == "pending":
+    status = t.status or "open"
+    if status == "closed" or (t.approval_status or "none") == "pending":
         return False
     req = (t.requester_email or "").lower()
     if req and req == (t.assignee_email or "").lower():
+        return False
+    if status == "resolved":
+        # "It is still broken" (Neil, 12/31/2026): the requester wrote after
+        # it was resolved. Nothing reopens it; the desk is told it is owed.
+        at = ticket_sla.parse((latest_public or {}).get("createdAt"))
+        done = ticket_sla.parse(t.resolved_at)
+        return bool(req and at and done and at > done
+                    and ((latest_public or {}).get("authorId") or "") == req)
+    if t.sla_paused_at:
         return False
     if not t.first_response_at:
         return True
@@ -1258,11 +1269,14 @@ def _needs_reply(t: "models.TaskTicket", latest_public: dict | None) -> bool:
 # ── Whose move, per assignee (the assign picker - Neil, 12/05/2026) ──────────
 def _is_their_move(t: "models.TaskTicket", latest_public: dict | None) -> bool:
     """A live ticket that is its assignee's move: the desk owes an answer
-    (_needs_reply), it was reopened, or it is parked and its follow-up day
+    (_needs_reply - a reply after it was resolved included), it was reopened,
+    or it is parked and its follow-up day
     has come. Never while an approval is pending. The server's reading of
     frontend/src/tickets/move.js `moveOf(t) === 'yours'` - change both."""
-    if (t.status or "open") in ("resolved", "closed") or (t.approval_status or "none") == "pending":
+    if (t.status or "open") == "closed" or (t.approval_status or "none") == "pending":
         return False
+    if t.status == "resolved":
+        return _needs_reply(t, latest_public)
     if ticket_followup.is_parked(t.status):
         return ticket_followup.due(t)
     return (t.status or "") == "reopened" or _needs_reply(t, latest_public)
@@ -1313,8 +1327,8 @@ def assignee_load(user: dict = Depends(get_current_user), db: Session = Depends(
     T_ = models.TaskTicket
     scope = ListScope(db, user)
     q = scope.apply(db.query(T_).options(defer(T_.description), defer(T_.images)))
-    q = q.filter(func.coalesce(T_.status, "open").notin_(("resolved", "closed")),
-                 func.coalesce(T_.assignee_email, "") != "")
+    # Resolved ones too: a reply after it is the assignee's move (_needs_reply).
+    q = q.filter(func.coalesce(T_.status, "open") != "closed", func.coalesce(T_.assignee_email, "") != "")
     rows = [t for t in q.all() if scope.admits(t) and not ticket_confidential.is_confidential(t)]
     public_latest = _latest_comments(db, internal_ok=False, ticket_ids=[t.id for t in rows])
     load: dict = {}
@@ -1322,10 +1336,12 @@ def assignee_load(user: dict = Depends(get_current_user), db: Session = Depends(
         who = (t.assignee_email or "").strip().lower()
         if not who:
             continue
+        yours = _is_their_move(t, public_latest.get(t.id))
+        if (t.status or "") == "resolved" and not yours:
+            continue
         mine = load.setdefault(who, {"email": who, "open": 0, "yours": 0, "offUntil": ""})
-        mine["open"] += 1
-        if _is_their_move(t, public_latest.get(t.id)):
-            mine["yours"] += 1
+        mine["open"] += (t.status or "") != "resolved"
+        mine["yours"] += yours
     if scope.desk:
         roster = (all_agents(db) if scope.company is None
                   else [e for cid in sorted(scope.company) if cid for e in _it_admins(db, cid)])
@@ -1861,7 +1877,10 @@ def _finish_source_task(db: Session, task, t: models.TaskTicket, user: dict, clo
 _WORKING_FIELDS = {"type", "status", "priority", "assignee_email", "hr_department_id", "resolution",
                    "watcher_emails",
                    # They ride the status and the assignee (12/05/2026).
-                   "follow_up_at", "handoff_note"}
+                   "follow_up_at", "handoff_note",
+                   # Resolving needs its note, and a repair its vendor and cost:
+                   # without them an agent could move the status but never resolve.
+                   "resolution_note", "maintenance_vendor", "maintenance_cost"}
 # Every field an unrestricted caller may touch, minus reopen_reason (not a
 # column - see TicketUpdate).
 _ALL_TICKET_FIELDS = set(TicketUpdate.model_fields.keys()) - {"reopen_reason"}
@@ -1907,7 +1926,8 @@ def _may_patch_ticket(db: Session, t: models.TaskTicket, user: dict) -> bool:
     """The desk (same test require_ticket_desk applies) or the ticket's own
     requester. A plain employee has no desk role, and without this they could
     not edit their open ticket, confirm a resolution or reopen it from
-    Support - _ticket_edit_scope still decides WHAT they may change.
+    Support - _ticket_edit_scope still decides WHAT they may change. So may
+    its assignee, on the desk or not: they were handed the work.
 
     A confidential (Ask HR) ticket: whoever works it (its assignee, HR for its
     company) or its requester - never the desk for being the desk."""
@@ -1916,7 +1936,9 @@ def _may_patch_ticket(db: Session, t: models.TaskTicket, user: dict) -> bool:
                 or (t.requester_email or "").lower() == (user.get("email") or "").lower())
     if ticket_roles.can_work_queue(user, db):
         return True
-    return (t.requester_email or "").lower() == (user.get("email") or "").lower()
+    email = (user.get("email") or "").strip().lower()
+    return bool(email) and email in ((t.requester_email or "").strip().lower(),
+                                     (t.assignee_email or "").strip().lower())
 
 
 def _ticket_privileged(db: Session, t: models.TaskTicket, user: dict) -> bool:
@@ -2038,7 +2060,8 @@ def create_task_from_ticket(ticket_id: str, background_tasks: BackgroundTasks,
 
     task = tasks_router._create_task(body, background_tasks, user, db, before_commit=link)
     db.refresh(t)
-    return {"task": task, "ticket": _dict_for(db, t, user)}
+    # Whole, as a save's reply: it replaces the row in the list.
+    return {"task": task, "ticket": _with_latest_comment(db, t, user, ticket_to_dict(t))}
 
 
 def _ticket_edit_scope(db: Session, t: models.TaskTicket, user: dict) -> set | None:
@@ -2069,6 +2092,8 @@ def _ticket_edit_scope(db: Session, t: models.TaskTicket, user: dict) -> set | N
         if t.status != "open" and email != (t.assignee_email or "").lower():
             return _REQUESTER_AFTER_OPEN_FIELDS
         return None
+    if email and email == (t.assignee_email or "").strip().lower():
+        return _ALL_TICKET_FIELDS - {"company_id"}   # theirs while it waits, too
     return _WORKING_FIELDS
 
 
@@ -2099,6 +2124,67 @@ def _guard_confidential_patch(db: Session, t: models.TaskTicket, data: dict) -> 
     who = (data.get("assignee_email") or "").strip().lower()
     if who and who != (t.assignee_email or "").strip().lower() and not active_person(db, who):
         raise HTTPException(400, "The assignee must be someone on the Nexus People list.")
+
+
+def _clean_patch(db: Session, t: models.TaskTicket, data: dict) -> None:
+    """An edit's values, held to what filing accepts (_clean_intake): only a
+    CHANGED value is asked about, so an old ticket still saves. A null for a
+    field that always has one is no change. In place."""
+    data.pop("resolved_at", None)   # the server's own stamp, never the payload's
+    for k in ("status", "type", "priority", "subject"):
+        if k in data and data[k] is None:
+            data.pop(k)
+    if "status" in data:
+        st = data["status"].strip().lower()
+        st = "open" if st == "new" else st
+        if st not in TICKET_STATUSES and st != (t.status or ""):
+            raise HTTPException(422, "Unknown ticket status.")
+        data["status"] = st
+    if "type" in data and data["type"] != (t.type or "") and not ticket_taxonomy.valid_type(db, data["type"]):
+        raise HTTPException(422, "Unknown ticket type.")
+    if "priority" in data:
+        pr = data["priority"].strip().lower()
+        if pr not in ticket_taxonomy.PRIORITIES and pr != (t.priority or ""):
+            raise HTTPException(422, "Unknown priority - use Urgent, High, Medium or Low.")
+        data["priority"] = pr
+    if "subject" in data and not data["subject"].strip():
+        raise HTTPException(400, "A ticket needs a title.")
+    if data.get("images"):
+        from routers.items import _validate_photo_url
+        for u in data["images"]:
+            if u in (t.images or []):
+                continue
+            if not isinstance(u, str):
+                raise HTTPException(422, "Images must be links to uploaded files.")
+            _validate_photo_url(u, "Ticket image")
+
+
+def _guard_patch_people(db: Session, t: models.TaskTicket, user: dict, data: dict) -> None:
+    """Who may hand a ticket over, and who may rate it. A requester cannot
+    assign their own ticket (filing refuses it too), an assignee is someone on
+    the Nexus People list, and the stars are the requester's word on somebody
+    else's work once it is done - they count in Reports."""
+    me = (user.get("email") or "").strip().lower()
+    holder = (t.assignee_email or "").strip().lower()
+    requester = (t.requester_email or "").strip().lower()
+    if "assignee_email" in data:
+        who = (data["assignee_email"] or "").strip().lower()
+        if who != holder:
+            if not (me == holder or _has_desk_grant(user, db) or _ticket_privileged(db, t, user)):
+                raise HTTPException(403, "Only the service desk can assign a ticket.")
+            if who and not active_person(db, who):
+                raise HTTPException(400, "The assignee must be someone on the Nexus People list.")
+    rating, said = data.get("csat_rating"), data.get("csat_comment")
+    rated = rating is not None and rating != (t.csat_rating or 0)
+    worded = said is not None and said != (t.csat_comment or "")
+    if not rated and not worded:
+        data.pop("csat_rating", None)
+        data.pop("csat_comment", None)
+    else:
+        if me != requester or me == holder:
+            raise HTTPException(403, "Only the person who raised a ticket can rate how it was handled.")
+        if (data.get("status") or t.status) not in ("resolved", "closed"):
+            raise HTTPException(400, "A ticket can be rated once it is resolved.")
 
 
 HANDOFF_NOTE_MAX = 500
@@ -2136,12 +2222,18 @@ def update_ticket(ticket_id: str, body: TicketUpdate, background_tasks: Backgrou
          .filter(models.TaskTicket.id == ticket_id).with_for_update().first())
     if not t:
         raise HTTPException(404, "Ticket not found")
-    ticket_roles.assert_company(t.company_id or "", user, db)
-    if ticket_confidential.is_confidential(t) and not ticket_confidential.may_read(db, user, t):
+    if not ticket_confidential.is_confidential(t):
+        ticket_roles.assert_company(t.company_id or "", user, db)
+    elif not ticket_confidential.may_read(db, user, t):
         raise HTTPException(404, "Ticket not found")   # an Ask HR ticket is not the desk's
-    if not _may_patch_ticket(db, t, user):
-        raise HTTPException(403, "You don't have access to this screen")
     data = body.model_dump(exclude_unset=True)
+    if not _may_patch_ticket(db, t, user):
+        # A reply alone needs only participation, as the comments route does:
+        # a collaborator, whoever filed it, or a pending approver.
+        if set(data) - {"comment", "comment_internal"} or _blank_comment(data.get("comment") or ""):
+            raise HTTPException(403, "You don't have access to this screen")
+        _require_ticket_participant(db, user, t)
+    _clean_patch(db, t, data)
     # Not a field of its own: it rides with the vendor's name (below), so the
     # edit scope asks about the name only.
     vendor_pick = data.pop("maintenance_vendor_id", None)
@@ -2190,6 +2282,7 @@ def update_ticket(ticket_id: str, body: TicketUpdate, background_tasks: Backgrou
             if blocked == ["company_id"]:
                 raise HTTPException(403, "Only the requester (before the ticket is picked up) or a manager can change the company on a ticket.")
             raise HTTPException(403, f"You can only update {', '.join(sorted(scope))} on a ticket you're not the requester/owner of - not: {', '.join(blocked)}")
+    _guard_patch_people(db, t, user, data)
     if "watcher_emails" in data:
         # Only a NEW name is asked about - on an Ask HR ticket too, where a
         # collaborator reads the request.
@@ -2327,7 +2420,7 @@ def update_ticket(ticket_id: str, body: TicketUpdate, background_tasks: Backgrou
     prev_status, prev_assignee, prev_priority = t.status, (t.assignee_email or "").strip().lower(), t.priority
     prev_type, prev_approval = (t.type or ""), (t.approval_status or "none")
     prev_due = (t.sla_due_at or "", t.sla_due_on or "")
-    prev_follow_up = t.follow_up_at or ""
+    prev_follow_up, prev_assigned_by = t.follow_up_at or "", t.assigned_by_email or ""
     # Captured for the audit trail below (_log_field_changes) - BEFORE the
     # mutation loop, and compared against the field's value after every
     # server-side re-derivation below has also run (service_area from a
@@ -2417,6 +2510,8 @@ def update_ticket(ticket_id: str, body: TicketUpdate, background_tasks: Backgrou
             t.assignee_email = ""
             t.assigned_by_email = ""
             t.handoff_note, t.handoff_by_email, t.handoff_at = "", "", ""
+            if t.status == "in_progress":
+                ticket_sla.set_status(t, "open")   # nobody is working it any more
             data.pop("assignee_email", None)   # don't log/notify an assignment that just went away
         elif not now_gated and prev_approval == "pending":
             # Re-classified out of the gated types before anyone decided. Clearing
@@ -2478,7 +2573,10 @@ def update_ticket(ticket_id: str, body: TicketUpdate, background_tasks: Backgrou
         _log("assigned", f"assigned to {t.assignee_email or 'nobody'}"
                          + (f" by {t.assigned_by_email}" if t.assigned_by_email else ""),
              change={"field": "assignee", "label": "Assignee", "from": prev_assignee,
-                     "to": (t.assignee_email or "").strip().lower()})
+                     "to": (t.assignee_email or "").strip().lower(),
+                     # What undo_ticket_assign puts back, and the state it must find.
+                     "statusFrom": prev_status or "open", "statusTo": t.status or "",
+                     "byFrom": prev_assigned_by})
         # The hand-off note belongs to THIS hand-over: a later assignee
         # change without one clears it, and nobody is left to read one on a
         # ticket handed to nobody.
@@ -2500,6 +2598,7 @@ def update_ticket(ticket_id: str, body: TicketUpdate, background_tasks: Backgrou
             task_notify(db, kind="ticket_assigned", for_email=t.assignee_email,
                         title="You Were Assigned a Ticket", body=assigned_body, ticket_id=t.id, nexus_action=tk_action)
         _tell_previous_assignee(db, t, prev_assignee, user["email"].lower())
+        ticket_asks.assigned(db, t)   # nobody need assign it now
     if follow_req is not ticket_followup.UNSET and (t.follow_up_at or "") != prev_follow_up:
         # Only a day a person picked or took off - the default that comes
         # with parking a ticket is the status line's news. Desk-side, like
@@ -2598,6 +2697,9 @@ def update_ticket(ticket_id: str, body: TicketUpdate, background_tasks: Backgrou
         elif t.approval_status == "none":
             _log("approval_cleared", f"no longer needs approval - re-typed as {_type_label(t.type)}")
 
+    if status_changed and t.status in ("resolved", "closed"):
+        ticket_asks.assigned(db, t)
+        ticket_asks.approval_moved(db, t)   # done: nobody is asked to sign it off
     requester_told = False
     if tell_requester:
         news = []
@@ -2614,8 +2716,7 @@ def update_ticket(ticket_id: str, body: TicketUpdate, background_tasks: Backgrou
             news.append("updated the " + _and_list(list(dict.fromkeys(edited))))
         if "approval_reset" in changed:
             news.append("sent back for approval")
-        public_reply = comment_body and not (comment_internal and ticket_roles.can_read_internal(
-            user, db, company=getattr(t, "company_id", "") or ""))
+        public_reply = comment_body and not comment_internal
         if public_reply and (status_changed or news):
             # One bell for the whole save: the reply rides along here and the
             # comment's own bell skips the requester (below).
@@ -2639,6 +2740,8 @@ def update_ticket(ticket_id: str, body: TicketUpdate, background_tasks: Backgrou
     if comment_body:
         _c, was_internal = _record_ticket_comment(db, t, user, comment_body, comment_internal,
                                                   quiet={requester} if requester_told else None)
+        if status_changed and t.status in ("resolved", "closed"):
+            t.resolved_at = _c.created_at   # words sent with the resolve are not a reply after it
         if not was_internal and get_notify_settings(db).get("commentsTrigger", True):
             public_comment = comment_body
         # The drawer's reply rides on this save: a requester answering a
@@ -2702,6 +2805,49 @@ def update_ticket(ticket_id: str, body: TicketUpdate, background_tasks: Backgrou
 
     # With its latest comment: this reply replaces the row in the list, and a
     # reply sent with the save is the newest comment now.
+    return _with_latest_comment(db, t, user, ticket_to_dict(t))
+
+
+UNDO_ASSIGN_MIN = 10
+
+
+@router.post("/task-tickets/{ticket_id}/undo-assign")
+def undo_ticket_assign(ticket_id: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Undo on "Ticket assigned": whoever just made the assignment takes it
+    back, for UNDO_ASSIGN_MIN minutes. Its own route because a plain save
+    cannot: assigning also moved Open / Reopened to In Progress, and that
+    locks the ticket to the new assignee, so the save undoing it was refused.
+    Both go back together and quietly - no email, no "Reopened" notice."""
+    t = _ticket_or_404(db, ticket_id, lock=True, confidential=True)
+    _require_ticket_participant(db, user, t)
+    me = (user.get("email") or "").strip().lower()
+    last = (db.query(models.TaskActivity)
+            .filter(models.TaskActivity.entity_kind == "ticket", models.TaskActivity.entity_id == t.id,
+                    models.TaskActivity.type.in_(("assigned", "auto_assigned", "assign_undone")))
+            .order_by(models.TaskActivity.at.desc()).first())
+    was = last.field_change if last is not None and isinstance(last.field_change, dict) else {}
+    made = ticket_sla.parse(last.at) if last is not None else None
+    if (last is None or last.type != "assigned" or "statusFrom" not in was or made is None
+            or (last.actor_email or "").strip().lower() != me
+            or ticket_sla.utcnow() - made > timedelta(minutes=UNDO_ASSIGN_MIN)
+            or (was.get("to") or "") != (t.assignee_email or "").strip().lower()
+            or (was.get("statusTo") or "") != (t.status or "")):
+        raise HTTPException(409, "This ticket has moved on since you assigned it, so there is nothing to undo.")
+    had, back = (t.assignee_email or "").strip().lower(), was.get("from") or ""
+    t.assignee_email = back
+    t.assigned_by_email = (was.get("byFrom") or "") if back else ""
+    t.handoff_note, t.handoff_by_email, t.handoff_at = "", "", ""
+    if (t.status or "") != was["statusFrom"]:
+        ticket_sla.set_status(t, was["statusFrom"])
+    t.modified_at = now_iso()
+    log_activity(db, type="assign_undone", actor_email=user["email"], entity_kind="ticket",
+                 entity_id=t.id, entity_code=t.code, entity_title=t.subject,
+                 detail=f"took back the assignment to {_name_of(db, had) or had}" if had else "took back unassigning it")
+    ticket_asks.handed_away(db, t, had)
+    import bell_settle
+    bell_settle.settle(db, ref_id=t.id, recipients=[had], types=("task_ticket_assigned",))
+    db.commit()
+    db.refresh(t)
     return _with_latest_comment(db, t, user, ticket_to_dict(t))
 
 
@@ -2828,7 +2974,8 @@ def _tcomment(c) -> dict:
 def _tattachment(a) -> dict:
     return {"id": a.id, "ticketId": a.task_id, "name": a.name, "size": a.size or "",
             "kind": a.kind or "other", "url": _nz(a.url), "dataUrl": _nz(a.url),
-            "addedAt": a.added_at or "", "addedBy": _nz(a.added_by)}
+            "addedAt": a.added_at or "", "addedBy": _nz(a.added_by),
+            "internal": bool(getattr(a, "internal", False))}
 
 
 class TicketCommentBody(BaseModel):
@@ -2841,6 +2988,8 @@ class TicketAttachmentBody(BaseModel):
     size: Optional[str] = ""
     kind: Optional[str] = "other"
     url: Optional[str] = ""
+    # Added with an internal note: the desk's, like the note.
+    internal: Optional[bool] = False
 
 
 @router.get("/task-tickets/{ticket_id}/summary")
@@ -2890,21 +3039,29 @@ def _mention_reaches(db: Session, t: models.TaskTicket, email: str) -> bool:
     return bool(email) and (email in _ticket_participants(t) or _internal_person(db, email))
 
 
+def _may_write_internal(db: Session, t: models.TaskTicket, user: dict) -> bool:
+    """Internal notes are the desk's - on an Ask HR ticket HR's (its assignee,
+    HR for its company), whatever desk role anyone holds."""
+    if ticket_confidential.is_confidential(t):
+        return _sees_internal(db, t, user, False)
+    return ticket_roles.can_read_internal(user, db, company=getattr(t, "company_id", "") or "")
+
+
 def _record_ticket_comment(db: Session, t: models.TaskTicket, user: dict, text: str,
                            internal: bool, quiet: set | None = None) -> tuple:
     """Add one comment to a ticket: the row, the staleness clock, the activity
     line, @mention watchers and the bell notices. Emails and the Teams DM are
     the caller's (the comments endpoint sends its own; update_ticket folds the
     reply into the one email it sends for the whole save). Does not commit.
-    Returns (comment, internal) - internal only sticks for a desk-grant author.
+    Returns (comment, internal). An internal note from someone who may not
+    write one is a 403.
     `quiet`: people already told about this save in another bell (update_ticket's
     requester notice), so the reply does not reach them twice."""
-    if ticket_confidential.is_confidential(t):
-        # On an Ask HR ticket an internal note is HR's (its assignee, HR for
-        # its company) - not the desk's.
-        internal = bool(internal) and _sees_internal(db, t, user, False)
-    else:
-        internal = bool(internal) and ticket_roles.can_read_internal(user, db, company=getattr(t, "company_id", "") or "")
+    internal = bool(internal)
+    if internal and not _may_write_internal(db, t, user):
+        # Refused, never posted as a public reply: those words were meant for
+        # the desk, and a public reply is mailed to the requester.
+        raise HTTPException(403, "Only the service desk can add an internal note. Nothing was posted.")
     if not internal:
         # A [[ record link belongs to internal notes only (11/07/2026): a public
         # reply is mailed to the requester, so a chip becomes its plain words
@@ -3160,8 +3317,17 @@ def mark_ticket_seen(ticket_id: str, user: dict = Depends(get_current_user), db:
 @router.get("/task-tickets/{ticket_id}/attachments")
 def list_ticket_attachments(ticket_id: str, user: dict = Depends(get_current_user),
                             db: Session = Depends(get_db)):
-    _require_ticket_participant(db, user, _conversation_ticket_or_404(db, ticket_id, confidential=True))
-    rows = db.query(models.TaskAttachment).filter(models.TaskAttachment.task_id == ticket_id).all()
+    t = _conversation_ticket_or_404(db, ticket_id, confidential=True)
+    _require_ticket_participant(db, user, t)
+    rows = (db.query(models.TaskAttachment).filter(models.TaskAttachment.task_id == ticket_id)
+            .order_by(models.TaskAttachment.added_at).all())
+    if rows and not _sees_internal(db, t, user, _has_desk_grant(user, db)):
+        # A file of an internal note, and a repair's invoice (the cost is the
+        # desk's - Neil, 12/06/2026), follow the note: not the requester's.
+        import ticket_files
+        desk_only = ticket_files.desk_side(db, t)
+        me = (user.get("email") or "").strip().lower()
+        rows = [a for a in rows if (a.added_by or "").strip().lower() == me or not desk_only(ticket_files.of(a))]
     return [_tattachment(a) for a in rows]
 
 
@@ -3173,8 +3339,10 @@ def add_ticket_attachment(ticket_id: str, body: TicketAttachmentBody, background
     # Our storage only - the same rule as every other evidence upload.
     from routers.items import _validate_photo_url
     _validate_photo_url(body.url, "Attachment url")
+    if body.internal and not _may_write_internal(db, t, user):
+        raise HTTPException(403, "Only the service desk can add a file to an internal note.")
     a = record_ticket_attachment(db, t, user, name=body.name, size=body.size or "",
-                                 kind=body.kind or "other", url=body.url or "")
+                                 kind=body.kind or "other", url=body.url or "", internal=bool(body.internal))
     db.commit()
     db.refresh(a)
     # No email or Teams message: an attachment is not one of the three things
@@ -3186,16 +3354,21 @@ def add_ticket_attachment(ticket_id: str, body: TicketAttachmentBody, background
 
 
 def record_ticket_attachment(db: Session, t: models.TaskTicket, user: dict, *, name: str,
-                             size: str, kind: str, url: str) -> models.TaskAttachment:
+                             size: str, kind: str, url: str, internal: bool = False) -> models.TaskAttachment:
     """One file on a ticket - the row, the history line and the requester's
     bell, exactly as POST /task-tickets/{id}/attachments records it (the url
     already checked as our storage). Shared with ticket_inbound.py, so an
     emailed file lands like one added in the drawer. Does not commit."""
     a = models.TaskAttachment(id=gen_id(), task_id=t.id, name=name, size=size or "",
-                              kind=kind or "other", url=url or "", added_at=now_iso(), added_by=user["email"])
+                              kind=kind or "other", url=url or "", added_at=now_iso(), added_by=user["email"],
+                              internal=internal)
     db.add(a)
     log_activity(db, type="attached", actor_email=user["email"], entity_kind="ticket",
-                 entity_id=t.id, entity_code=t.code, entity_title=t.subject, detail=f'attached "{a.name}"')
+                 entity_id=t.id, entity_code=t.code, entity_title=t.subject,
+                 detail=(json.dumps({"internal": True, "text": f'attached "{a.name}"'}) if internal
+                         else f'attached "{a.name}"'))
+    if internal:
+        return a   # the desk's: its history line is hidden too (_is_internal_activity), and no bell
     _tell_requester(db, t, user["email"], f'File attached: "{a.name}"')
     return a
 
@@ -3218,7 +3391,8 @@ def delete_ticket_attachment(attachment_id: str, user: dict = Depends(get_curren
         raise HTTPException(403, "Only whoever attached it or a manager can remove an attachment")
     log_activity(db, type="attachment_removed", actor_email=user["email"], entity_kind="ticket",
                  entity_id=t.id, entity_code=t.code, entity_title=t.subject,
-                 detail=f'removed attachment "{a.name}"')
+                 detail=(json.dumps({"internal": True, "text": f'removed attachment "{a.name}"'})
+                         if getattr(a, "internal", False) else f'removed attachment "{a.name}"'))
     db.delete(a)
     db.commit()
 
@@ -3679,6 +3853,8 @@ def request_approval(ticket_id: str, body: ApprovalRequestBody, background_tasks
         raise HTTPException(409, "This ticket does not require approval.")
     if t.approval_status != "pending":
         raise HTTPException(409, f"This ticket was already {t.approval_status}.")
+    if t.status in ("resolved", "closed"):
+        raise HTTPException(409, "This request is already resolved - there is nothing to approve.")
 
     approver = (body.approver_email or "").strip().lower()
     if not approver:
@@ -3698,6 +3874,7 @@ def request_approval(ticket_id: str, body: ApprovalRequestBody, background_tasks
 
     resent = bool(t.approver_email) and t.approver_email != approver
     t.approver_email = approver
+    ticket_asks.approval_moved(db, t)   # routed: the desk's ask ends, and the last approver's
     t.modified_at = now_iso()
     note = (body.note or "").strip()
     log_activity(db, type="approval_requested", actor_email=user["email"], entity_kind="ticket",
@@ -3742,6 +3919,11 @@ def decide_approval(ticket_id: str, body: ApprovalBody, background_tasks: Backgr
         raise HTTPException(409, "This ticket does not require approval.")
     if t.approval_status != "pending":
         raise HTTPException(409, f"This ticket was already {t.approval_status}.")
+    if t.status in ("resolved", "closed"):
+        raise HTTPException(409, "This request is already resolved - there is nothing to approve.")
+    # Nobody signs off their own request - an Administrator asks another one.
+    if actor == (t.requester_email or "").strip().lower():
+        raise HTTPException(403, "A request cannot be approved by the person who raised it.")
     # Only the named approver decides. Administrators can act too, so a departed or
     # unavailable approver can't deadlock a request forever.
     if actor != (t.approver_email or "").strip().lower() and user.get("level", 1) < 4:
@@ -3755,6 +3937,7 @@ def decide_approval(ticket_id: str, body: ApprovalBody, background_tasks: Backgr
     t.approval_note = note
     t.approval_decided_at = now_iso()
     ticket_sla.sync(t)   # approved: the clock resumes with the wait added
+    ticket_asks.approval_moved(db, t)
     t.modified_at = now_iso()
 
     tk_action = {"view": "tickets", "label": "View Ticket"}
@@ -3796,6 +3979,11 @@ def decide_approval(ticket_id: str, body: ApprovalBody, background_tasks: Backgr
     # Approved → the dept head now gets the "needs assignment" email that was
     # held back at creation while the ticket sat behind the approval gate -
     # or, when it went to its default assignee, the "assigned" email instead.
+    # The requester is mailed the decision they were waiting for, as well as
+    # belled - unless it went straight to an assignee, whose "assigned" email
+    # says so: one email per save.
+    if not auto_assigned:
+        background_tasks.add_task(notify_ticket_event, t.id, "approved" if decision == "approve" else "rejected", actor)
     if decision == "approve" and auto_assigned:
         _send_auto_assignment(background_tasks, t, actor, auto_dms)
     elif decision == "approve":
@@ -4088,7 +4276,8 @@ def _guard_topic_assignees(db: Session, user: dict, patch: dict) -> None:
     ticket arrives (ticket_auto_assign logs the gap), and must not block
     every other edit to the topics until it is fixed."""
     import auth
-    groups = patch.get("helpTopics")
+    # `helpTopicsFor`: the changed departments only, the same group shape.
+    groups = patch.get("helpTopicsFor") if "helpTopicsFor" in patch else patch.get("helpTopics")
     if not isinstance(groups, list):
         return
     # Off the desk: nothing was shown, so nothing may be set or cleared.
@@ -4161,6 +4350,7 @@ def put_ticket_taxonomy_settings(patch: dict, user: dict = Depends(require_manag
     if (ticket_roles.desk_access_mode(db) == ticket_roles.EXPLICIT
             and not ticket_roles.can_manage_desk(user, db)):
         raise HTTPException(403, "Only a ticket supervisor can change the desk's settings.")
+    ticket_taxonomy.lock(db)   # the guard reads the same stored topics the save merges into
     _guard_topic_assignees(db, user, patch)
     try:
         return _walled_taxonomy(db, user, ticket_taxonomy.save_config(db, patch, user["email"]))

@@ -41,6 +41,7 @@ def _ticket(case) -> models.TaskTicket:
         first_response_at=ticket_sla.iso(now - timedelta(days=1)) if case["answered"] else "",
         # A parked ticket's clock is stopped, as ticket_sla.set_status leaves it.
         sla_paused_at=ticket_sla.iso(now - timedelta(days=1)) if parked else "",
+        resolved_at=ticket_sla.iso(now - timedelta(days=1)) if case["status"] in ("resolved", "closed") else "",
         follow_up_at=follow)
 
 
@@ -51,7 +52,9 @@ class MoveParityTests(unittest.TestCase):
     def test_every_case_reads_as_the_list_says(self):
         for case in CASES:
             with self.subTest(case["name"]):
-                latest = {"authorId": case["lastPublicBy"]} if case["lastPublicBy"] else None
+                said = ticket_sla.utcnow() - timedelta(days=0 if case.get("saidAfterResolved") else 2)
+                latest = ({"authorId": case["lastPublicBy"], "createdAt": ticket_sla.iso(said)}
+                          if case["lastPublicBy"] else None)
                 self.assertEqual(T._is_their_move(_ticket(case), latest), case["yours"])
 
 

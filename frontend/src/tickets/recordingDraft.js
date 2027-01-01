@@ -9,7 +9,9 @@
 // Plain module state on purpose: it must outlive React unmounts; it does not
 // need to outlive a page reload (the recording itself wouldn't either).
 
-let _draft = null;        // { form, tf, attachments: File[], resume: bool }
+import { ticketHome } from './ticketHome';
+
+let _draft = null;        // { form, tf, attachments: File[], forProperty, mapSpot, resume: bool }
 let _uiMounted = false;   // is a CreateTicketModal currently mounted?
 let _openTicketId = null; // ticketId of the currently-mounted TicketDrawer, if any
 
@@ -17,6 +19,8 @@ export function stashDraft(d) { _draft = { ...d, resume: false }; }
 export function appendDraftFile(f) { if (_draft) _draft.attachments = [...(_draft.attachments || []), f]; }
 /** Change the stashed form (Point At It adds its Where line while the form may be unmounted). */
 export function patchDraftForm(fn) { if (_draft) _draft.form = fn(_draft.form || {}); }
+/** Drop the stash (Batch Create closed without going back to the form). */
+export function dropDraft() { _draft = null; }
 export function takeDraft() { const d = _draft; _draft = null; return d; }
 export function peekDraft() { return _draft; }
 export function setDraftUiMounted(v) { _uiMounted = v; }
@@ -36,11 +40,11 @@ export function isTicketDrawerOpen(id) { return !!id && _openTicketId === id; }
 /** Recording ended (stop, cancel, or the browser's own Stop-sharing chip).
  *  If the create form is still mounted it simply reappears - live state is
  *  authoritative, drop the stash. If the person navigated away, flag the
- *  draft for resume and send the app back to the Tickets view; TicketsView
- *  reopens the form from the stash on mount. */
+ *  draft for resume and send the app back to the ticket screen this person
+ *  has; TicketsView and Support reopen the form from the stash on mount. */
 export function finishRecording() {
   if (!_draft) return;
   if (_uiMounted) { _draft = null; return; }
   _draft.resume = true;
-  window.dispatchEvent(new CustomEvent('nexus:navigate', { detail: { view: 'tickets' } }));
+  window.dispatchEvent(new CustomEvent('nexus:navigate', { detail: { view: ticketHome() } }));
 }

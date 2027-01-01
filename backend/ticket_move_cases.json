@@ -145,13 +145,50 @@
    "yours": false
   },
   {
-   "name": "resolved",
+   "name": "resolved, the requester's last words before that",
    "status": "resolved",
    "approval": "none",
    "requester": "req@greensglobal.com",
    "assignee": "agent@greensglobal.com",
    "answered": true,
    "lastPublicBy": "req@greensglobal.com",
+   "saidAfterResolved": false,
+   "followUp": "",
+   "yours": false
+  },
+  {
+   "name": "resolved, and the requester wrote after it",
+   "status": "resolved",
+   "approval": "none",
+   "requester": "req@greensglobal.com",
+   "assignee": "agent@greensglobal.com",
+   "answered": true,
+   "lastPublicBy": "req@greensglobal.com",
+   "saidAfterResolved": true,
+   "followUp": "",
+   "yours": true
+  },
+  {
+   "name": "resolved, and the agent wrote after it",
+   "status": "resolved",
+   "approval": "none",
+   "requester": "req@greensglobal.com",
+   "assignee": "agent@greensglobal.com",
+   "answered": true,
+   "lastPublicBy": "agent@greensglobal.com",
+   "saidAfterResolved": true,
+   "followUp": "",
+   "yours": false
+  },
+  {
+   "name": "closed, and the requester wrote after it",
+   "status": "closed",
+   "approval": "none",
+   "requester": "req@greensglobal.com",
+   "assignee": "agent@greensglobal.com",
+   "answered": true,
+   "lastPublicBy": "req@greensglobal.com",
+   "saidAfterResolved": true,
    "followUp": "",
    "yours": false
   },

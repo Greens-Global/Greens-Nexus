@@ -26,6 +26,7 @@ const field = { marginBottom: 14 };
 const EVENT_LABELS = {
   created: 'Ticket created', assigned: 'Ticket assigned', updated: 'Replies to the requester',
   resolved: 'Ticket resolved', reopened: 'Ticket reopened', approval_required: 'Approval required',
+  approved: 'Request approved (to the requester)', rejected: 'Request rejected (to the requester)',
   overdue_reminder: 'Due and overdue reminders (Teams from the manager, and the bell)',
   sla_breach: 'SLA breach alerts (the bell, to the assignee and the department lead)',
   weekly_report: 'Weekly ticket report (Monday morning email to desk supervisors; each can opt out on Reports)',
@@ -139,7 +140,8 @@ export default function TicketNotifySettings() {
     } finally { setInstantBusy(false); }
   };
   const setEvent = (k, v) => instant({ enabledEvents: { [k]: v } }, (c) => ({ ...c, enabledEvents: { ...c.enabledEvents, [k]: v } }));
-  const setNow = (k, v) => instant({ [k]: v }, (c) => ({ ...c, [k]: v }));
+  // A map (the default departments) is sent, and shown, as the one entry that changed.
+  const setNow = (k, v) => instant({ [k]: v }, (c) => ({ ...c, [k]: v && typeof v === 'object' ? { ...c[k], ...v } : v }));
   // Email to Ticket's switch saves on click too; turning it on needs the
   // mailbox it reads, so it asks for one when none is saved yet and saves both.
   const setInbound = async (k, v) => {
@@ -187,7 +189,7 @@ export default function TicketNotifySettings() {
                 <input value={draft.ticketAdminEmail} onChange={(e) => set('ticketAdminEmail', e.target.value)}
                   placeholder="ticket-admin@companydomain.com" style={inputStyle} />
               </Field>
-              <Field label="Default CC" hint="Comma-separated. Applied to every ticket notification.">
+              <Field label="Default CC" hint="Comma-separated. One copy of each ticket notification, never on an Ask HR ticket.">
                 <input value={draft.defaultCc} onChange={(e) => set('defaultCc', e.target.value)} readOnly={locked} placeholder="ops@companydomain.com, qa@companydomain.com" style={inputStyle} />
               </Field>
               <Field label="Reply-To Address" hint={cfg.inboundEnabled ? 'While Email to Ticket is on, ticket emails reply to the support mailbox below instead.' : undefined}>
@@ -224,7 +226,7 @@ export default function TicketNotifySettings() {
                   Oct 1 2026) - attachments no longer email anyone, so their
                   toggle is gone (the setting key stays, unused). */}
               <div style={{ fontSize: 12, color: NX.faint, paddingTop: 6 }}>
-                Requesters get an email and a Teams message only when their ticket is assigned, gets a reply, or is resolved or closed. Their own changes never message them.
+                Requesters get an email and a Teams message only when their ticket is assigned, gets a reply, or is resolved or closed, and an email when their request is approved or rejected. Their own changes never message them.
               </div>
             </div>
           </div>

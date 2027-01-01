@@ -13,6 +13,7 @@ vi.mock('../contexts/RoleContext', async (importOriginal) => ({
   useRole: () => ({ isExternal: false, can: () => true, myLevel: 3, canAccessModule: () => true,
     myGrantedModules: new Set(), myEmail: 'agent@example.com' }),
 }));
+vi.mock('./ticketAccess', () => ({ useTicketAccess: () => ({ canWorkQueue: true, canReadInternal: true, canDelete: true, canManageDesk: true }) }));
 vi.mock('../api', () => {
   const empty = () => Promise.resolve([]);
   return { api: new Proxy({}, { get: () => empty }) };

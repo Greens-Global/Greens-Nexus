@@ -7,7 +7,7 @@
 // The backend (routers/ticket_saved_replies.py) is the real boundary; this
 // only decides what to offer. Placeholders: savedReplies.js.
 import { useEffect, useMemo, useState } from 'react';
-import { Plus, Pencil, Trash2, MessageSquareText, Users, User, ArrowLeft, Save } from 'lucide-react';
+import { Plus, Pencil, Trash2, MessageSquareText, Users, User, ArrowLeft } from 'lucide-react';
 import { api } from '../api';
 import { NX, FONT, btn, card, input as inputStyle } from '../tasks/theme';
 import { usePeople } from '../tasks/components';
@@ -15,10 +15,14 @@ import RichDescription, { isEmptyDoc } from '../tasks/RichDescription';
 import { richBodyHtml } from '../tasks/lib';
 import { LoadingState } from '../components/AsyncState';
 import { dialog } from '../ui/dialog';
+import SaveRow from '../components/SaveRow';
+import { useGroupDirty } from '../lib/groupDirty';
 import { useTicketAccess } from './ticketAccess';
 import { PLACEHOLDERS, fillPlaceholders, replyText } from './savedReplies';
 
 const EXAMPLES = Object.fromEntries(PLACEHOLDERS.map((p) => [p.key, p.example]));
+// The editor writes an untouched box as '<p></p>'.
+const same = (a, b) => JSON.stringify({ ...a, body: isEmptyDoc(a?.body) ? '' : a?.body }) === JSON.stringify({ ...b, body: isEmptyDoc(b?.body) ? '' : b?.body });
 const BLANK = { id: '', title: '', body: '', helpTopic: '', shared: false, companyId: '' };
 
 function topicNames(cfg) {
@@ -33,7 +37,7 @@ function topicNames(cfg) {
   return out.sort((a, b) => a.localeCompare(b));
 }
 
-function Editor({ draft, setDraft, canShare, topics, companies, onCancel, onSave, saving, err }) {
+function Editor({ draft, setDraft, dirty, canShare, topics, companies, onCancel, onDiscard, onSave, saving, err }) {
   const people = usePeople();
   const label = { fontSize: 12, fontWeight: 600, color: NX.dim, marginBottom: 4, display: 'block' };
   return (
@@ -109,24 +113,22 @@ function Editor({ draft, setDraft, canShare, topics, companies, onCancel, onSave
             dangerouslySetInnerHTML={{ __html: richBodyHtml(fillPlaceholders(draft.body, EXAMPLES)) }} />
         </div>
       )}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-        <button type="button" onClick={onSave} disabled={saving || !draft.title.trim() || isEmptyDoc(draft.body)}
-          style={{ ...btn('primary'), display: 'inline-flex', alignItems: 'center', gap: 6, opacity: (saving || !draft.title.trim() || isEmptyDoc(draft.body)) ? 0.6 : 1 }}>
-          <Save size={14} /> {saving ? 'Saving…' : 'Save Reply'}
-        </button>
-        <button type="button" onClick={onCancel} disabled={saving} style={btn('ghost')}>Cancel</button>
-        {err && <span style={{ fontSize: 13, color: NX.redInk, fontWeight: 600 }}>{err}</span>}
-      </div>
+      {err && <div role="alert" style={{ fontSize: 13, color: NX.redInk, fontWeight: 600 }}>{err}</div>}
+      <SaveRow dirty={dirty} busy={saving} onSave={onSave} onDiscard={onDiscard} label="Save Reply" style={{ marginTop: 0 }}
+        saveDisabled={!draft.title.trim() || isEmptyDoc(draft.body)} />
     </div>
   );
 }
 
-export default function TicketSavedRepliesSettings({ onChanged }) {
+// `onDirtyChange(bool)`: a reply is written and not saved (the ticket's picker asks before it goes).
+export default function TicketSavedRepliesSettings({ onChanged, onDirtyChange }) {
   const access = useTicketAccess();
   const [replies, setReplies] = useState(null);
   const [topics, setTopics] = useState([]);
   const [companies, setCompanies] = useState([]);
   const [draft, setDraft] = useState(null);
+  const [opened, setOpened] = useState(null);   // the reply as its editor opened: what Discard goes back to
+  const edit = (r) => { setOpened(r); setDraft(r); setErr(''); };
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState('');
   const [loadErr, setLoadErr] = useState('');
@@ -149,11 +151,9 @@ export default function TicketSavedRepliesSettings({ onChanged }) {
     ];
   }, [replies]);
 
-  // No desk role: the list call answers 403 and its message shows below -
-  // the server decides, not a flag that is still loading.
-  if (replies === null) return <LoadingState />;
-
+  const dirty = !!draft && !same(draft, opened);
   const save = async () => {
+    if (!draft || saving || !draft.title.trim() || isEmptyDoc(draft.body)) return false;
     setSaving(true); setErr('');
     try {
       const payload = { title: draft.title, body: draft.body, help_topic: draft.helpTopic, shared: draft.shared };
@@ -162,9 +162,22 @@ export default function TicketSavedRepliesSettings({ onChanged }) {
       setDraft(null);
       await load();
       onChanged?.();
-    } catch (e) { setErr(e?.message || 'Could not save the reply.'); }
+      return true;
+    } catch (e) { setErr(e?.message || 'Could not save the reply.'); return false; }
     finally { setSaving(false); }
   };
+  useGroupDirty(dirty, save);
+  useEffect(() => { onDirtyChange?.(dirty); }, [dirty, onDirtyChange]);
+  // Back to the list: a reply written and not saved is asked about first.
+  const leave = async () => {
+    if (dirty && !(await dialog.confirm('This reply has not been saved.', { title: 'Discard Your Changes?', confirmText: 'Discard', cancelText: 'Keep Editing', danger: true }))) return;
+    setDraft(null); setErr('');
+  };
+
+  // No desk role: the list call answers 403 and its message shows below -
+  // the server decides, not a flag that is still loading.
+  if (replies === null) return <LoadingState />;
+
   const remove = async (r) => {
     const ok = await dialog.confirm(`Delete the saved reply "${r.title}"?${r.shared ? ' Nobody on the desk will be able to use it.' : ''}`,
       { title: 'Delete Saved Reply', confirmText: 'Delete', danger: true });
@@ -178,8 +191,8 @@ export default function TicketSavedRepliesSettings({ onChanged }) {
   if (draft) {
     return (
       <div style={{ fontFamily: FONT, color: NX.ink, maxWidth: 820 }}>
-        <Editor draft={draft} setDraft={setDraft} canShare={access.canManageDesk} topics={topics} companies={companies}
-          onCancel={() => { setDraft(null); setErr(''); }} onSave={save} saving={saving} err={err} />
+        <Editor draft={draft} setDraft={setDraft} dirty={dirty} onDiscard={() => { setDraft(opened); setErr(''); }} canShare={access.canManageDesk} topics={topics} companies={companies}
+          onCancel={leave} onSave={save} saving={saving} err={err} />
       </div>
     );
   }
@@ -189,7 +202,7 @@ export default function TicketSavedRepliesSettings({ onChanged }) {
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4, flexWrap: 'wrap' }}>
         <MessageSquareText size={15} style={{ color: NX.dim }} />
         <div style={{ fontSize: 13, fontWeight: 700, flex: 1 }}>Saved Replies</div>
-        <button type="button" onClick={() => setDraft({ ...BLANK })} style={{ ...btn('primary'), display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+        <button type="button" onClick={() => edit({ ...BLANK })} style={{ ...btn('primary'), display: 'inline-flex', alignItems: 'center', gap: 6 }}>
           <Plus size={14} /> New Saved Reply
         </button>
       </div>
@@ -221,7 +234,7 @@ export default function TicketSavedRepliesSettings({ onChanged }) {
               {r.canEdit && (
                 <>
                   <button type="button" aria-label={`Edit ${r.title}`} title="Edit"
-                    onClick={() => setDraft({ id: r.id, title: r.title, body: r.body, helpTopic: r.helpTopic || '', shared: r.shared, companyId: r.companyId || '' })}
+                    onClick={() => edit({ id: r.id, title: r.title, body: r.body, helpTopic: r.helpTopic || '', shared: r.shared, companyId: r.companyId || '' })}
                     style={{ ...btn('ghost'), padding: 5 }}><Pencil size={14} /></button>
                   <button type="button" aria-label={`Delete ${r.title}`} title="Delete" onClick={() => remove(r)}
                     style={{ ...btn('ghost'), padding: 5, color: NX.redInk }}><Trash2 size={14} /></button>

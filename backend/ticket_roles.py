@@ -46,6 +46,12 @@ database is pinned to `explicit`. The choice is WRITTEN the first time, so a
 new customer's database stays `explicit` after its first ticket is raised.
 If the row is somehow missing at request time, the answer is `legacy` - the
 rule that never takes access away.
+
+Neil, 12/31/2026: only people with Tickets access work the desk. Under
+`legacy` 37 of 43 active staff were supervisors, most for a Tasks grant
+alone. `tickets_access_only_once` moved every database to `explicit`, once;
+an administrator may still choose otherwise in Settings. People without the
+grant keep their own tickets, and work one they are assigned.
 """
 import json
 from datetime import datetime, timezone
@@ -135,6 +141,25 @@ def seed_desk_access_mode(db: Session) -> str | None:
     mode = LEGACY if _existing_install(db) else EXPLICIT
     set_desk_access_mode(db, mode, "system")
     return mode
+
+
+TICKETS_ONLY_MARK = "tickets.desk_access_tickets_only_2026_12_31"
+
+
+def tickets_access_only_once(db: Session) -> bool:
+    """Startup, once (TICKETS_ONLY_MARK): a `legacy` desk becomes `explicit`
+    (Neil, 12/31/2026). True when it changed. Never again after that, so an
+    administrator who switches it back is left alone."""
+    if db.get(models.NexusSetting, TICKETS_ONLY_MARK):
+        return False
+    stamp = datetime.now(timezone.utc).isoformat()
+    db.add(models.NexusSetting(key=TICKETS_ONLY_MARK, value=stamp, updated_by="startup", updated_at=stamp))
+    changed = desk_access_mode(db) != EXPLICIT
+    if changed:
+        set_desk_access_mode(db, EXPLICIT, "system")   # commits the mark with it
+    else:
+        db.commit()
+    return changed
 
 
 # ── Roles ────────────────────────────────────────────────────────────────────

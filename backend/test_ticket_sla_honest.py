@@ -149,6 +149,18 @@ class HonestSlaTests(unittest.TestCase):
         self.assertEqual(S.parse(t.sla_due_at), T0 + h(27))
         self.assertEqual(S.parse(t.first_response_due_at), T0 + h(7))
 
+    def test_a_wait_that_ends_resolved_is_not_the_desks_time(self):
+        t = self.ticket(priority="urgent")
+        S.set_status(t, "in_progress", T0 + h(1))
+        S.set_status(t, "waiting_user", T0 + h(2))
+        S.set_status(t, "resolved", T0 + h(72))                    # straight from waiting
+        self.assertEqual(t.sla_paused_min, 70 * 60)
+        self.assertEqual(S.parse(t.sla_due_at), T0 + h(24 + 70))    # resolved at 72 h: met
+        self.assertEqual(t.sla_paused_at, S.iso(T0 + h(72)))        # the done pause starts here
+        S.set_status(t, "closed", T0 + h(90))                       # done to done: one pause
+        S.set_status(t, "reopened", T0 + h(100))
+        self.assertEqual(t.sla_paused_min, (70 + 28) * 60)
+
     def test_legacy_waiting_pauses_too_and_on_hold_does_not(self):
         t = self.ticket()
         S.set_status(t, "waiting", T0 + h(1))
@@ -416,6 +428,21 @@ class HonestSlaTests(unittest.TestCase):
         S.scan_breaches(self.db, T0 + h(5))
         self.assertEqual(len(self.bells("tadmin@greensglobal.com")), 1)
         self.assertEqual(self.bells(AGENT["email"]), [])   # an administrator, not paged
+
+    def test_a_cleared_breach_bell_comes_back_with_the_next_breach(self):
+        self.ticket(subject="Alpha")
+        S.scan_breaches(self.db, T0 + h(5))
+        bell = self.bells(AGENT["email"])[0]
+        bell.closed_by = bell.read_by = AGENT["email"]              # Clear, in the bell
+        self.db.commit()
+        self.ticket(subject="Bravo", created=T0 + h(1))
+        with patch("push.queue_bell") as pushed:
+            S.scan_breaches(self.db, T0 + h(5) + timedelta(minutes=30))
+        self.db.expire_all()
+        rows = self.bells(AGENT["email"])
+        self.assertEqual((len(rows), rows[0].closed_by, rows[0].read_by), (1, "", ""))
+        self.assertIn("Bravo", rows[0].body)
+        self.assertIn(AGENT["email"], [c.args[1].recipient for c in pushed.call_args_list])
 
     def test_none_while_paused_or_awaiting_approval(self):
         self.ticket(status="waiting_user")

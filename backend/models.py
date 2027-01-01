@@ -3703,6 +3703,9 @@ class TaskAttachment(Base):
     # from a dying asanausercontent.com/app.asana.com address: the pre-rescue
     # URL, kept for audit/rollback. Blank on every row the rescue never touched.
     original_asana_url = Column(String, default="")
+    # On a ticket: added with an internal note, or a repair's invoice - only
+    # people who read the ticket's internal notes see it (ticket_files.py).
+    internal = Column(Boolean, default=False)
     # File versions (Neil, Oct 22 2026). "Upload New Version" adds a row that
     # shares the first version's group: version_group = the FIRST version's id
     # ("" on that first row itself and on every row older than this feature -

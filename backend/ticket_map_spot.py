@@ -19,8 +19,8 @@ property's asset manager's bell, emails). This module only adds its SPOT:
                pages never read this table.
 
 Closed tickets drop off the map (the spot stays as the record). A private
-property stays private and the company wall applies, as on the maintenance
-layer (facility_maintenance_map.build_map).
+property stays private, a person's Asset Management limits hold and the
+tickets wall applies, as on the maintenance layer (facility_maintenance_map.build_map).
 """
 import json
 import math
@@ -156,7 +156,8 @@ def _photos(db: Session, ticket_ids: list) -> dict:
     if not ticket_ids:
         return out
     rows = (db.query(models.TaskAttachment)
-            .filter(models.TaskAttachment.task_id.in_(ticket_ids), models.TaskAttachment.kind == "image")
+            .filter(models.TaskAttachment.task_id.in_(ticket_ids), models.TaskAttachment.kind == "image",
+                    models.TaskAttachment.internal.isnot(True))   # never an internal note's
             .order_by(models.TaskAttachment.added_at.asc()).all())
     for a in rows:
         if not (a.url or "").strip():
@@ -188,30 +189,31 @@ def serialize(m, t, pics: dict | None = None) -> dict:
             "createdAt": m.created_at or t.created_at or ""}
 
 
-def _visible(db: Session, t, user: dict, scope) -> bool:
+def _visible(db: Session, t, user: dict, scope, allowed) -> bool:
     if t is None or (t.deleted_at or ""):
         return False
     if scope is not None and (t.company_id or "") not in scope:
         return False
     prop = db.get(models.PropertyAsset, t.property_asset_id) if t.property_asset_id else None
-    return prop is None or property_links.viewable(prop, user)
+    return prop is None or (property_links.viewable(prop, user) and property_links.in_scope(prop, allowed))
 
 
 def spots_for_model(db: Session, model_id: str, user: dict) -> dict:
     """{"property": {id, name} | None, "spots": [...open tickets' spots]}."""
-    import auth
+    import ticket_roles
     model = _model(model_id)
     prop = property_for_model(db, model_id, model)
-    if prop is not None and not property_links.viewable(prop, user):
+    allowed = property_links.asset_scope(db, user)
+    if prop is not None and not (property_links.viewable(prop, user) and property_links.in_scope(prop, allowed)):
         return {"property": None, "spots": []}
     rows = (db.query(models.SiteModelMarkup)
             .filter(models.SiteModelMarkup.property_id == model_id, models.SiteModelMarkup.ticket_id != "").all())
     tickets = {t.id: t for t in db.query(models.TaskTicket)
                .filter(models.TaskTicket.id.in_([r.ticket_id for r in rows]))
                .filter(models.TaskTicket.status.notin_(property_links.CLOSED_STATES)).all()} if rows else {}
-    scope = auth.company_scope(user, db)
+    scope = ticket_roles.company_scope(user, db)
     keep = [(m, tickets.get(m.ticket_id)) for m in rows]
-    keep = [(m, t) for m, t in keep if _visible(db, t, user, scope)]
+    keep = [(m, t) for m, t in keep if _visible(db, t, user, scope, allowed)]
     pics = _photos(db, [t.id for _, t in keep])
     spots = [serialize(m, t, pics.get(t.id)) for m, t in keep]
     spots.sort(key=lambda s: s["createdAt"], reverse=True)

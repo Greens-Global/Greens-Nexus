@@ -43,6 +43,7 @@ import { uploadTicketEvidence } from './evidenceUpload';
 import { PropertySelect } from './PropertySelect';
 import { useTicketProperties, propertyLabel, groupTakesProperty, isBuildingGroup } from './propertyMeta';
 import CreateModeTabs from './CreateModeTabs';
+import { dropDraft } from './recordingDraft';
 import { dialog } from '../ui/dialog';
 import DictateButton from '../components/DictateButton';
 import VoiceNoteButton from '../components/VoiceNoteButton';
@@ -79,7 +80,10 @@ const revive = (lines) => (lines || []).map((l) => ({ ...blankLine(), ...l, key:
 // A field's mic types where that field's cursor is (the boxes live in a ref map per line).
 const fieldRef = (map, key) => ({ get current() { return map.current[key] || null; } });
 
-export default function PropertyWalkthrough({ onClose, property = null, onDone = null, onSingle = null }) {
+export default function PropertyWalkthrough({ onClose: close, property = null, onDone = null, onSingle = null }) {
+  // Closed without going back to Create a Ticket: what that tab had stashed
+  // goes too, or it came back in the next ticket form opened anywhere.
+  const onClose = () => { if (onSingle) dropDraft(); close(); };
   useTicketConfig();                                     // help topics + type switches from the server
   const isMobile = useIsMobile();
   const { properties } = useTicketProperties();

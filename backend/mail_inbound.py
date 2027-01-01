@@ -21,6 +21,7 @@ Synchronous throughout - both drains run in a worker thread (asyncio.to_thread),
 never on the event loop.
 """
 import re
+import time
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 
@@ -67,6 +68,13 @@ LOGO_MAX_BYTES = 10 * 1024
 
 _folder_cache: dict[str, str] = {}
 
+# Messages Graph would not let a drain read or file, and when to look again:
+# {(mailbox, id): (tries, time.monotonic())}. They stay unread, so without
+# this 25 of them would fill every batch and no new mail would be read. Per
+# process: after a restart they are simply tried again.
+_held: dict[tuple, tuple] = {}
+_HOLD_MAX_SEC = 3600
+
 
 # ── Graph ────────────────────────────────────────────────────────────────────
 def _hdrs() -> dict:
@@ -85,10 +93,26 @@ def list_unread(mailbox: str, top: int = BATCH) -> list[dict]:
     """Unread messages in the inbox, ids only - the body of each is fetched
     separately (see MSG_FIELDS). No $orderby: Graph rejects some
     filter+orderby combinations on messages outright, and within one batch the
-    order does not matter."""
+    order does not matter. A message on hold (hold) is read past."""
+    now = time.monotonic()
+    mine = [k for k in _held if k[0] == mailbox]
+    ask = min(top + len(mine), 500)
     data = _get(f"{GRAPH}/users/{mailbox}/mailFolders/inbox/messages",
-                {"$filter": "isRead eq false", "$top": top, "$select": "id"})
-    return data.get("value", []) or []
+                {"$filter": "isRead eq false", "$top": ask, "$select": "id"})
+    rows = data.get("value", []) or []
+    if len(rows) < ask:   # the whole inbox: one no longer there was dealt with by hand
+        there = {r.get("id") for r in rows}
+        for k in mine:
+            if k[1] not in there:
+                _held.pop(k, None)
+    waiting = {k[1] for k in mine if k in _held and _held[k][1] > now}
+    return [r for r in rows if r.get("id") not in waiting][:top]
+
+
+def hold(mailbox: str, msg_id: str) -> None:
+    """Leave this message alone for a while: 5 minutes, doubling to an hour."""
+    tries = _held.get((mailbox, msg_id), (0, 0))[0] + 1
+    _held[(mailbox, msg_id)] = (tries, time.monotonic() + min(_HOLD_MAX_SEC, 300 * 2 ** min(tries - 1, 8)))
 
 
 def get_message(mailbox: str, msg_id: str) -> dict:
@@ -169,12 +193,22 @@ def processed_folder_id(mailbox: str) -> str:
 def mark_handled(mailbox: str, msg_id: str, tag: str = "task-inbound") -> None:
     """Read + filed. Called only after the outcome is committed, so a crash
     before this leaves the message unread and it is simply seen again - which
-    the internet_message_id unique index then turns into a no-op."""
-    httpx.patch(f"{GRAPH}/users/{mailbox}/messages/{msg_id}", headers=_hdrs(),
-                json={"isRead": True}, timeout=20)
+    the internet_message_id unique index then turns into a no-op. Raises when
+    Graph will not mark it read; it is then on hold, not read every minute."""
     try:
-        httpx.post(f"{GRAPH}/users/{mailbox}/messages/{msg_id}/move", headers=_hdrs(),
-                   json={"destinationId": processed_folder_id(mailbox)}, timeout=20)
+        r = httpx.patch(f"{GRAPH}/users/{mailbox}/messages/{msg_id}", headers=_hdrs(),
+                        json={"isRead": True}, timeout=20)
+        if not r.is_success:
+            raise RuntimeError(f"Graph mark-read {r.status_code}: {r.text[:200]}")
+    except Exception:
+        hold(mailbox, msg_id)
+        raise
+    _held.pop((mailbox, msg_id), None)
+    try:
+        r = httpx.post(f"{GRAPH}/users/{mailbox}/messages/{msg_id}/move", headers=_hdrs(),
+                       json={"destinationId": processed_folder_id(mailbox)}, timeout=20)
+        if not r.is_success:
+            raise RuntimeError(f"Graph move {r.status_code}: {r.text[:200]}")
     except Exception as e:
         # Read but unfiled is a cosmetic failure - it must not make the drain
         # re-process a message it has already acted on.

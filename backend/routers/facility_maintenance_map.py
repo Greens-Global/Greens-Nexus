@@ -64,8 +64,8 @@ def build_map(db: Session, facility_id: str, user: dict) -> dict:
         u = " ".join(str(u or "").split())
         return unit_names.get(u.lower(), u)
 
-    import auth
-    scope = auth.company_scope(user, db)
+    import ticket_roles
+    scope = ticket_roles.company_scope(user, db)
     tickets = (db.query(models.TaskTicket)
                .filter(models.TaskTicket.property_asset_id.in_(ids))
                .filter(models.TaskTicket.status.notin_(property_links.CLOSED_STATES)).all())

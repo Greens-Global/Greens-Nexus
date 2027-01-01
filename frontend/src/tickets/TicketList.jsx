@@ -1,6 +1,6 @@
 // TicketList - split out of TicketsView.jsx (Oct 2026); the code below
 // moved verbatim, see TicketsView.jsx for the module overview.
-import { Fragment, memo, useEffect, useRef, useState } from 'react';
+import { cloneElement, memo, useEffect, useRef, useState } from 'react';
 import { Link2, CheckCircle2, Clock, ArrowUp, ArrowDown, ArrowUpDown, ChevronDown, Check } from 'lucide-react';
 import { NX, FONT, btn, PRIORITY_META } from '../tasks/theme';
 import { Avatar, PriorityChip, UnassignedAvatar, SelectMenu } from '../tasks/components';
@@ -20,6 +20,7 @@ import { LatestCommentPreview, commentAgo } from './LatestComment';
 import { TicketAssignSheet } from './TicketAssignSheet';
 import { statusOptions, priorityOptions, ticketRights } from './ticketViewShared';
 import { ApprovalChip } from './TicketApproval';
+import SortButton, { ariaSort } from './SortButton';
 
 // Column header for the desktop list view - driven by TICKET_COLUMNS/cols so
 // widths, labels and sort keys stay in one place. Each movable cell is
@@ -48,24 +49,24 @@ function TicketListHeader({ cols, widths, startResize, resetWidth, autofitWidth,
     // header 16px below the scroller's true top edge, leaving a gap the
     // still-scrolling row directly above it could show through (Pranshu, Sep
     // 9 2026 - "header column overlapping"). -16 pins it flush instead.
-    <div style={{ position: 'sticky', top: -16, zIndex: 3, display: 'grid', gridTemplateColumns: 'var(--nx-grid)', alignItems: 'stretch', padding: '9px 0', background: NX.surface2, borderBottom: `1px solid ${NX.border}` }}>
+    <div role="row" style={{ position: 'sticky', top: -16, zIndex: 3, display: 'grid', gridTemplateColumns: 'var(--nx-grid)', alignItems: 'stretch', padding: '9px 0', background: NX.surface2, borderBottom: `1px solid ${NX.border}` }}>
       {cols.map((col) => {
         if (col.key === 'checkbox') {
           return (
-            <div key="checkbox" style={{ ...headCell, justifyContent: 'center' }}>
-              <input ref={selectAllRef} type="checkbox" checked={!!allSelected} onChange={onToggleSelectAll}
+            <div key="checkbox" role="columnheader" style={{ ...headCell, justifyContent: 'center' }}>
+              <input ref={selectAllRef} type="checkbox" checked={!!allSelected} onChange={onToggleSelectAll} aria-label="Select all tickets"
                 title={allSelected ? 'Deselect all' : 'Select all'} style={{ cursor: 'pointer', width: 15, height: 15, margin: 0, accentColor: NX.blue }} />
             </div>
           );
         }
         // type/resolved are fixed, label-less structure columns - a blank cell
         // keeps the grid template in step without offering anything to drag/sort.
-        if (col.fixed) return <div key={col.key} style={headCell} />;
+        if (col.fixed) return <div key={col.key} role="columnheader" aria-label={col.key === 'type' ? 'Type' : 'Resolved'} style={headCell} />;
         const drag = dragProps(col.key, true);
         const active = sort.key === col.key;
         const SortIcon = active ? (sort.dir === 'asc' ? ArrowUp : ArrowDown) : ArrowUpDown;
         return (
-          <div key={col.key} {...drag} onClick={() => onSort(col.key)} title={`Sort by ${col.label}`}
+          <div key={col.key} role="columnheader" aria-sort={ariaSort(active, sort.dir)} {...drag} onClick={() => onSort(col.key)} title={`Sort by ${col.label}`}
             style={{
               ...headCell, cursor: 'pointer', userSelect: 'none',
               // The column being dragged fades; the one it would land on shows
@@ -74,12 +75,14 @@ function TicketListHeader({ cols, widths, startResize, resetWidth, autofitWidth,
               opacity: drag['data-dragging'] ? 0.4 : 1,
               boxShadow: drag['data-dropping'] ? `inset 2px 0 0 ${NX.blue}` : 'none',
             }}>
+            <SortButton style={{ gap: 0 }}>
             <span style={{
               // Title Case as typed, never capitals (Neil, 11/17/2026).
               flex: 1, minWidth: 0, fontFamily: FONT, fontSize: 12, fontWeight: 600, color: active ? NX.ink : NX.dim,
               overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
             }}>{col.label}</span>
             <SortIcon size={11} style={{ flexShrink: 0, marginLeft: 4, opacity: active ? 1 : 0.4 }} />
+            </SortButton>
             {/* The elastic Title has no px width until someone drags it - the
                 drag starts from the width it is actually drawn at. */}
             <ColResizer onMouseDown={(e) => startResize(col.key, widths[col.key] ?? col.width ?? e.currentTarget.parentElement.getBoundingClientRect().width)(e)}
@@ -99,21 +102,37 @@ function TicketListHeader({ cols, widths, startResize, resetWidth, autofitWidth,
 // enforces for these exact fields (see TicketRow below) - this is UI
 // convenience only, the backend's _ticket_edit_scope is the real boundary
 // regardless, same as everywhere else in this file.
-function InlineTicketSelect({ value, options, onChange, editable, meta, children }) {
+function InlineTicketSelect({ name, value, options, onChange, editable, meta, children }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const anchorRef = useRef(null);
   if (!editable) return children;
-  const pick = (id) => {
+  const pick = (id, byKey) => {
     setOpen(false);
+    if (byKey) anchorRef.current?.focus();
     if (id === value || busy) return;
     setBusy(true);
     onChange(id).catch((e) => appDialog.alert(`Could not update: ${e.message || e}`)).finally(() => setBusy(false));
   };
+  // ↑ ↓ walk the open list; Enter is the option's own press, Escape SelectMenu's.
+  const onMenuKey = (e) => {
+    if (e.key === 'Tab') { setOpen(false); return; }
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    e.preventDefault();
+    const rows = [...e.currentTarget.querySelectorAll('[role="option"]')];
+    const at = rows.indexOf(document.activeElement) + (e.key === 'ArrowDown' ? 1 : -1);
+    rows[Math.min(rows.length - 1, Math.max(0, at))]?.focus();
+  };
+  const valueLabel = (options.find(([id]) => id === value) || [])[1] || value;
   return (
-    <div ref={anchorRef} onClick={(e) => { e.stopPropagation(); if (!busy) setOpen((o) => !o); }}
-      style={{ display: 'flex', alignItems: 'center', minWidth: 0, width: '100%', height: '100%', cursor: busy ? 'wait' : 'pointer', opacity: busy ? 0.65 : 1 }}>
-      {children}
+    <>
+      <button ref={anchorRef} type="button" aria-haspopup="listbox" aria-expanded={open} aria-busy={busy || undefined}
+        aria-label={`${name}: ${valueLabel}. Change`}
+        onClick={(e) => { e.stopPropagation(); if (!busy) setOpen((o) => !o); }}
+        style={{ display: 'flex', alignItems: 'center', minWidth: 0, width: '100%', height: '100%', padding: 0, border: 0, background: 'none',
+          font: 'inherit', letterSpacing: 'inherit', color: 'inherit', textAlign: 'left', outlineOffset: -2, cursor: busy ? 'wait' : 'pointer', opacity: busy ? 0.65 : 1 }}>
+        {children}
+      </button>
       {open && (
         // Portaled to document.body (SelectMenu, position:fixed off the anchor's
         // own rect) rather than absolutely positioned inside this cell - the
@@ -123,23 +142,26 @@ function InlineTicketSelect({ value, options, onChange, editable, meta, children
         // visible/display:block, and still never painted (Pranshu, Sep 9 2026 -
         // reported as "clicking State/Priority does nothing").
         <SelectMenu anchorRef={anchorRef} onClose={() => setOpen(false)} minWidth={170}>
+          <div role="listbox" aria-label={name} onKeyDown={onMenuKey} onClick={(e) => e.stopPropagation()}>
           {options.map(([id, optLabel]) => {
             const m = meta[id] || {};
             const selected = id === value;
             return (
-              <div key={id} onClick={(e) => { e.stopPropagation(); pick(id); }}
-                style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '7px 9px', fontSize: 13, borderRadius: 6, cursor: 'pointer', color: NX.ink, background: selected ? NX.hover : 'transparent' }}
+              <button key={id} type="button" role="option" aria-selected={selected} autoFocus={selected}
+                onClick={(e) => { e.stopPropagation(); pick(id, e.detail === 0); }}
+                style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', boxSizing: 'border-box', border: 0, textAlign: 'left', fontFamily: FONT, outlineOffset: -2, padding: '7px 9px', fontSize: 13, borderRadius: 6, cursor: 'pointer', color: NX.ink, background: selected ? NX.hover : 'transparent' }}
                 onMouseEnter={(e) => { e.currentTarget.style.background = NX.hover; }}
                 onMouseLeave={(e) => { e.currentTarget.style.background = selected ? NX.hover : 'transparent'; }}>
                 <span style={{ width: 8, height: 8, borderRadius: '50%', background: m.color || NX.dim, flexShrink: 0 }} />
                 <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{optLabel}</span>
                 {selected && <Check size={13} style={{ color: NX.blueInk, flexShrink: 0 }} />}
-              </div>
+              </button>
             );
           })}
+          </div>
         </SelectMenu>
       )}
-    </div>
+    </>
   );
 }
 
@@ -151,10 +173,12 @@ function InlineTicketSelect({ value, options, onChange, editable, meta, children
 // Memoized, with id-taking callbacks (onOpen(id, tab), onToggle(id)) that
 // TicketsView keeps stable - so ticking one checkbox or typing in the search
 // box re-renders the rows that changed, not all of them.
+// `now` is the desk's minute clock: an unchanged ticket keeps its object, so
+// without it "Reply due in 59m" stood still for hours (12/31/2026 review).
 // `focused` (10/31/2026): the keyboard highlight (↑ ↓ on the desk, see
 // useListKeys.js) - drawn as a brand ring (.nx-row-hover[data-focused] in
 // style.css) and scrolled into view, never a selection and never the open row.
-const TicketRow = memo(function TicketRow({ t, nameOf, hrDeptName, companyName, myEmail, privileged, updateTicket, onOpen, people, checked, onToggle, cols, band = false, mobile = false, focused = false }) {
+const TicketRow = memo(function TicketRow({ t, nameOf, hrDeptName, companyName, myEmail, privileged, updateTicket, onOpen, people, checked, onToggle, cols, band = false, mobile = false, focused = false, now }) {
   const isMobile = !!mobile || !Array.isArray(cols);
   const rowRef = useRef(null);
   // The highlighted row takes real focus (preventScroll: scrollIntoView
@@ -178,7 +202,7 @@ const TicketRow = memo(function TicketRow({ t, nameOf, hrDeptName, companyName, 
   const cell = { minWidth: 0, minHeight: TICKET_ROW_H, display: 'flex', alignItems: 'center', padding: '0 12px', borderRight: `1px solid ${NX.border2}`, boxSizing: 'border-box' };
   // Whichever SLA clock bites next, in words (ticketMeta.nextClock): red
   // only when overdue, amber inside the at-risk window, slate while paused.
-  const clock = nextClock(t);
+  const clock = nextClock(t, now);
   const clockM = NEXT_CLOCK_META[clock.state] || null;
   const approvalM = t.approvalStatus === 'pending' ? APPROVAL_META.pending : null;
   // "Needs a Comment" only when someone owes it (desk re-cut, 10/31/2026):
@@ -297,7 +321,7 @@ const TicketRow = memo(function TicketRow({ t, nameOf, hrDeptName, companyName, 
     checkbox: (
       <div style={{ ...cell, justifyContent: 'center' }} onClick={(e) => e.stopPropagation()}>
         <input type="checkbox" checked={!!checked} onChange={toggle}
-          title="Select" style={{ cursor: 'pointer', width: 15, height: 15, margin: 0, accentColor: NX.blue }} />
+          title="Select" aria-label={`Select ${ticketNoShort(t.code) || 'ticket'}`} style={{ cursor: 'pointer', width: 15, height: 15, margin: 0, accentColor: NX.blue }} />
       </div>
     ),
     type: (
@@ -330,7 +354,7 @@ const TicketRow = memo(function TicketRow({ t, nameOf, hrDeptName, companyName, 
     // InlineTicketSelect so clicking offers a dropdown right there - no drawer.
     state: (
       <div style={{ ...cell, overflow: 'hidden' }} title={approvalM ? `${stateM.label} · awaiting approval` : stateM.label}>
-        <InlineTicketSelect value={t.status} options={statusOptions()} meta={TICKET_STATUS_META} editable={canEditStatus}
+        <InlineTicketSelect name="Status" value={t.status} options={statusOptions()} meta={TICKET_STATUS_META} editable={canEditStatus}
           onChange={(v) => updateTicket(t.id, { status: v })}>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minWidth: 0, maxWidth: '100%' }}>
             <StatusLabel className="nx-label-flat" label={stateM.label} color={stateM.color} />
@@ -341,7 +365,7 @@ const TicketRow = memo(function TicketRow({ t, nameOf, hrDeptName, companyName, 
     ),
     priority: (
       <div style={{ ...cell, overflow: 'hidden' }} title={priM.label}>
-        <InlineTicketSelect value={t.priority} options={priorityOptions()} meta={PRIORITY_META} editable={canWorking}
+        <InlineTicketSelect name="Priority" value={t.priority} options={priorityOptions()} meta={PRIORITY_META} editable={canWorking}
           onChange={(v) => updateTicket(t.id, { priority: v })}>
           <PrioritySignal priority={t.priority} title={priM.label} />
         </InlineTicketSelect>
@@ -366,7 +390,7 @@ const TicketRow = memo(function TicketRow({ t, nameOf, hrDeptName, companyName, 
       const at = t.modifiedAt || t.createdAt || '';
       return (
         <div style={{ ...cell, justifyContent: 'flex-start', overflow: 'hidden' }} title={at ? `Updated ${fmtMoment(at)}` : ''}>
-          <span style={{ fontSize: 12, color: NX.dim, textAlign: 'left', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{at ? commentAgo(at) : '-'}</span>
+          <span style={{ fontSize: 12, color: NX.dim, textAlign: 'left', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{at ? commentAgo(at, now) : '-'}</span>
         </div>
       );
     })(),
@@ -422,11 +446,11 @@ const TicketRow = memo(function TicketRow({ t, nameOf, hrDeptName, companyName, 
   };
 
   return (
-    <div ref={rowRef} onClick={open} className="nx-row-hover" data-selected={checked ? 'true' : undefined} data-focused={focused ? 'true' : undefined} aria-current={focused ? 'true' : undefined} tabIndex={focused ? -1 : undefined} style={{
+    <div ref={rowRef} role="row" onClick={open} className="nx-row-hover" data-selected={checked ? 'true' : undefined} data-focused={focused ? 'true' : undefined} aria-current={focused ? 'true' : undefined} tabIndex={focused ? -1 : undefined} style={{
       display: 'grid', gridTemplateColumns: 'var(--nx-grid)', alignItems: 'stretch',
       borderBottom: `1px solid ${NX.border}`, cursor: 'pointer', background: rowBg,
     }}>
-      {cols.map((c) => <Fragment key={c.key}>{cells[c.key]}</Fragment>)}
+      {cols.map((c) => cloneElement(cells[c.key], { key: c.key, role: 'cell' }))}
     </div>
   );
 });

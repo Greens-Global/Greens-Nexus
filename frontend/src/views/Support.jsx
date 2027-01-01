@@ -37,8 +37,11 @@ import { LatestCommentPreview } from '../tickets/LatestComment';
 import { StatusLabel } from '../components/StatusLabel';
 import { registerTour } from '../lib/tours';
 import { useActionCounts, tabCount } from '../lib/useActionCounts';
+import { peekDraft } from '../tickets/recordingDraft';
+import SortButton, { ariaSort } from '../tickets/SortButton';
 import { confirmSwitchTicket } from '../tickets/drawerGuard';
 import { useIsMobile } from '../lib/useIsMobile';
+import { pollWhileVisible } from '../lib/pollWhileVisible';
 // Help Center additions (Oct 2026): the search bar with Ask Nexus, "How Do I..." (was "I Need
 // To..."), Known Issues and "Expect a reply by" - each its own file in support/.
 import HelpCenterSearch from '../support/HelpCenterSearch';
@@ -315,6 +318,9 @@ export default function Support({ activeSub, onSubChange }) {
   const setTab = (key) => onSubChange?.(key === 'help' ? null : key);
   const [submitting, setSubmitting] = useState(false);
   const [walking, setWalking] = useState(false);
+  // A recording that ended on another screen comes back to the ticket form,
+  // as on the desk (TicketsView).
+  useEffect(() => { if (peekDraft()?.resume) setSubmitting(true); }, []);
   // A phone: the ticket list becomes cards, the tabs a full-width switch, the
   // option tiles a compact 2 x 2 grid (style.css, .support-grid).
   const isPhone = useIsMobile('(max-width: 600px)');
@@ -480,12 +486,15 @@ export default function Support({ activeSub, onSubChange }) {
   // whatever was last shown (or none) - never an empty list that reads as
   // "nothing open" - and says so, with Retry.
   const loadSeq = useRef(0);
-  const load = useCallback(() => {
+  const lastLoad = useRef(0);
+  const fetchMine = useCallback((quiet) => {
     const seq = ++loadSeq.current;
+    lastLoad.current = Date.now();
     api.getMyTickets()
       .then((rows) => { if (seq === loadSeq.current) { setTickets(rows || []); setError(''); } })
-      .catch((e) => { if (seq === loadSeq.current) setError(e.message || 'Could not load your tickets.'); });
+      .catch((e) => { if (seq === loadSeq.current && !quiet) setError(e.message || 'Could not load your tickets.'); });
   }, []);
+  const load = useCallback(() => fetchMine(false), [fetchMine]);
 
   useEffect(load, [load]);
   // A ticket created anywhere (the Help panel, Batch Create, the Tickets module).
@@ -493,6 +502,15 @@ export default function Support({ activeSub, onSubChange }) {
     window.addEventListener('nexus:tickets-changed', load);
     return () => window.removeEventListener('nexus:tickets-changed', load);
   }, [load]);
+  // A reply from the desk shows without a reload: every two minutes, and on
+  // coming back to the tab. Quiet - one that fails leaves the list as it is.
+  useEffect(() => {
+    const again = () => fetchMine(true);
+    const onBack = () => { if (document.visibilityState === 'visible' && Date.now() - lastLoad.current > 15000) again(); };
+    const stop = pollWhileVisible(again, 120000);
+    document.addEventListener('visibilitychange', onBack);
+    return () => { stop(); document.removeEventListener('visibilitychange', onBack); };
+  }, [fetchMine]);
   useEffect(() => setPage(1), [search]);
 
   // Neil, Oct 13 2026: "anything to do with support or learning is right
@@ -707,7 +725,7 @@ export default function Support({ activeSub, onSubChange }) {
         ) : (
           <>
             {/* Same grid-list DNA as the Ticket module's own table (TicketsView
-                TicketListHeader/TicketRow) - uppercase sortable headers, a
+                TicketListHeader/TicketRow) - sortable headers, a
                 solid status fill, one border per row, drag-to-resize handles.
                 The unread dot and the edit pencil sit in a gutter OUTSIDE the
                 table on the left (Neil, Sep 30), so they never push a column
@@ -809,22 +827,24 @@ export default function Support({ activeSub, onSubChange }) {
             <div style={{ overflowX: 'clip' }}>
               <div style={{ display: 'grid', gridTemplateColumns: `${gutterW}px minmax(0,1fr)`, alignItems: 'stretch', fontFamily: FONT }}>
                 <div />
-                <div ref={wrapRef} style={{ '--nx-grid': gridTemplate, display: 'grid', gridTemplateColumns: 'var(--nx-grid)', minWidth: 0, background: NX.surface2, border: `1px solid ${NX.border}`, borderRadius: '10px 10px 0 0' }}>
+                <div ref={wrapRef} role="row" style={{ '--nx-grid': gridTemplate, display: 'grid', gridTemplateColumns: 'var(--nx-grid)', minWidth: 0, background: NX.surface2, border: `1px solid ${NX.border}`, borderRadius: '10px 10px 0 0' }}>
                   {cols.map((col, i) => {
                     const active = effSort.key === col.key;
                     const SortIcon = active ? (effSort.dir === 'asc' ? ArrowUp : ArrowDown) : ArrowUpDown;
                     const lastCol = i === cols.length - 1 && !actionsCol;
                     return (
-                      <div key={col.key} onClick={() => onSort(col.key)} title={`Sort by ${col.label}`}
+                      <div key={col.key} role="columnheader" aria-sort={ariaSort(active, effSort.dir)} onClick={() => onSort(col.key)} title={`Sort by ${col.label}`}
                         style={{ position: 'relative', display: 'flex', alignItems: 'center', gap: 4, minHeight: 34, padding: '0 10px', cursor: 'pointer', userSelect: 'none', borderRight: lastCol ? 'none' : `1px solid ${NX.border2}`, boxSizing: 'border-box', minWidth: 0 }}>
-                        <span style={{ flex: 1, minWidth: 0, fontSize: 11, fontWeight: 700, color: NX.ink, textTransform: 'uppercase', letterSpacing: '0.04em', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{col.label}</span>
+                        <SortButton>
+                        <span style={{ flex: 1, minWidth: 0, fontSize: 12, fontWeight: 600, color: active ? NX.ink : NX.dim, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{col.label}</span>
                         <SortIcon size={11} style={{ flexShrink: 0, opacity: active ? 1 : 0.4 }} />
+                        </SortButton>
                         {tier === 'full' && <ColResizer onMouseDown={startResize(col.key, widths[col.key] ?? col.width)} onReset={() => resetWidth(col.key)} onAutofit={() => autofitWidth(col.key)} />}
                       </div>
                     );
                   })}
                   {actionsCol && (
-                    <div style={{ display: 'flex', alignItems: 'center', minHeight: 34, padding: '0 10px', boxSizing: 'border-box', fontSize: 11, fontWeight: 700, color: NX.ink, textTransform: 'uppercase', letterSpacing: '0.04em', userSelect: 'none' }}>
+                    <div role="columnheader" style={{ display: 'flex', alignItems: 'center', minHeight: 34, padding: '0 10px', boxSizing: 'border-box', fontSize: 12, fontWeight: 600, color: NX.dim, userSelect: 'none' }}>
                       Actions
                     </div>
                   )}
@@ -979,12 +999,12 @@ export default function Support({ activeSub, onSubChange }) {
                 <span style={{ fontSize: 12, color: NX.dim }}>
                   {(pageSafe - 1) * SUPPORT_PAGE_SIZE + 1}-{Math.min(pageSafe * SUPPORT_PAGE_SIZE, sorted.length)} of {sorted.length}
                 </span>
-                <button type="button" onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={pageSafe <= 1}
+                <button type="button" onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={pageSafe <= 1} aria-label="Previous page"
                   style={{ display: 'flex', alignItems: 'center', border: `1px solid ${NX.border}`, borderRadius: 7, background: NX.surface, padding: '5px 8px', cursor: pageSafe <= 1 ? 'default' : 'pointer', opacity: pageSafe <= 1 ? 0.4 : 1 }}>
                   <ChevronLeft size={14} />
                 </button>
                 <span style={{ fontSize: 12, color: NX.ink, fontWeight: 600 }}>Page {pageSafe} of {pageCount}</span>
-                <button type="button" onClick={() => setPage((p) => Math.min(pageCount, p + 1))} disabled={pageSafe >= pageCount}
+                <button type="button" onClick={() => setPage((p) => Math.min(pageCount, p + 1))} disabled={pageSafe >= pageCount} aria-label="Next page"
                   style={{ display: 'flex', alignItems: 'center', border: `1px solid ${NX.border}`, borderRadius: 7, background: NX.surface, padding: '5px 8px', cursor: pageSafe >= pageCount ? 'default' : 'pointer', opacity: pageSafe >= pageCount ? 0.4 : 1 }}>
                   <ChevronRight size={14} />
                 </button>

@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 import cache
 import models
+import ticket_roles
 from database import get_db
 from routers import my_work
 import auth
@@ -364,6 +365,7 @@ def insights(user: dict = Depends(auth.require_level_or_module(2, "bi", "viewer"
         # fix, Sep 14 - it queried Task rows with no wall and no subtask/section
         # exclusion, which both inflated its counts past the real ones).
         _cscope = auth.company_scope(user, db)
+        _tscope = ticket_roles.company_scope(user, db)   # the Tickets desk's own wall
         modules: list = []
 
         def tasks_block():
@@ -439,8 +441,8 @@ def insights(user: dict = Depends(auth.require_level_or_module(2, "bi", "viewer"
 
         def tickets_block():
             live = db.query(M.TaskTicket)
-            if _cscope is not None:
-                live = live.filter(M.TaskTicket.company_id.in_(_cscope))
+            if _tscope is not None:
+                live = live.filter(M.TaskTicket.company_id.in_(_tscope))
             closed_states = ["resolved", "closed"]
             open_q = live.filter(M.TaskTicket.status.notin_(closed_states))
             open_count = open_q.count()
@@ -750,7 +752,8 @@ def insights(user: dict = Depends(auth.require_level_or_module(2, "bi", "viewer"
     # (tasks, tickets, requisitions, inventory, forms, construction) reads
     # auth.company_scope, so viewers with the same scope share one entry and a
     # viewer in another company never gets the first loader's numbers.
-    key = (auth.scope_key(auth.company_scope(user, db)),)
+    # Tickets have a wall of their own (an Administrator passes it).
+    key = (auth.scope_key(auth.company_scope(user, db)), auth.scope_key(ticket_roles.company_scope(user, db)))
     out = cache.dashboard_insights.get_or_load(key, _compute)
     return {**out, "at": _now()}
 
@@ -849,8 +852,9 @@ def insights_drilldown(module: str, metric: str, user: dict = Depends(auth.requi
     if module == "tickets":
         import ticket_sla as _ticket_sla
         q = db.query(M.TaskTicket)
-        if _cscope is not None:
-            q = q.filter(M.TaskTicket.company_id.in_(_cscope))
+        _tscope = ticket_roles.company_scope(user, db)
+        if _tscope is not None:
+            q = q.filter(M.TaskTicket.company_id.in_(_tscope))
         closed_states = ("resolved", "closed")
         pred = {
             "open": lambda t: t.status not in closed_states,

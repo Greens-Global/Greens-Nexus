@@ -12,13 +12,13 @@ import { formatNumber, formatMoney, formatDate, daysUntil, currentUser, toNumber
 import { buildingSize } from './sizes.js';
 import { formatDateLong } from '../../lib/datetime';
 import { formatPhone } from '../../lib/phone';
+import { toCsv } from '../../operations/csv';
 import { pushToast } from '../components/shared/ToastHost.jsx';
 
-/** Escape a single CSV field: wraps in quotes (doubling any embedded quotes) if it contains a
- *  comma, quote, or newline. */
+/** One CSV field, by Operations' writer: quoted when it must be, and text a spreadsheet would
+ *  run as a formula defused. A lone "-" is this module's "nothing here", not a formula. */
 export function nexusCsvEsc(v) {
-  v = v == null ? '' : String(v);
-  return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+  return v === '-' ? v : toCsv([v], []);
 }
 
 /** Parse CSV text into rows of string cells. Handles quoted fields (with "" escaping), \r\n or

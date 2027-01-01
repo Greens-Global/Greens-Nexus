@@ -166,10 +166,12 @@ class TicketAccessTests(unittest.TestCase):
         from the requester - so the requester must not be able to write one."""
         body = T.TicketCommentBody(body="please hurry", internal=True)
 
-        T.add_ticket_comment(self.mine.id, body, BackgroundTasks(), user=EMPLOYEE, db=self.db)
-
-        c = self.db.query(models.TaskComment).filter_by(task_id=self.mine.id).one()
-        self.assertFalse(c.internal)
+        with self.assertRaises(HTTPException) as e:
+            T.add_ticket_comment(self.mine.id, body, BackgroundTasks(), user=EMPLOYEE, db=self.db)
+        self.assertEqual(e.exception.status_code, 403)
+        self.db.rollback()
+        # Nor is it posted as a public reply instead (12/31/2026).
+        self.assertEqual(self.db.query(models.TaskComment).filter_by(task_id=self.mine.id).count(), 0)
 
     # ── escalate: requester/assignee-only, not desk-gated (Sep 8 2026 - it's
     #    a distress flare to the department head, not a desk action) ─────────

@@ -1395,7 +1395,8 @@ def _ticket_approvals(db: Session, user: dict, ctx: dict) -> list:
     from ticket_code import display_number
     me = _me(user)
     T = models.TaskTicket
-    rows = (db.query(T).filter(T.approval_status == "pending", func.lower(T.approver_email) == me)
+    rows = (db.query(T).filter(T.approval_status == "pending", func.lower(T.approver_email) == me,
+                               T.status.notin_(("resolved", "closed")))   # the requester no longer needs it
             .order_by(T.created_at).all())
     if not rows:
         return []

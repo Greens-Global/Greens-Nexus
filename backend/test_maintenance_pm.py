@@ -344,11 +344,11 @@ class PreventiveTests(unittest.TestCase):
         tid = self._tickets(sid)[0].id
         MW.start_work(tid, BackgroundTasks(), user=TECH_USER, db=self.db)
         self.assertEqual(self.db.get(models.TaskTicket, tid).status, "in_progress")
-        MW.tick(tid, MW.TickBody(label="Change the filter", done=True), BackgroundTasks(), user=TECH_USER, db=self.db)
         with self.assertRaises(HTTPException) as cm:
             MW.done_work(tid, MW.DoneBody(note="Swapped the filter"), BackgroundTasks(), user=TECH_USER, db=self.db)
         self.assertEqual(cm.exception.status_code, 400)
-        MW.done_work(tid, MW.DoneBody(note="Swapped the filter", photos=["https://example.com/after.jpg"]),
+        MW.done_work(tid, MW.DoneBody(note="Swapped the filter", photos=["https://example.com/after.jpg"],
+                                       checklist=[{"label": "Change the filter", "done": True}]),
                      BackgroundTasks(), user=TECH_USER, db=self.db)
         self.db.expire_all()
         t = self.db.get(models.TaskTicket, tid)

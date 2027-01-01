@@ -97,7 +97,8 @@ def template_from(t: models.TaskTicket) -> dict:
             "priority": t.priority or "medium", "application": t.application or "",
             "hr_department_id": t.hr_department_id or "", "company_id": t.company_id or "",
             "requester_email": t.requester_email or "",
-            "location": str((t.type_fields or {}).get("svc_unit") or "")}
+            "location": str((t.type_fields or {}).get("svc_unit") or ""),
+            "property_unit": t.property_unit or ""}
 
 
 def _manager(db, svc) -> str:
@@ -122,6 +123,10 @@ def open_child(db, svc: models.PropertyMaintenanceService, actor: str, *, automa
     priority = tpl.get("priority") or "medium"
     note = (f"<p><em>Scheduled service ({recurrence_label(svc.recurrence_unit, svc.recurrence_every)}) "
             f"due {us_date(due)}, from {ticket_no(parent.code) if parent else 'the original ticket'}.</em></p>")
+    # A service set before its template kept the unit reads the original ticket's.
+    unit = tpl.get("property_unit") or ""
+    if not unit and parent is not None and (parent.property_asset_id or "") == svc.property_asset_id:
+        unit = parent.property_unit or ""
     service_area = T.service_area_for(db, tpl.get("application") or "")
     import ticket_sla
     sla = ticket_sla.targets(db, priority)   # Honest SLA: ticket_sla.start below
@@ -137,8 +142,8 @@ def open_child(db, svc: models.PropertyMaintenanceService, actor: str, *, automa
         type_fields={"svc_unit": tpl["location"]} if tpl.get("location") else {}, links=[], task_ids=[],
         component="", csat_rating=0, csat_comment="", application=tpl.get("application") or "",
         service_area=service_area, sla_due_on="", resolved_at="", created_at=now, modified_at=now,
-        property_asset_id=svc.property_asset_id, property_name=prop_name, property_locked=1,
-        parent_ticket_id=svc.parent_ticket_id, service_id=svc.id, approver_email="", approval_status="none")
+        property_asset_id=svc.property_asset_id, property_name=prop_name, property_unit=unit,
+        property_locked=1, parent_ticket_id=svc.parent_ticket_id, service_id=svc.id, approver_email="", approval_status="none")
     ticket_sla.start(t, sla)
     db.add(t)
     log_activity(db, type="created", actor_email=(actor or "system"), entity_kind="ticket", entity_id=t.id,

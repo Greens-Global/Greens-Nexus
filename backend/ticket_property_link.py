@@ -171,6 +171,15 @@ def unit_options(db: Session, prop) -> dict:
     return {"units": own, "source": "property" if own else "", "strict": False, "facilityId": fid}
 
 
+def unit_named(opts: dict, text) -> str:
+    """The unit of `opts` (unit_options) that `text` names, as it is written
+    there, or Common Area; '' when it is some other place."""
+    said = " ".join(str(text or "").split()).lower()
+    if said in ("common area", "common areas"):
+        return COMMON_AREA
+    return next((u for u in opts["units"] if u.lower() == said), "") if said else ""
+
+
 def clean_unit(db: Session, prop, raw) -> str:
     unit = " ".join(str(raw or "").split())[:UNIT_MAX]
     if not unit:
@@ -180,7 +189,7 @@ def clean_unit(db: Session, prop, raw) -> str:
     if unit.lower() in ("common area", "common areas"):
         return COMMON_AREA
     opts = unit_options(db, prop)
-    match = next((u for u in opts["units"] if u.lower() == unit.lower()), None)
+    match = unit_named(opts, unit)
     if match:
         return match
     if opts["strict"]:
@@ -252,17 +261,21 @@ def _words(text: str) -> set:
     return {w for w in _norm(_TAG_RE.sub(" ", text or "")).split() if w}
 
 
-def suggest(db: Session, text: str, user: dict, limit: int = 5) -> list:
+def pickable(db: Session, user: dict) -> list:
+    """The properties this caller could pick on a ticket, in one read."""
+    allowed = property_links.asset_scope(db, user)
+    return [p for p in db.query(models.PropertyAsset).all() if property_links.is_listed(p, user, allowed=allowed)]
+
+
+def suggest(db: Session, text: str, user: dict, limit: int = 5, listed=None) -> list:
     """Properties a ticket's words point at, best first:
-    [{id, name, score, reason}]. Only properties this caller could pick."""
+    [{id, name, score, reason}]. Only properties this caller could pick.
+    `listed`: those, already read (pickable) - for many texts in one request."""
     words = _words(text)
     if not words:
         return []
     out = []
-    allowed = property_links.asset_scope(db, user)
-    for p in db.query(models.PropertyAsset).all():
-        if not property_links.is_listed(p, user, allowed=allowed):
-            continue
+    for p in (pickable(db, user) if listed is None else listed):
         pl = p.payload or {}
         name = property_links.display_name(p)
         score, reasons = 0, []
@@ -293,14 +306,15 @@ def suggest(db: Session, text: str, user: dict, limit: int = 5) -> list:
     return out[:limit]
 
 
-def suggest_unit(db: Session, prop, text: str) -> str:
-    """A unit named in the ticket's words, when it is one of the property's."""
+def suggest_unit(db: Session, prop, text: str, opts: dict | None = None) -> str:
+    """A unit named in the ticket's words, when it is one of the property's.
+    `opts`: its unit_options, already read."""
     if prop is None:
         return ""
     words = {w.upper() for w in re.findall(r"[A-Za-z]*\d+[A-Za-z0-9-]*", _TAG_RE.sub(" ", text or ""))}
     if not words:
         return ""
-    for u in unit_options(db, prop)["units"]:
+    for u in (unit_options(db, prop) if opts is None else opts)["units"]:
         if u.upper() in words:
             return u
     return ""

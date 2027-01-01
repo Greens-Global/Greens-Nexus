@@ -22,14 +22,18 @@ function ApprovalChip({ ticket }) {
 // 1. A parked request arrives with no approver: an Administrator picks who signs it
 //    off and sends it. Nobody else can - a requester who chooses their own
 //    approver has not been approved by anyone.
-// 2. Once routed, the named approver (or an admin) sees the decision buttons;
-//    everyone else sees who it's waiting on, or what was decided and why.
-function ApprovalPanel({ ticket: t, myEmail, nameOf, onDecided }) {
+// 2. Once routed, the named approver sees the decision buttons, and so does an
+//    Administrator - an approver who left must not hold a request for ever. A
+//    desk supervisor may send it to somebody else (Change Approver). Nobody
+//    decides a request they raised themselves, Administrators included.
+//    Everyone else sees who it's waiting on, or what was decided and why.
+function ApprovalPanel({ ticket: t, myEmail, myLevel = 1, nameOf, onDecided }) {
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
   const [approver, setApprover] = useState(null);
   const [itAdmin, setItAdmin] = useState(false);
+  const [changing, setChanging] = useState(false);
   const people = usePeople();
   useEffect(() => {
     let alive = true;
@@ -43,16 +47,21 @@ function ApprovalPanel({ ticket: t, myEmail, nameOf, onDecided }) {
   if (status === 'none') return null;
 
   const meta = APPROVAL_META[status];
-  const mine = (t.approverId || '').toLowerCase() === (myEmail || '').toLowerCase();
+  const me = (myEmail || '').toLowerCase();
+  const mine = (t.approverId || '').toLowerCase() === me;
+  const raisedByMe = (t.requesterId || '').toLowerCase() === me;
+  // Resolved some other way while it waited: nothing is left to sign off.
+  const over = ['resolved', 'closed'].includes(t.status);
   // Not yet routed. The desk's step, not the approver's.
-  const needsRouting = status === 'pending' && !t.approverId;
+  const needsRouting = status === 'pending' && !over && (!t.approverId || changing);
+  const canDecide = (mine || myLevel >= 4) && !raisedByMe;
 
   const sendForApproval = async () => {
     if (!approver) { setErr('Choose who should approve this.'); return false; }
     setErr(''); setBusy('send');
     // The button shows its check first; the ticket is read again (and this
     // step leaves the screen) once that has been seen.
-    try { await api.requestTicketApproval(t.id, approver, note.trim()); return () => onDecided?.(); }
+    try { await api.requestTicketApproval(t.id, approver, note.trim()); return () => { setChanging(false); setApprover(null); setNote(''); onDecided?.(); }; }
     catch (e) { setErr(e.message || String(e)); throw e; } finally { setBusy(''); }
   };
 
@@ -84,28 +93,31 @@ function ApprovalPanel({ ticket: t, myEmail, nameOf, onDecided }) {
         itAdmin ? (
           <>
             <div style={{ fontSize: 12, color: NX.dim, marginBottom: 8 }}>
-              This request needs approval before it can be assigned. Choose who signs it off.
+              {changing ? `Choose who signs it off instead of ${nameOf(t.approverId)}.` : 'This request needs approval before it can be assigned. Choose who signs it off.'}
             </div>
             <div style={{ marginBottom: 8 }}>
-              <PersonSelect value={approver} people={people.filter((p) => (p.email || '').toLowerCase() !== (t.requesterId || '').toLowerCase())}
+              <PersonSelect value={approver} people={people.filter((p) => ![(t.requesterId || '').toLowerCase(), (t.approverId || '').toLowerCase()].includes((p.email || '').toLowerCase()))}
                 onChange={setApprover} placeholder="Select approver" />
             </div>
             <input value={note} onChange={(e) => setNote(e.target.value)}
               placeholder="Note for the approver (optional)"
               style={{ ...inputStyle, marginBottom: 8 }} />
-            <LoadingButton className="" style={btn('primary')} icon={<Send size={14} />} onClick={sendForApproval} disabled={!!busy}
-              busyLabel="Sending…" doneLabel="Sent">Send for Approval</LoadingButton>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <LoadingButton className="" style={btn('primary')} icon={<Send size={14} />} onClick={sendForApproval} disabled={!!busy}
+                busyLabel="Sending…" doneLabel="Sent">Send for Approval</LoadingButton>
+              {changing && <button type="button" onClick={() => { setChanging(false); setErr(''); }} disabled={!!busy} style={btn('ghost')}>Cancel</button>}
+            </div>
           </>
         ) : (
           <div style={{ fontSize: 13, color: NX.dim }}>
             Waiting for IT to send this for approval. It can't be worked on until it's approved.
           </div>
         )
-      ) : status === 'pending' ? (
-        mine ? (
+      ) : status === 'pending' && !over ? (<>
+        {canDecide ? (
           <>
             <div style={{ fontSize: 12, color: NX.dim, marginBottom: 8 }}>
-              Approving releases this ticket for assignment. Rejecting closes it.
+              {!mine && `You can decide this for ${nameOf(t.approverId)}. `}Approving releases this ticket for assignment. Rejecting closes it.
             </div>
             <input value={note} onChange={(e) => setNote(e.target.value)}
               placeholder="Reason (required to reject, optional to approve)"
@@ -121,9 +133,14 @@ function ApprovalPanel({ ticket: t, myEmail, nameOf, onDecided }) {
           </>
         ) : (
           <div style={{ fontSize: 13, color: NX.dim }}>
-            This request can't be worked on until it's approved.
+            This request can't be worked on until it's approved.{raisedByMe && (mine || myLevel >= 4) ? ' You raised it, so somebody else has to decide it.' : ''}
           </div>
-        )
+        )}
+        {itAdmin && (
+          <button type="button" onClick={() => { setChanging(true); setErr(''); setNote(''); }} disabled={!!busy}
+            style={{ ...btn('ghost'), padding: '4px 0', marginTop: 8, fontSize: 13 }}>Change Approver</button>
+        )}
+      </>
       ) : t.approvalNote ? (
         <div style={{ fontSize: 13, color: NX.dim }}>“{t.approvalNote}”</div>
       ) : null}

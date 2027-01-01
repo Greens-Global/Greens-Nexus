@@ -47,7 +47,7 @@ describe('Confirm Resolution asks for a satisfaction survey', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Submit and Close Ticket' })); });
     expect(updateTicket).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole('button', { name: '4 stars' }));
+    fireEvent.click(screen.getByRole('radio', { name: '4 stars' }));
     expect(screen.getByText('Satisfied')).toBeTruthy();
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Submit and Close Ticket' })); });
     expect(updateTicket).toHaveBeenCalledTimes(1);

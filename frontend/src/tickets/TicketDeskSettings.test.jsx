@@ -58,7 +58,7 @@ describe('TicketDeskSettings', () => {
     render(<TicketDeskSettings />);
     fireEvent.click(await screen.findByText('Agents: 0'));
     expect(screen.queryByRole('button', { name: /^Save/ })).not.toBeInTheDocument();
-    await waitFor(() => expect(api.updateTicketNotifySettings).toHaveBeenLastCalledWith({ agentEmails: ['new@x.com'], agentEmailsByCompany: { acme: ['a@x.com'] } }));
+    await waitFor(() => expect(api.updateTicketNotifySettings).toHaveBeenLastCalledWith({ agentEmails: ['new@x.com'] }));
     expect(await screen.findByText('Saved')).toBeInTheDocument();
     expect(screen.getByText('Agents: 1')).toBeInTheDocument();
   });

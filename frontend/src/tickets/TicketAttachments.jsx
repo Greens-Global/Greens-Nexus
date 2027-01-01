@@ -31,9 +31,11 @@ const ATT_THUMB_H = 84;
 const fetchAttachments = async (id) => api.getTicketAttachments(id);
 
 // `markupSource`: the ticket as the place a markup board goes back to.
-function TicketAttachments({ ticketId, ticketType, canDelete = false, markupSource = null }) {
+// `canDelete(file)`: whoever attached it, or a manager - the server's rule.
+function TicketAttachments({ ticketId, ticketType, canDelete = null, markupSource = null, onVoiceRecordingChange }) {
   const { rows, readFailed, reload } = useTaskRows(fetchAttachments, ticketId);
-  const [busy, setBusy] = useState(false);
+  const [going, setGoing] = useState(0);   // uploads on their way
+  const busy = going > 0;
   const [view, setView] = useState(null);   // attachment open in the in-app viewer
   const [hoverId, setHoverId] = useState(null);
   const isMobile = useIsMobile();
@@ -41,7 +43,7 @@ function TicketAttachments({ ticketId, ticketType, canDelete = false, markupSour
   // its side is wider than the phone breakpoint, so ask about hover itself.
   const noHover = useIsMobile('(hover: none)');
   const sendFile = async (f) => {
-    setBusy(true);
+    setGoing((n) => n + 1);
     const size = `${Math.max(1, Math.round(f.size / 1024))} KB`;
     const kind = attachmentKindOf(f);
     let url = '';
@@ -52,10 +54,9 @@ function TicketAttachments({ ticketId, ticketType, canDelete = false, markupSour
     }
     // A file that was not stored is not on the ticket: no row with nothing behind it.
     if (url) await api.addTicketAttachment(ticketId, { name: f.name, size, kind, url }).catch(attachFailed(f.name));
-    setBusy(false);
+    setGoing((n) => n - 1);
     reload();
   };
-  const onFile = (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) sendFile(f); };
   const onPaste = (e) => { const files = filesFromPaste(e); if (files.length) { e.preventDefault(); files.forEach(sendFile); } };
   const del = async (a) => {
     const ok = await appDialog.confirm(`Remove "${a.name}" from this ticket? It stops showing here and cannot be brought back; the stored copy is kept with the ticket's records.`,
@@ -82,7 +83,7 @@ function TicketAttachments({ ticketId, ticketType, canDelete = false, markupSour
     <div onPaste={onPaste} tabIndex={0}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
         <RecordUploadButtons onFile={sendFile} disabled={busy} showRecord={!NO_RECORDING_TYPES.includes(ticketType)}
-          onRecordingChange={onRecChange} />
+          onRecordingChange={onRecChange} onVoiceRecordingChange={onVoiceRecordingChange} />
         {busy && <Spinner size={14} />}
         <span style={{ fontSize: 11, color: NX.faint }}>or press Ctrl+V to paste a screenshot</span>
       </div>
@@ -144,13 +145,13 @@ function TicketAttachments({ ticketId, ticketType, canDelete = false, markupSour
                   </div>
                   <div style={{ padding: '7px 9px' }}>
                     <div style={{ fontSize: 12, fontWeight: 600, color: failed ? NX.faint : NX.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textDecoration: failed ? 'line-through' : 'none' }}>{a.name}</div>
-                    <div style={{ fontSize: 11, color: NX.faint, marginTop: 1 }}>{a.size}</div>
+                    <div style={{ fontSize: 11, color: NX.faint, marginTop: 1 }}>{[a.size, a.internal ? 'Only the desk sees it' : ''].filter(Boolean).join(' - ')}</div>
                   </div>
                 </button>
                 {showActions && (
                   <div style={{ position: 'absolute', top: 6, left: 6, display: 'flex', gap: 4 }}>
                     {a.url && <a href={toDownloadUrl(a.url)} download={a.name} title="Download" style={actionBtn}><Download size={12} /></a>}
-                    {canDelete && <button onClick={() => del(a)} title="Remove" aria-label={`Remove ${a.name}`} style={actionBtn}><X size={12} /></button>}
+                    {canDelete?.(a) && <button onClick={() => del(a)} title="Remove" aria-label={`Remove ${a.name}`} style={actionBtn}><X size={12} /></button>}
                   </div>
                 )}
               </div>

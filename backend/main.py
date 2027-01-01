@@ -1890,6 +1890,8 @@ def _run_migrations():
             # Knowledge Base signatures, 12/31/2026: the signer's own day and the zone it was read in. models.KbSignature.
             "ALTER TABLE kb_signatures ADD COLUMN signed_on VARCHAR DEFAULT ''",
             "ALTER TABLE kb_signatures ADD COLUMN time_zone VARCHAR DEFAULT ''",
+            # A ticket file that is the desk's, 12/31/2026 (ticket_files.py). models.TaskAttachment.
+            "ALTER TABLE task_attachments ADD COLUMN internal BOOLEAN DEFAULT 0",
         ]
         with engine.connect() as conn:
             for sql in sqlite_migrations:
@@ -4545,6 +4547,8 @@ def _run_migrations():
         # Knowledge Base signatures, 12/31/2026: the signer's own day and the zone it was read in. models.KbSignature.
         "ALTER TABLE kb_signatures ADD COLUMN IF NOT EXISTS signed_on VARCHAR DEFAULT ''",
         "ALTER TABLE kb_signatures ADD COLUMN IF NOT EXISTS time_zone VARCHAR DEFAULT ''",
+        # A ticket file that is the desk's, 12/31/2026 (ticket_files.py). models.TaskAttachment.
+        "ALTER TABLE task_attachments ADD COLUMN IF NOT EXISTS internal BOOLEAN DEFAULT FALSE",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't
@@ -5292,6 +5296,9 @@ def _startup_seeds():
             seeded = ticket_roles.seed_desk_access_mode(db)
             if seeded:
                 print(f"[startup] ticket desk access set to '{seeded}'")
+            # Neil, 12/31/2026: only Tickets access works the desk. Once.
+            if ticket_roles.tickets_access_only_once(db):
+                print("[startup] ticket desk access set to 'explicit' (one-time change)")
         finally:
             db.close()
     except Exception as e:

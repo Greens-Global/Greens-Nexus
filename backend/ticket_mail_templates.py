@@ -7,6 +7,10 @@ NEXUS header, inline styles only since email clients ignore <style> sheets)
 so ticket emails look like they come from the same system. Per-event
 functions below just supply the heading/rows/CTA; nobody building a new
 notification should hand-roll HTML.
+
+The look is the 11/17/2026 rule (CLAUDE.md): a state is plain colored text,
+sections are type and hairlines - no pill, no colored bar, no tinted box, no
+uppercase line over a title.
 """
 from html import escape
 
@@ -38,12 +42,10 @@ def status_label(status: str) -> str:
     return m["label"] if m else (status or "-").replace("_", " ").title()
 
 
-def _status_badge(status: str) -> str:
+def _status_text(status: str) -> str:
     m = TICKET_STATUS_META.get(status, {"label": status.title() if status else "-", "color": "#6b7280"})
     return (
-        f"<span style='display:inline-block;padding:4px 12px;border-radius:999px;"
-        f"background:{m['color']}1a;color:{m['color']};font-size:12px;font-weight:700;"
-        f"letter-spacing:.02em'>{escape(m['label'])}</span>"
+        f"<span style='color:{m['color']};font-weight:600'>{escape(m['label'])}</span>"
     )
 
 
@@ -86,15 +88,15 @@ def ticket_email_html(*, ticket_code: str, ticket_subject: str, status: str, hea
         secondary_html = f"<p style='margin:14px 0 0;text-align:center'>{links}</p>"
     note_html = f"<p style='margin:14px 0 0;font-size:12.5px;color:#6b7280;font-style:italic'>{escape(note)}</p>" if note else ""
     # Full-width comment block - deliberately NOT a table row: comments can be
-    # long, so they get their own quote box with the full text (pre-wrap keeps
-    # the author's line breaks) at a readable size.
+    # long, so they get the full width and the full text (pre-wrap keeps the
+    # author's line breaks) at a readable size.
     comment_html = ""
     if comment_text:
         comment_html = f"""
     <tr>
       <td style="padding:0 28px 18px">
-        <div style="font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:#6b7280;margin:0 0 6px">{escape(comment_label or 'Latest Comment')}</div>
-        <div style="background:#f3f4f6;border-left:3px solid {th.color('#0f3d2e')};border-radius:6px;padding:13px 16px;font-size:14px;line-height:1.6;color:#111827;white-space:pre-wrap;word-break:break-word">{rich_to_email_html(comment_text, 4000)}</div>
+        <div style="font-size:13px;font-weight:700;color:#111827;margin:0 0 4px">{escape(comment_label or 'Latest Comment')}</div>
+        <div style="font-size:14px;line-height:1.6;color:#1f2937;white-space:pre-wrap;word-break:break-word">{rich_to_email_html(comment_text, 4000)}</div>
       </td>
     </tr>"""
 
@@ -105,11 +107,8 @@ def ticket_email_html(*, ticket_code: str, ticket_subject: str, status: str, hea
     </tr>
     <tr>
       <td style="padding:26px 28px 8px">
-        <div style="font-size:11.5px;color:#9ca3af;font-weight:700;letter-spacing:.04em;text-transform:uppercase;margin-bottom:6px">
-          {escape(ticket_no(ticket_code))}
-        </div>
-        <h2 style="margin:0 0 10px;font-size:19px;color:#111827;line-height:1.35">{escape(ticket_subject or '')}</h2>
-        {_status_badge(status)}
+        <h2 style="margin:0 0 4px;font-size:19px;color:#111827;line-height:1.35">{escape(ticket_subject or '')}</h2>
+        <div style="font-size:13px;color:#6b7280">{' - '.join(x for x in (escape(ticket_no(ticket_code)), _status_text(status)) if x)}</div>
       </td>
     </tr>
     <tr>
@@ -128,7 +127,7 @@ def ticket_email_html(*, ticket_code: str, ticket_subject: str, status: str, hea
       </td>
     </tr>
     <tr>
-      <td style="background:#f9fafb;border-top:1px solid #e5e7eb;padding:14px 28px;font-size:11.5px;color:#6b7280;line-height:1.5">
+      <td style="border-top:1px solid #e5e7eb;padding:14px 28px;font-size:11.5px;color:#6b7280;line-height:1.5">
         This is an automated notification from the Ticket Management System. Please open the ticket using the link above to provide updates or responses.{th.footer_lines()}
       </td>
     </tr>
@@ -274,6 +273,26 @@ def approval_email(*, t: dict, base_url: str, logo_url: str, for_requester: bool
         logo_url=logo_url,
     )
     return subject, html
+
+
+def approval_decision_email(*, t: dict, base_url: str, logo_url: str, approved: bool,
+                            reason: str = "") -> tuple[str, str]:
+    """The answer to a request, to whoever asked for it."""
+    who = t.get("actorName") or t.get("actorEmail")
+    html = ticket_email_html(
+        ticket_code=t["code"], ticket_subject=t["subject"], status=t["status"],
+        heading="Your Request Was Approved" if approved else "Your Request Was Rejected",
+        intro=(f"{who} approved this request. The service desk can start on it now." if approved else
+               f"{who} did not approve this request, so the ticket is closed."),
+        rows=[
+            ("Approved By" if approved else "Rejected By", who),
+            ("Decided", t.get("eventAtDisplay") or "-"),
+            ("Category", t.get("typeLabel") or "-"),
+        ],
+        cta_label="View Ticket", cta_url=_ticket_url(base_url, t["id"], for_requester=True), logo_url=logo_url,
+        comment_label=("Note" if approved else "Reason") if reason else "", comment_text=reason,
+    )
+    return _ticket_subject(t), html
 
 
 def _comment_block(t: dict, latest_comment: str) -> dict:
@@ -537,7 +556,6 @@ def walkthrough_email(*, property_name: str, property_id: str, actor_name: str, 
   <table align="center" width="580" cellpadding="0" cellspacing="0" style="max-width:580px;width:100%;background:#ffffff;border-radius:14px;border:1px solid #e5e7eb;border-collapse:separate;overflow:hidden">
     <tr><td style="{th.band()};padding:18px 28px">{th.logo_block(logo_url)}</td></tr>
     <tr><td style="padding:26px 28px 8px">
-      <div style="font-size:11.5px;color:#9ca3af;font-weight:700;letter-spacing:.04em;text-transform:uppercase;margin-bottom:6px">Batch Create</div>
       <h2 style="margin:0 0 10px;font-size:19px;color:#111827;line-height:1.35">{escape(heading)}</h2>
       <p style="margin:0;font-size:13.5px;line-height:1.6;color:#374151">{escape(intro)}</p>
       <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin:14px 0 8px">{trs}</table>
@@ -546,7 +564,7 @@ def walkthrough_email(*, property_name: str, property_id: str, actor_name: str, 
       <a href="{escape(cta_url)}" style="display:inline-block;background:{th.color('#0f3d2e')};color:#ffffff;text-decoration:none;
         font-size:13.5px;font-weight:700;padding:11px 28px;border-radius:8px">{escape(cta_label)}</a>
     </td></tr>
-    <tr><td style="background:#f9fafb;border-top:1px solid #e5e7eb;padding:14px 28px;font-size:11.5px;color:#6b7280;line-height:1.5">
+    <tr><td style="border-top:1px solid #e5e7eb;padding:14px 28px;font-size:11.5px;color:#6b7280;line-height:1.5">
       This is an automated notification from the Ticket Management System.{th.footer_lines()}
     </td></tr>
   </table>

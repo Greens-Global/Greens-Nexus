@@ -129,6 +129,8 @@ def apply(db: Session, t: models.TaskTicket, actor_email: str) -> str:
             log_activity(db, type="auto_assigned", actor_email=actor, entity_kind="ticket",
                          entity_id=t.id, entity_code=t.code, entity_title=t.subject,
                          detail=f"Assigned to {_name(db, email)} automatically ({source}: {label})")
+            from bell_checks import tickets as ticket_asks
+            ticket_asks.assigned(db, t)   # nobody has to hand it out any more
             return email
         log_activity(db, type="auto_assign_gap", actor_email=actor, entity_kind="ticket",
                      entity_id=t.id, entity_code=t.code, entity_title=t.subject,
