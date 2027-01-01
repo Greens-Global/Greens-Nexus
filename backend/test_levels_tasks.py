@@ -60,7 +60,10 @@ class TasksLevelTests(unittest.TestCase):
         pid = self.client.post("/task-projects", json={
             "name": "Yard", "member_emails": [VIEWER, EDITOR],
             "member_roles": {VIEWER: "editor", EDITOR: "editor"}}).json()["id"]
-        made = self.client.post("/task-project-templates", json={"project_id": pid, "name": "Yard Plan"})
+        made = self.client.post("/task-project-templates", json={"project_id": pid, "name": "Yard Plan",
+                                                                       # shared on purpose: a private project's
+                                                                       # template is its maker's until they say so
+                                                                       "access_level": "org"})
         self.assertEqual(made.status_code, 201)
         tid = made.json()["id"]
         kit.as_(VIEWER)
