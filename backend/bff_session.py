@@ -322,7 +322,11 @@ def get_session(db, sid: str):
         stale = True
     if stale:
         import screen_lock
-        screen_lock.lock_if_gone(db, row)     # before "seen now" hides how long nobody was here
+        try:
+            screen_lock.lock_if_gone(db, row)     # before "seen now" hides how long nobody was here
+        except Exception as e:   # noqa: BLE001 - never turns into "signed out"
+            db.rollback()
+            print(f"[screen-lock] hour not checked: {type(e).__name__}: {e}")
         row.last_seen = _iso()
         db.commit()
     return row

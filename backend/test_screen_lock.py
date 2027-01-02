@@ -235,6 +235,23 @@ class TheLock(Base):
             self._gone(c, 9, ready=bool(self.row(c).lock_ready))
             self.assertEqual(c.get("/roles/me").status_code, 200, ua)
 
+    def test_somebody_working_with_a_five_minute_limit_never_meets_it(self):
+        self.pin()
+        c = self.browser()
+        c.put("/screen-lock/minutes", json={"minutes": 5})
+        for ago in (290, 301, 420):                          # "seen now" is written at most every 300 seconds
+            self._gone(c, ago / 3600)
+            self.assertEqual(c.get("/roles/me").status_code, 200, ago)
+        self._gone(c, 11 / 60)
+        self.assertEqual(c.get("/roles/me").status_code, 423)
+
+    def test_a_failure_to_check_the_hour_never_signs_anybody_out(self):
+        self.pin()
+        c = self.browser()
+        self._gone(c, 9)
+        with mock.patch.object(screen_lock, "pin_row", side_effect=RuntimeError("no")):
+            self.assertEqual(c.get("/roles/me").status_code, 200)
+
     def test_gone_less_than_the_hour_or_without_a_pin_is_open(self):
         c = self.browser()
         self._gone(c, 9)
@@ -369,7 +386,7 @@ class SigningInAgain(Base):
 
     def test_nor_do_cleared_cookies_or_another_browser_on_a_computer(self):
         self.locked()
-        other = TestClient(main.app, base_url="https://nexus.test", headers={"User-Agent": MAC}, follow_redirects=False)
+        other = self._fresh(CHROMEBOOK)
         _, done = self._round(other, auth_time=self._old())
         _, done = self._second(other, done, auth_time=time.time())
         self.assertIn("nexus.test/", done.headers["location"])
@@ -401,6 +418,36 @@ class SigningInAgain(Base):
             where, done = self._round(phone, auth_time=self._old())
             self.assertIn("prompt=select_account", where)
             self.assertIn(bff.SESSION_COOKIE, done.cookies, ua)
+
+    def _fresh(self, ua):
+        return TestClient(main.app, base_url="https://nexus.test", headers={"User-Agent": ua}, follow_redirects=False)
+
+    def test_an_ipad_that_calls_itself_a_mac_is_not_asked_while_a_windows_desk_is_locked(self):
+        c = self.locked()
+        _, done = self._round(self._fresh(MAC), auth_time=self._old())
+        self.assertIn(bff.SESSION_COOKIE, done.cookies)
+        row = self.row(c)
+        row.ua_summary = "macOS - Chrome"                                  # the locked computer is a Mac: it might be this one
+        self.db.commit()
+        _, done = self._round(self._fresh(MAC), auth_time=self._old())
+        self.assertNotIn(bff.SESSION_COOKIE, done.cookies)
+
+    def test_a_computer_left_with_no_page_open_counts_before_anything_asked(self):
+        self.pin()
+        c = self.browser()
+        row = self.row(c)
+        row.last_seen, row.lock_ready = (datetime.now(timezone.utc) - timedelta(hours=1, minutes=30)).isoformat(), 1
+        self.db.commit()
+        _, done = self._round(self._fresh(WINDOWS), auth_time=self._old())
+        self.assertIn("again=1", done.headers["location"])
+
+    def test_turning_the_lock_off_lets_everybody_sign_in(self):
+        self.locked()
+        self.db.add(models.NexusSetting(key="security_config", value=json.dumps({"screenLock": False})))
+        self.db.commit()
+        cache.settings_config.invalidate()
+        _, done = self._round(self._fresh(WINDOWS), auth_time=self._old())
+        self.assertIn(bff.SESSION_COOKIE, done.cookies)
 
     def test_a_token_without_the_time_is_asked_once_and_let_in(self):
         c = self.locked()

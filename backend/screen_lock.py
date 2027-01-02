@@ -48,6 +48,7 @@ from models import AuditLog, NexusNotification, NexusScreenPin, ServerSession, V
 CODE = "screen_locked"
 PIN_DIGITS = 4
 OTP_PURPOSE = "screen_pin"
+SEEN_LAG_SEC = 300          # bff_session.get_session writes "seen now" at most this often
 VERIFIED_SEC = 600          # a checked code, or a fresh sign-in, lets a PIN be set for this long
 CHOICES_MIN = (5, 10, 15, 30, 60, 120)
 COMPUTERS = ("Windows", "macOS", "ChromeOS", "Linux")
@@ -233,7 +234,9 @@ def lock_if_gone(db, sess) -> None:
     if seen is None or not _setting("screenLock", db):
         return
     row = pin_row(db, sess.user_email)
-    due = seen + timedelta(minutes=minutes_for(db, row))
+    # last_seen may be this much behind the real last request: somebody working
+    # with a 5 minute limit must never meet the lock.
+    due = seen + timedelta(minutes=minutes_for(db, row), seconds=SEEN_LAG_SEC)
     if row is not None and datetime.now(timezone.utc) >= due:
         _shut(db, sess, _iso(due))
 
@@ -281,13 +284,21 @@ def locked_session(db, sid: str):
 
 def must_type(db, email: str, auth_time: float, user_agent: str) -> bool:
     """Is a sign-in on this computer older than a lock of this person's? Then
-    it is Microsoft remembering them, not them."""
-    if not is_computer(user_agent):
+    it is Microsoft remembering them, not them. Off with the lock itself:
+    Settings > Security is the way out if this ever keeps someone from signing in."""
+    if not is_computer(user_agent) or not _setting("screenLock", db):
         return False
-    at = db.query(func.max(ServerSession.locked_at)).filter(
-        ServerSession.user_email == (email or "").lower(), ServerSession.locked_at != "").scalar()
-    when = _parse(at) if at else None
-    return bool(when) and auth_time < when.timestamp() - 120       # the two clocks may disagree a little
+    rows = db.query(ServerSession).filter(ServerSession.user_email == (email or "").lower(),
+                                          or_(ServerSession.locked_at != "", ServerSession.lock_ready == 1)).all()
+    if ua_summary.summarize(user_agent) == "macOS - Safari":
+        # An iPad calls itself exactly this, and a tablet is never asked: only
+        # somebody whose locked computer IS a Mac is.
+        rows = [r for r in rows if (r.ua_summary or "").startswith("macOS")]
+    for r in rows:
+        lock_if_gone(db, r)            # left with no page open, and nothing has asked since
+    db.commit()
+    locks = [t for t in (_parse(r.locked_at) for r in rows if r.locked_at) if t]
+    return bool(locks) and auth_time < max(locks).timestamp() - 120       # the two clocks may disagree a little
 
 
 def end_session(db, row) -> None:

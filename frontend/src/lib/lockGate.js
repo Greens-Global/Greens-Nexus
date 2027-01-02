@@ -32,7 +32,15 @@ export function releaseRequests() {
   asked.clear(); beats.clear();
   if (!line?.length) return;
   line.sort((a, b) => a.read - b.read);           // saves before reads; otherwise as they came
-  const next = () => { line.splice(0, AT_ONCE).forEach((w) => w.go()); if (line.length) setTimeout(next, GAP_MS); };
+  // Two saves to one record go one after the other: the later one must land last.
+  const before = new Map();
+  const go = (w) => {
+    if (w.read) { w.go(); return; }
+    const first = before.get(w.path);
+    before.set(w.path, w.answer.catch(() => {}));
+    if (first) first.then(w.go); else w.go();
+  };
+  const next = () => { line.splice(0, AT_ONCE).forEach(go); if (line.length) setTimeout(next, GAP_MS); };
   next();
 }
 export const waits = (path) => !!held && !passes(path);
@@ -45,7 +53,7 @@ export function afterOpen(path, send, { read = true } = {}) {
   const beat = !read && BEAT.test(path) ? path : null;
   const old = beat && beats.get(beat);
   if (old) { old.send = send; return old.answer; }
-  const w = { read: read ? 1 : 0, send };
+  const w = { path, read: read ? 1 : 0, send };
   w.answer = new Promise((resolve, reject) => { w.go = () => { Promise.resolve().then(() => w.send()).then(resolve, reject); }; });
   held.push(w);
   if (read) asked.set(path, w.answer);
