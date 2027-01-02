@@ -242,6 +242,8 @@ paths:
   people edit. Entity limits are applied BEFORE the read, so they are part of
   the question. A write from Nexus that changes a kept answer calls
   `acct_store.forget`. Refresh always reads live.
+  A prepared read that fails two syncs in a row is left alone until somebody asks
+  for it again (`GIVE_UP`, 01/02/2027).
   Refresh also reads INTACCT, and waits for it (Neil, 12/29/2026: "not sure why
   it's not refreshing when we click sync"): `SyncButton` reads its table at
   once, keeps turning while the sync runs (about 35 seconds) and reads the
