@@ -203,17 +203,25 @@ def watch(db, *, email: str, session_id: str, ip: str, user_agent: str):
 # ── email ────────────────────────────────────────────────────────────────────
 
 def _email_html(db, to: str, row: NexusSignIn, zone=None) -> str:
+    return facts_email_html(
+        db, to, title=TITLE,
+        intro=(f"Your Nexus account was just signed in to from a device you had not used in the last "
+               f"{WINDOW_DAYS} days. If this was you, there is nothing to do."),
+        rows=[("When", when_text(row.at, zone)), ("Location", row.location or ""),
+              ("Device", row.ua_summary or "Unrecognized device"), ("IP Address", row.ip or "")],
+        closing=f"{NOT_YOU} Then tell your administrator.",
+        why="You get this because a device you had not used recently signed in to your Nexus account.")
+
+
+def facts_email_html(db, to: str, *, title: str, intro: str, rows: list, closing: str, why: str) -> str:
     """hr_probation._email_html's layout with the recipient's company logo
-    (email_theme.logo_for - the one logo chain). Facts only - no session id."""
+    (email_theme.logo_for - the one logo chain). Facts only - no session id.
+    The screen lock's alert (screen_lock.alert) is the same letter."""
     import email_theme
     from app_url import app_url
     theme = email_theme.current()
     band = theme.color("#0f3d2e")
     url = f"{app_url()}/?profile=security"
-    intro = (f"Your Nexus account was just signed in to from a device you had not used in the last "
-             f"{WINDOW_DAYS} days. If this was you, there is nothing to do.")
-    rows = [("When", when_text(row.at, zone)), ("Location", row.location or ""),
-            ("Device", row.ua_summary or "Unrecognized device"), ("IP Address", row.ip or "")]
     cells = "".join(
         f'<tr><td style="padding:8px 12px;font-size:12px;color:#6b7280;width:130px;vertical-align:top;border-top:1px solid #e5e7eb">{escape(k)}</td>'
         f'<td style="padding:8px 12px;font-size:14px;color:#111827;border-top:1px solid #e5e7eb;white-space:pre-line">{escape(v)}</td></tr>'
@@ -222,20 +230,20 @@ def _email_html(db, to: str, row: NexusSignIn, zone=None) -> str:
   <table align="center" width="620" cellpadding="0" cellspacing="0" style="max-width:620px;width:100%;background:#ffffff;border:1px solid #e5e7eb;border-collapse:collapse">
     <tr><td style="{theme.band()};padding:16px 28px">{theme.logo_block(email_theme.logo_for(db, "", to))}</td></tr>
     <tr><td style="padding:24px 28px 0">
-      <div style="font-size:20px;font-weight:600;color:#111827">{escape(TITLE)}</div>
+      <div style="font-size:20px;font-weight:600;color:#111827">{escape(title)}</div>
       <div style="font-size:14px;line-height:1.55;color:#374151;margin-top:8px">{escape(intro)}</div>
     </td></tr>
     <tr><td style="padding:18px 28px 0">
       <table width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #e5e7eb;border-top:none;border-collapse:collapse">{cells}</table>
     </td></tr>
     <tr><td style="padding:18px 28px 0;font-size:14px;line-height:1.55;color:#374151">
-      {escape(NOT_YOU)} Then tell your administrator.
+      {escape(closing)}
     </td></tr>
     <tr><td style="padding:24px 28px 28px">
       <a href="{escape(url)}" style="display:inline-block;padding:10px 22px;border-radius:4px;background:{band};color:#ffffff;text-decoration:none;font-weight:600;font-size:13px">Open Security</a>
     </td></tr>
     <tr><td style="background:#f9fafb;border-top:1px solid #e5e7eb;padding:14px 28px;font-size:11.5px;line-height:1.6;color:#6b7280">
-      You get this because a device you had not used recently signed in to your Nexus account.{theme.footer_lines()}
+      {escape(why)}{theme.footer_lines()}
     </td></tr>
   </table>
 </div>"""

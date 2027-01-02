@@ -411,9 +411,12 @@ def _session_response(db, email: str, payload: dict, request: Request = None) ->
     if request is not None:
         sign_in_watch.watch(db, email=email, session_id=sid, ip=client_ip.client_ip(request),
                             user_agent=request.headers.get("user-agent", ""))
+        from routers.auth_bff import _end_locked
+        _end_locked(db, request, sid)
     resp = JSONResponse(content=payload)
     _set_cookie(resp, bff.SESSION_COOKIE, sid, http_only=True, max_age=_SESSION_MAX_AGE)
     _set_cookie(resp, bff.CSRF_COOKIE, csrf, http_only=False, max_age=_SESSION_MAX_AGE)
+    resp.delete_cookie("nx_locked", path="/")      # screen_lock.COOKIE: the code they typed is the proof
     return resp
 
 

@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from "react";
-import { Menu, Search, LogOut, User, ArrowLeft, ChevronDown, Sparkles, X, Scale } from "lucide-react";
+import { Menu, Search, LogOut, User, ArrowLeft, ChevronDown, Sparkles, X, Scale, Lock } from "lucide-react";
 import NotificationBell from "./NotificationBell";
 import HelpMenu from "../support/HelpMenu";
 import QuickNoteButton from "../notes/QuickNoteButton";
@@ -57,6 +57,7 @@ import { ToolsSection, ActAsFinder } from './ToolsMenu';   // profile menu Tools
 import { useActionCounts } from '../lib/useActionCounts';
 import { clearOfflineReadCache } from '../lib/offline/read';
 import { useAccountAppearance } from '../lib/appearancePrefs';
+import { useScreenLock, lockNow, openPinSetup, offerPin } from '../lib/screenLock';
 
 
 export default function TopHeader({ title, activeView, theme, onThemeToggle, sidebarPinned, onSidebarPinnedChange, onMobileToggle, canGoBack, onBack, onNavigate, prevLabel, pageNameRef, prevView }) {
@@ -66,6 +67,9 @@ export default function TopHeader({ title, activeView, theme, onThemeToggle, sid
   // in the module bar under this header (11/05/2026); read here only for the
   // screen-reader page name. The search bar sits in the right cluster on
   // every module, the same size in the same place (Neil, Oct 14 2026).
+  const lock = useScreenLock();
+  // The shell is up: set a PIN, offered once a day on a computer until there is one.
+  useEffect(() => { const t = setTimeout(offerPin, 4000); return () => clearTimeout(t); }, []);
   const headerTabs = useHeaderTabs();
   const actionCounts = useActionCounts();
   const waiting = Object.values(actionCounts || {}).some((tabs) => Object.values(tabs || {}).some((n) => n > 0));
@@ -482,6 +486,12 @@ export default function TopHeader({ title, activeView, theme, onThemeToggle, sid
               <ToolsSection onClose={() => setOpen(false)} onOpenActAs={openActAs} />
 
               <div className="hud-divider" />
+              {/* Lock Now (Neil, 01/01/2027): a computer only (lib/screenLock.js); with no PIN yet it sets one. */}
+              {lock.usable && (
+                <button className="hud-item" onClick={() => { setOpen(false); if (lock.server?.pinSet) lockNow(); else openPinSetup('first'); }}>
+                  <Lock size={14} /> Lock Now
+                </button>
+              )}
               <button className="hud-item hud-signout" onClick={handleSignOut}>
                 <LogOut size={14} /> Sign Out
               </button>
