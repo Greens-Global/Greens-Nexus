@@ -280,6 +280,9 @@ class RequestRateLimit(BaseHTTPMiddleware):
     SHARED_SOURCE_PER_MIN = int(os.getenv("NEXUS_RL_SHARED", "120"))
     SHARED_SOURCE_PREFIXES = ("/mail-actions/", "/briefing-actions/", "/webhooks/github",
                               "/webhooks/teams/",   # Graph change notifications (kudos on Teams, 11/12/2026)
+                              # The screen lock (01/01/2027): an office coming back from lunch is one address.
+                              # The PIN has its own count (screen_lock.unlock), the code its own (credvault).
+                              "/screen-lock/unlock", "/screen-lock/code",
                               # Nexus MCP sign-in (12/07/2026): Claude's connector servers register,
                               # trade codes and refresh for every person from shared addresses.
                               "/nexus-mcp/oauth/register", "/nexus-mcp/oauth/token", "/.well-known/oauth-")

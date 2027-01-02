@@ -70,7 +70,7 @@ def new_pkce() -> tuple[str, str]:
     return verifier, challenge
 
 
-def authorize_url(redirect_uri: str, state: str, challenge: str, login_hint: str = "") -> str:
+def authorize_url(redirect_uri: str, state: str, challenge: str, login_hint: str = "", again: bool = False) -> str:
     params = {
         "client_id": CLIENT_ID,
         "response_type": "code",
@@ -86,7 +86,9 @@ def authorize_url(redirect_uri: str, state: str, challenge: str, login_hint: str
         # into his work account and never got to pick the invited Gmail. This
         # is the sign-in redirect only; server-side session refresh uses the
         # refresh-token grant and is unaffected.
-        "prompt": "select_account",
+        # `again`: from a LOCKED screen (screen_lock.py) the password itself is
+        # asked for - a live Microsoft session must not walk past the lock.
+        "prompt": "login" if again else "select_account",
     }
     # Preselect the account tile inside the picker when the client remembers
     # who last signed in on this browser. Entra still authenticates fully - the

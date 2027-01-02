@@ -16,6 +16,7 @@ from fastapi.responses import RedirectResponse, JSONResponse
 import secret_box
 import bff_session as bff
 import client_ip
+import screen_lock
 import sign_in_watch
 from database import SessionLocal
 from auth import get_current_user
@@ -47,6 +48,38 @@ def _set_cookie(resp, name, value, *, http_only=True, max_age=None):
                     httponly=http_only, secure=True, samesite="lax")
 
 
+def _from_locked(request: Request) -> bool:
+    """A browser that is locked, or was when its session ended (signed out from
+    the lock, or from another device): the mark set with the lock outlives it."""
+    if request.cookies.get(screen_lock.COOKIE):
+        return True
+    db = SessionLocal()
+    try:
+        return screen_lock.locked_session(db, request.cookies.get(bff.SESSION_COOKIE, "")) is not None
+    finally:
+        db.close()
+
+
+def _end_locked(db, request: Request, sid: str) -> None:
+    """The sign-in is done; the locked session it replaces ends with it."""
+    try:
+        screen_lock.replaced_by(db, request.cookies.get(bff.SESSION_COOKIE, ""), sid)
+    except Exception as e:   # noqa: BLE001 - never in the way of a sign-in
+        db.rollback()
+        print(f"[screen-lock] old session not ended: {type(e).__name__}: {e}")
+
+
+def _typed_again(token_resp: dict, began: float) -> bool:
+    """Did Microsoft really ask? `auth_time` is when the person last signed in
+    there; an old one means the address was edited to skip the question. A
+    token without the claim cannot say, and is taken at its word."""
+    try:
+        at = float(bff._decode_id_claims(token_resp.get("id_token", "")).get("auth_time") or 0)
+    except (TypeError, ValueError):
+        at = 0
+    return not at or at >= began - 120
+
+
 @router.get("/login")
 def login(request: Request, next: str = "/", hint: str = ""):
     if not bff.configured() or not _redirect_uri():
@@ -60,8 +93,11 @@ def login(request: Request, next: str = "/", hint: str = ""):
     hint = hint.strip().lower() if isinstance(hint, str) and "@" in hint and len(hint) < 200 else ""
     # Carry state + PKCE verifier + return path across the redirect in a short-lived,
     # encrypted, HttpOnly cookie (no server-side state table needed).
-    payload = secret_box.encrypt(json.dumps({"s": state, "v": verifier, "n": nxt}))
-    resp = RedirectResponse(bff.authorize_url(_redirect_uri(), state, challenge, login_hint=hint), status_code=302)
+    # From a locked screen the password is asked for again, and the callback
+    # checks that it was ("l": when this sign-in began).
+    locked = _from_locked(request)
+    payload = secret_box.encrypt(json.dumps({"s": state, "v": verifier, "n": nxt, **({"l": bff._now()} if locked else {})}))
+    resp = RedirectResponse(bff.authorize_url(_redirect_uri(), state, challenge, login_hint=hint, **({"again": True} if locked else {})), status_code=302)
     _set_cookie(resp, bff.LOGIN_COOKIE, payload, http_only=True, max_age=_LOGIN_MAX_AGE)
     return resp
 
@@ -82,6 +118,8 @@ def callback(request: Request, code: str = "", state: str = "", error: str = "")
         token_resp = bff.exchange_code(code, _redirect_uri(), saved.get("v", ""))
     except Exception:
         return fail
+    if saved.get("l") and not _typed_again(token_resp, float(saved["l"])):
+        return fail
     db = SessionLocal()
     try:
         sid, csrf, email = bff.create_session(db, token_resp)
@@ -96,6 +134,7 @@ def callback(request: Request, code: str = "", state: str = "", error: str = "")
             # way of the sign-in - sign_in_watch.watch cannot raise.
             sign_in_watch.watch(db, email=email, session_id=sid, ip=client_ip.client_ip(request),
                                 user_agent=request.headers.get("user-agent", ""))
+            _end_locked(db, request, sid)
     finally:
         db.close()
     if not sid:
@@ -106,6 +145,7 @@ def callback(request: Request, code: str = "", state: str = "", error: str = "")
     _set_cookie(resp, bff.SESSION_COOKIE, sid, http_only=True, max_age=_SESSION_MAX_AGE)
     _set_cookie(resp, bff.CSRF_COOKIE, csrf, http_only=False, max_age=_SESSION_MAX_AGE)
     resp.delete_cookie(bff.LOGIN_COOKIE, path="/")
+    resp.delete_cookie(screen_lock.COOKIE, path="/")
     return resp
 
 
@@ -193,7 +233,25 @@ def me(request: Request, user: dict = Depends(get_current_user)):
         # phone opening with no signal stops trusting its remembered sign-in
         # once the session must have expired (bffAuth.js offline boot).
         "sessionIdleDays": _idle_days(),
+        # The screen lock (screen_lock.py): a locked browser opens on the lock,
+        # not on the app. None = this sign-in has none.
+        "screenLock": _screen_lock(request, sid),
     }
+
+
+def _screen_lock(request: Request, sid: str):
+    if not sid:
+        return None
+    db = SessionLocal()
+    try:
+        from models import ServerSession
+        row = db.query(ServerSession).filter(ServerSession.id == sid).first()
+        return screen_lock.state(db, row, request.headers.get("user-agent", "")) if row else None
+    except Exception as e:   # noqa: BLE001 - the app opens without it; the 423 still holds
+        print(f"[screen-lock] state not read at sign-in check: {type(e).__name__}: {e}")
+        return None
+    finally:
+        db.close()
 
 
 def _idle_days() -> int:

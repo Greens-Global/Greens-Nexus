@@ -145,7 +145,7 @@ NOISE_TABLES: frozenset[str] = frozenset({
     # good in accounting_entry_versions, which is captured
     "accounting_entry_drafts",
     # sessions, one-time codes, OAuth state and stored tokens (secrets + churn)
-    "server_sessions", "stepup_sessions", "external_login_codes", "vault_otp_challenges",
+    "server_sessions", "nexus_screen_pins", "stepup_sessions", "external_login_codes", "vault_otp_challenges",
     "vault_otp_sessions", "vault_personal_unlock_sessions", "vault_personal_auth",
     "pfs_access_challenges", "hr_sign_otp_challenges", "asana_oauth_states",
     "egnyte_oauth_states", "egnyte_user_tokens", "asana_user_tokens",

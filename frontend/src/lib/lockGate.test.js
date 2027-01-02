@@ -1,0 +1,52 @@
+import { afterEach, describe, it, expect, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { armGate, holdRequests, releaseRequests, waits, afterOpen, isLockAnswer, _resetGate } from './lockGate';
+import { tooEasy } from './screenPin';
+
+afterEach(_resetGate);
+const answer = (status, code) => new Response(JSON.stringify({ detail: { code } }), { status });
+
+describe('requests under the lock', () => {
+  it('nothing waits where there is no lock screen (a phone, a public page)', async () => {
+    holdRequests();
+    expect(waits('/tasks')).toBe(false);
+    expect(await isLockAnswer(answer(423, 'screen_locked'))).toBe(false);
+  });
+  it('wait, except what the lock itself needs', () => {
+    armGate(); holdRequests();
+    for (const p of ['/tasks', '/roles/me', '/auth/members', '/screen-locks', '/timeclock/status']) expect(waits(p), p).toBe(true);
+    for (const p of ['/screen-lock', '/screen-lock/unlock', '/auth/me', '/timeclock/screenshot']) expect(waits(p), p).toBe(false);
+    releaseRequests();
+    expect(waits('/tasks')).toBe(false);
+  });
+  it('a poll asked many times is sent once, each with its own copy; a save is sent every time', async () => {
+    armGate(); holdRequests();
+    const send = vi.fn(async () => ({ n: 1 }));
+    const gets = [1, 2, 3].map(() => afterOpen('/tasks', send));
+    const save = vi.fn(async () => 'ok');
+    const puts = [1, 2].map(() => afterOpen(null, save));
+    await Promise.resolve();
+    expect(send).not.toHaveBeenCalled();
+    releaseRequests();
+    const got = await Promise.all(gets);
+    await Promise.all(puts);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(got[1]).toEqual({ n: 1 });
+    expect(got[1]).not.toBe(got[0]);
+  });
+  it("knows the lock's own 423 from another one", async () => {
+    armGate();
+    expect(await isLockAnswer(answer(423, 'screen_locked'))).toBe(true);
+    expect(await isLockAnswer(answer(423, 'pfs_locked'))).toBe(false);
+  });
+  it('the open paths and the easy PINs are the same on the server', () => {
+    const py = readFileSync(resolve(process.cwd(), '../backend/screen_lock.py'), 'utf8');
+    const js = readFileSync(resolve(process.cwd(), 'src/lib/lockGate.js'), 'utf8');
+    const list = (s) => [...s.matchAll(/["'](\/[a-z/-]+)["']/g)].map((m) => m[1]);
+    expect(list(js.match(/const OPEN = \[([^\]]+)/)[1])).toEqual(list(py.match(/OPEN_PATHS = \(([^)]+)/)[1]));
+    for (const p of ['1111', '1234', '4321', '0987', '1212', '1122', '1987', '2024', '2580']) expect(tooEasy(p), p).toBe(true);
+    for (const p of ['4829', '7391', '1357', '6082']) expect(tooEasy(p), p).toBe(false);
+  });
+});
