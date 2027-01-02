@@ -178,6 +178,24 @@ jobs:
             echo "Staging slot vault key set from production."
           fi
 
+      # A setting goes with the slot it was saved on. Apple's keys were on one slot
+      # only, and the release of 01/01/2027 swapped them out of production: no iPhone
+      # rang. Staging gets production's before every swap (backend/slot_settings.py).
+      # Never in this folder: what is here is what ships. Never stops a release.
+      - name: Give the staging slot production's iPhone push settings
+        if: steps.slot.outputs.ready == 'true'
+        continue-on-error: true
+        run: |
+          RG="${{ steps.rg.outputs.rg }}"
+          D=$(mktemp -d)
+          trap 'rm -rf "$D"' EXIT
+          az webapp config appsettings list -g "$RG" -n "$APP_NAME" -o json > "$D/production.json"
+          az webapp config appsettings list -g "$RG" -n "$APP_NAME" --slot "$SLOT" -o json > "$D/staging.json"
+          python3 slot_settings.py "$D/production.json" "$D/staging.json" "$D/new.json"
+          if [ -f "$D/new.json" ]; then
+            az webapp config appsettings set -g "$RG" -n "$APP_NAME" --slot "$SLOT" --settings "@$D/new.json" -o none
+          fi
+
       - name: Start staging slot for this deploy
         if: steps.slot.outputs.ready == 'true'
         continue-on-error: true

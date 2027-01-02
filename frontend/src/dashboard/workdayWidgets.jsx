@@ -249,9 +249,11 @@ export function MyRequestsWidget() {
 }
 
 // ── Due Back Soon ────────────────────────────────────────────────────────────
-// My transient checkouts by due date - due counts from handover, not request
-// (CLAUDE.md), so it is handover + approved days - plus any permanent
-// assignment still waiting for my one-click accept. Overdue first.
+// My transient checkouts by due date - the SERVER'S due date (`dueDate`, from
+// the handover, in the borrower's own zone: item_due.due_fields) - plus any
+// permanent assignment still waiting for my one-click accept. Overdue first.
+// Both lists arrive in camelCase (items.py _checkout_to_dict and
+// _assignment_to_dict).
 const WITH_ME = new Set(['approved', 'pending_receipt', 'allocated']);
 
 export function dueRows(checkouts = [], assignments = [], myEmail = '', now = new Date()) {
@@ -259,23 +261,23 @@ export function dueRows(checkouts = [], assignments = [], myEmail = '', now = ne
   const rows = [];
   for (const c of checkouts) {
     if (!WITH_ME.has(c.status)) continue;
-    if (me && (c.requested_by_email || '').toLowerCase() !== me) continue;
+    if (me && (c.requestedByEmail || '').toLowerCase() !== me) continue;
     let due = null, dayDiff = null;
-    if (c.handed_over_at) {
-      due = new Date(new Date(c.handed_over_at).getTime() + (Number(c.days) || 0) * DAY_MS);
+    if (c.dueDate) {
+      due = new Date(`${c.dueDate}T12:00:00`);
       dayDiff = daysUntil(due, now);
     }
     const status = dayDiff == null ? 'pending' : dayDiff < 0 ? 'overdue' : dayDiff <= 1 ? 'soon' : 'ok';
     const label = dayDiff == null ? 'Awaiting Handover'
       : dayDiff < 0 ? `Overdue ${-dayDiff} ${-dayDiff === 1 ? 'Day' : 'Days'}`
       : dayDiff === 0 ? 'Due Today' : dayDiff === 1 ? 'Due Tomorrow' : `Due in ${dayDiff} Days`;
-    rows.push({ id: `co-${c.id}`, Icon: Package, title: c.item_name, meta: due ? `Return by ${formatDate(due)}` : 'Approved, not yet handed over',
+    rows.push({ id: `co-${c.id}`, Icon: Package, title: c.itemName, meta: due ? `Return by ${formatDate(due)}` : 'Approved, not yet handed over',
       status, statusLabel: label, sort: dayDiff == null ? 1e6 : dayDiff, nav: ['inventory', 'checkouts'] });
   }
   for (const a of assignments) {
     if (a.status !== 'pending_acceptance') continue;
-    if (me && (a.assignee_email || '').toLowerCase() !== me) continue;
-    rows.push({ id: `as-${a.id}`, Icon: HandCoins, title: a.item_name, meta: `Assigned by ${a.assigned_by || 'your manager'}`,
+    if (me && (a.assigneeEmail || '').toLowerCase() !== me) continue;
+    rows.push({ id: `as-${a.id}`, Icon: HandCoins, title: a.itemName, meta: `Assigned by ${a.assignedBy || 'your manager'}`,
       status: 'pending', statusLabel: 'Accept', sort: -1e6, nav: ['inventory', null] });
   }
   return rows.sort((a, b) => a.sort - b.sort);

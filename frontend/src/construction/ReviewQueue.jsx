@@ -192,7 +192,8 @@ export default function ReviewQueue({ projectId = '', onDecided, quietWhenEmpty 
       ? api.getConstructionReviewQueueFor(projectId) : api.getConstructionReviewQueue();
     Promise.resolve(get)
       .then((rows) => setLogs((rows || []).filter((l) => !projectId || l.projectId === projectId)))
-      .catch((e) => { setLogs([]); setError(e.message || 'Could not load the review queue.'); });
+      // What was on screen stays: a failed read is never "Nothing waiting on you".
+      .catch((e) => { setError(e.message || 'Could not load the review queue.'); });
   }, [projectId]);
 
   useEffect(load, [load]);
@@ -240,7 +241,7 @@ export default function ReviewQueue({ projectId = '', onDecided, quietWhenEmpty 
 
       {error && <ErrorBanner message={error} onRetry={load} />}
 
-      {logs === null ? (
+      {logs === null ? error ? null : (
         <SkeletonBlocks count={2} height={56} />
       ) : logs.length === 0 ? (
         <div style={{ textAlign: 'center', padding: '40px 24px', color: 'var(--text-secondary)' }}>

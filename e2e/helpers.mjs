@@ -4,6 +4,9 @@
 import { expect } from '@playwright/test';
 
 export async function openApp(page) {
+  // A screen's walkthrough opens over it on the first visit, a moment after the
+  // screen does: whenever it is in the way, skip it.
+  await page.addLocatorHandler(page.getByRole('button', { name: 'Skip', exact: true }), (skip) => skip.click());
   await page.goto('/');
   // Sidebar renders once the app shell is up (VITE_E2E skips the MSAL gate).
   await page.locator('.app-container, aside, nav').first().waitFor({ timeout: 20_000 });

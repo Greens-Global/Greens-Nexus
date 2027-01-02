@@ -12,11 +12,18 @@ Certificates sealed before this keep printing plain UTC: the certificate of
 record must re-render byte for byte from its snapshot, so only snapshots
 carrying TIME_STYLE use this (services/certificate.build_snapshot stamps it).
 """
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from zoneinfo import ZoneInfo
 
 PACIFIC = ZoneInfo("America/Los_Angeles")
 TIME_STYLE = "pacific"          # snapshot["time_style"] on certificates issued from Oct 23 2026
+
+
+def today() -> date:
+    """The company's day. The server runs on UTC, where the day (and on the last
+    afternoon of a month, the month) turns over at 4 or 5 PM Pacific: Accounting
+    asks for the day here, never `date.today()` (review, 01/01/2027)."""
+    return datetime.now(PACIFIC).date()
 
 
 def _parse(value):

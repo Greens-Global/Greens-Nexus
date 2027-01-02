@@ -62,6 +62,7 @@ from sqlalchemy.orm import Session
 import accounting_assumptions as assumptions
 import acct_store
 import ama_review
+import company_time
 import intacct_client
 import models
 import partner_push
@@ -1162,7 +1163,7 @@ async def _activity(kind: str, pid: str, scope: dict) -> dict:
     accounting database."""
     location, locations = await acct._limit(scope, None, None)
     d = await acct._acct_get("/api/internal/search", {
-        "q": None, "location": location, "locations": locations, "from": None, "to": datetime.now(timezone.utc).date().isoformat(),
+        "q": None, "location": location, "locations": locations, "from": None, "to": company_time.today().isoformat(),
         "party_kind": kind, "party": pid, "offset": 0, "limit": _ACTIVITY_LINES})
     facets = d.get("facets") or {}
 

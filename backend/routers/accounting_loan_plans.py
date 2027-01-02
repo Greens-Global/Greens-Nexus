@@ -42,6 +42,7 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
+import company_time
 import models
 from auth import require_module_grant
 from database import SessionLocal
@@ -64,7 +65,7 @@ def _now() -> str:
 
 async def _loan(scope: dict, loan_id: str) -> dict:
     """The fin_loans row, if the caller may read its entity - else 404."""
-    rows = await accounting_loans._loan_rows(scope, date.today().isoformat()[:7])
+    rows = await accounting_loans._loan_rows(scope, company_time.today().isoformat()[:7])
     cur = next((r for r in rows if str(r.get("id")) == str(loan_id)), None)
     if not cur:
         raise HTTPException(status_code=404, detail="Loan not found in your entities.")
@@ -622,7 +623,7 @@ def fetch_index(index: str, today: Optional[date] = None) -> dict:
     if index == "prime":
         return parse_prime(_get(EFFR_URL).json())
     if index == "treasury10":
-        year = (today or date.today()).year
+        year = (today or company_time.today()).year
         for y in (year, year - 1):          # the first days of January have no rows yet
             got = parse_treasury_csv(_get(TREASURY_URL.format(year=y)).text)
             if got:

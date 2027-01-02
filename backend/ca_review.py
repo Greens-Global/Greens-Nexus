@@ -30,7 +30,8 @@ rule is a small function taking the facts and returning flags:
   6. reporting_flags   a published shift where the person worked less than
                        half of it (reporting time) - HR decides;
   7. min_wage_flags    a day's rate below the California state minimum wage
-                       (`minWage` setting, default $16.90 for 2026). Local
+                       in force that day (`minWage` setting, default $16.90
+                       for 2026, and its dated changes). Local
                        city / county minimums are out of scope;
   8. manual_time_flags manual time adds, self-backfilled punches and punch
                        edits with no reason.
@@ -45,6 +46,7 @@ import hashlib
 import json
 import uuid
 from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
@@ -135,36 +137,95 @@ def _short(iso: str) -> str:
 
 # ── Settings ──────────────────────────────────────────────────────────────
 
+# The minimum wage is dated (01/01/2027: a new amount flagged the periods
+# before it as underpaid). Stored {"minWage": the amount before any change,
+# "changes": [{"from": day, "minWage": amount}]}; each DAY is judged by the
+# amount in force on it.
+
+def _wage(v) -> float | None:
+    try:
+        mw = round(float(v), 2)
+    except (TypeError, ValueError):
+        return None
+    return mw if 0 < mw < 1000 else None
+
+
+def _iso_day(v) -> str:
+    try:
+        return date.fromisoformat(str(v or "")[:10]).isoformat()
+    except ValueError:
+        return ""
+
+
+def _stored_wages(v) -> list:
+    """[{"from", "minWage"}], oldest first; from "" = before any change."""
+    v = v if isinstance(v, dict) else {}
+    dated = {_iso_day(c.get("from")): _wage(c.get("minWage")) for c in (v.get("changes") or []) if isinstance(c, dict)}
+    return [{"from": "", "minWage": _wage(v.get("minWage")) or DEFAULTS["minWage"]}] + [
+        {"from": d, "minWage": mw} for d, mw in sorted(dated.items()) if d and mw]
+
+
+def _today_ca() -> str:
+    return datetime.now(ZoneInfo("America/Los_Angeles")).date().isoformat()
+
+
+def wage_on(cfg: dict, day: str) -> float:
+    """The minimum wage in force on a day."""
+    out = float(cfg["minWage"])
+    for w in cfg.get("minWages") or []:
+        if w["from"] <= (day or ""):
+            out = float(w["minWage"])
+    return out
+
+
 def get_settings(db: Session) -> dict:
-    cfg = dict(DEFAULTS)
+    """`minWage` = the amount in force today; `minWages` = every amount."""
     row = db.query(models.NexusSetting).filter(models.NexusSetting.key == SETTINGS_KEY).first()
-    if row and row.value:
-        try:
-            v = json.loads(row.value)
-            if isinstance(v, dict) and v.get("minWage") is not None:
-                mw = float(v["minWage"])
-                if 0 < mw < 1000:
-                    cfg["minWage"] = round(mw, 2)
-        except (TypeError, ValueError):
-            pass
+    try:
+        v = json.loads(row.value) if row and row.value else {}
+    except (TypeError, ValueError):
+        v = {}
+    cfg = {**DEFAULTS, "minWages": _stored_wages(v)}
+    cfg["minWage"] = wage_on(cfg, _today_ca())
     return cfg
 
 
-def save_settings(db: Session, patch: dict, actor: str) -> dict:
-    try:
-        mw = round(float((patch or {}).get("minWage")), 2)
-    except (TypeError, ValueError):
-        raise HTTPException(422, "Enter the minimum wage as an amount, for example 16.90.")
-    if not (0 < mw < 1000):
-        raise HTTPException(422, "Enter the minimum wage as an amount, for example 16.90.")
-    row = db.query(models.NexusSetting).filter(models.NexusSetting.key == SETTINGS_KEY).first()
-    if not row:
-        row = models.NexusSetting(key=SETTINGS_KEY)
-        db.add(row)
-    row.value = json.dumps({"minWage": mw})
-    row.updated_by = actor
+def _save_wages(db: Session, change, actor: str) -> dict:
+    """`change(wages)` edits {day: amount} in what is stored now."""
+    import scoped_settings
+
+    def build(stored: dict) -> dict:
+        wages = {w["from"]: w["minWage"] for w in _stored_wages(stored)}
+        change(wages)
+        base = wages.pop("")
+        return {"minWage": base, "changes": [{"from": d, "minWage": mw} for d, mw in sorted(wages.items())]}
+    scoped_settings.merge_save(db, SETTINGS_KEY, build, actor)
     db.commit()
     return get_settings(db)
+
+
+def save_settings(db: Session, patch: dict, actor: str) -> dict:
+    """An amount from its `startsOn` day on. With no day (a screen from before
+    it was asked for) it starts today."""
+    mw = _wage((patch or {}).get("minWage"))
+    if mw is None:
+        raise HTTPException(422, "Enter the minimum wage as an amount, for example 16.90.")
+    asked = (patch or {}).get("startsOn") or ""
+    day = _iso_day(asked)
+    if asked and not day:
+        raise HTTPException(422, "Pick the date the minimum wage starts.")
+    if not day:
+        day = _today_ca()
+        if get_settings(db)["minWage"] == mw:
+            return get_settings(db)       # nothing new from today
+    return _save_wages(db, lambda wages: wages.update({day: mw}), actor)
+
+
+def remove_wage(db: Session, day: str, actor: str) -> dict:
+    """Take one dated amount off (a wrong date): the one before it applies again."""
+    if not _iso_day(day) or not any(w["from"] == day for w in get_settings(db)["minWages"]):
+        raise HTTPException(404, "That amount is not saved any more.")
+    return _save_wages(db, lambda wages: wages.pop(day, None), actor)
 
 
 # ── The rules (each separately testable) ─────────────────────────────────
@@ -336,7 +397,12 @@ def split_shift_owed(d: dict, min_wage: float) -> float:
     return round(max(0.0, float(min_wage) * (w + 1) - earned), 2)
 
 
-def split_shift_flags(days: list, min_wage: float | None = None) -> list:
+def _amount_on(min_wage, day: str):
+    """`min_wage` = one amount, or a function of the day (wage_on)."""
+    return min_wage(day) if callable(min_wage) else min_wage
+
+
+def split_shift_flags(days: list, min_wage=None) -> list:
     """An unpaid gap over 1 hour between work on one day. With `min_wage`
     (the review always passes it - Charmi, Oct 20 2026) a day whose pay
     already covers the premium is not flagged: nothing is owed."""
@@ -348,8 +414,9 @@ def split_shift_flags(days: list, min_wage: float | None = None) -> list:
         long_gaps = [g for g in tl[1] if g["min"] > 60]
         if long_gaps:
             g = max(long_gaps, key=lambda x: x["min"])
-            owed = split_shift_owed(d, min_wage) if min_wage else None
-            if min_wage and float(d.get("rate") or 0) > 0 and not owed:
+            mw = _amount_on(min_wage, d["date"])
+            owed = split_shift_owed(d, mw) if mw else None
+            if mw and float(d.get("rate") or 0) > 0 and not owed:
                 continue
             means = ("A split-shift premium is one hour at the minimum wage, less what their pay above the minimum "
                      "already covers" + (f" - {_money(owed)} is owed." if owed else ".")
@@ -385,12 +452,19 @@ def reporting_flags(days: list, scheduled: dict) -> list:
     return out
 
 
-def min_wage_flags(days: list, min_wage: float, period_start: str) -> list:
-    low = sorted({round(float(d.get("rate") or 0), 4) for d in days
-                  if _worked(d) > 0 and 0 < float(d.get("rate") or 0) < float(min_wage)})
-    if not low:
-        return []
-    lowd = [d for d in days if _worked(d) > 0 and 0 < float(d.get("rate") or 0) < float(min_wage)]
+def min_wage_flags(days: list, min_wage, period_start: str) -> list:
+    """One flag for each amount in force in the period, so a new amount never
+    reopens the days before it."""
+    by_amount = {}
+    for d in days:
+        mw = float(_amount_on(min_wage, d["date"]))
+        if _worked(d) > 0 and 0 < float(d.get("rate") or 0) < mw:
+            by_amount.setdefault(mw, []).append(d)
+    return [f for mw, lowd in by_amount.items() for f in _below_wage(lowd, mw, period_start)]
+
+
+def _below_wage(lowd: list, min_wage: float, period_start: str) -> list:
+    low = sorted({round(float(d.get("rate") or 0), 4) for d in lowd})
     first = min(d["date"] for d in lowd)
     mins = sum(_worked(d) for d in lowd)
     owed = round(sum((float(min_wage) - float(d["rate"])) * _worked(d) / 60 for d in lowd), 2)
@@ -520,9 +594,9 @@ def flags_for(db: Session, em: str, s: str, e: str, *, card: dict | None = None,
     flags += attestation_flags(ctx["reviews"].get(em))
     flags += seventh_day_flags(days)
     flags += long_day_flags(days)
-    flags += split_shift_flags(days, cfg["minWage"])
+    flags += split_shift_flags(days, lambda day: wage_on(cfg, day))
     flags += reporting_flags(days, ctx["scheduled"].get(em, {}))
-    flags += min_wage_flags(days, cfg["minWage"], s)
+    flags += min_wage_flags(days, lambda day: wage_on(cfg, day), s)
     flags += manual_time_flags(ctx["punches"].get(em, []))
     return flags
 
@@ -641,7 +715,8 @@ def build(db: Session, scope, anchor: str = "") -> dict:
     summary = [{"kind": k, "label": KIND_LABEL.get(k, RULES.get(k, k)), "count": counts[k]}
                for k in list(KIND_LABEL) + sorted(set(counts) - set(KIND_LABEL)) if counts.get(k)]
     return {"period": {"start": s, "end": e}, "rows": rows, "people": people,
-            "openCount": sum(1 for x in rows if x["status"] == "open"), "settings": cfg,
+            "openCount": sum(1 for x in rows if x["status"] == "open"),
+            "settings": {**cfg, "minWage": wage_on(cfg, e)},   # the amount this period is checked against
             "summary": summary, "unknownState": sorted(unknown, key=lambda x: x["name"].lower()),
             "outsideCa": sorted(outside, key=lambda x: x["name"].lower()),
             "byWorkState": work_state.CA_SCOPE_BY_WORK_STATE,

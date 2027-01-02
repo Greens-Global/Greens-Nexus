@@ -129,26 +129,21 @@ def save_settings(db: Session, company_id: str, patch: dict, actor: str, reset: 
     """Store `patch` as the tenant row (company '') or a company's override.
     A company override keeps only the keys that differ from the tenant's, so
     a later tenant change still reaches it. `reset` drops the override."""
+    import scoped_settings
     key = _key(company_id)
-    row = db.query(models.NexusSetting).filter(models.NexusSetting.key == key).first()
+    row = scoped_settings.lock_row(db, key)   # two saves at once keep both (01/01/2027)
     if reset and company_id:
         if row:
             db.delete(row)
         db.commit()
         clear_cache()
         return get_settings(db, company_id)
-    vals = {**_saved(db, company_id), **clean(patch)}
-    if company_id:
-        tenant = get_settings(db)
-        vals = {k: v for k, v in vals.items() if tenant.get(k) != v}
-    if not row:
-        row = models.NexusSetting(key=key)
-        db.add(row)
-    row.value = json.dumps(vals)
-    if hasattr(row, "updated_by"):
-        row.updated_by = actor
-    if hasattr(row, "updated_at"):
-        row.updated_at = datetime.now(timezone.utc).isoformat()
+    tenant = get_settings(db) if company_id else {}
+
+    def build(stored: dict) -> dict:
+        vals = {**clean(stored), **clean(patch)}
+        return {k: v for k, v in vals.items() if tenant.get(k) != v} if company_id else vals
+    scoped_settings.merge_save(db, key, build, actor)
     db.commit()
     clear_cache()
     return get_settings(db, company_id)

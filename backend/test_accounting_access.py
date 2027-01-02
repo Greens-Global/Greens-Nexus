@@ -228,6 +228,14 @@ class AccountingAccessTests(unittest.TestCase):
         self.assertEqual(r["accounts"], [{"gl_code": "10100", "account_name": "Operating", "balance": 150.75, "last_activity": "2026-09-20"}])
         self.assertEqual(sorted(p["location"] for p in self._sent("/reports/cash-position")), ["15000", "56000"])
 
+    def test_cash_of_a_sub_entity_is_in_its_parent_already(self):
+        _as(OPEN)
+        r = self.client.get("/accounting/reports/cash-position?asof=2026-09-25&locations=15000,15000-1,56000").json()
+        self.assertEqual(r["total"], 150.75)
+        self.assertEqual(sorted(p["location"] for p in self._sent("/reports/cash-position")), ["15000", "56000"])
+        r = self.client.get("/accounting/reports/cash-position?asof=2026-09-26&locations=15000,15000-1").json()
+        self.assertEqual(r["total"], 100.25)
+
     def test_columns_are_held_to_the_same_limit(self):
         # The Columns layouts (By Month, By Entity ...) read through one route.
         _as(OPEN)
@@ -311,6 +319,34 @@ class AccountingAccessTests(unittest.TestCase):
         self.assertIn(OPEN, emails)
         self.assertNotIn(LIMITED, emails)
         self.assertNotIn(ONE, emails)
+
+    def test_sso_sync_and_launch_keep_to_one_rule(self):
+        # An Administrator is limited too (Neil, 11/02/2026); the sync added every one back.
+        db = database.SessionLocal()
+        try:
+            db.add(models.NexusRole(email="adm.sso.test@greensglobal.com", role="administrator"))
+            db.add(models.NexusRole(email="own.sso.test@greensglobal.com", role="owner"))
+            db.commit()
+            emails = accounting_sso.qualifying_emails()
+            self.assertNotIn("adm.sso.test@greensglobal.com", emails)
+            self.assertIn("own.sso.test@greensglobal.com", emails)
+        finally:
+            db.query(models.NexusRole).filter(models.NexusRole.email.like("%.sso.test@greensglobal.com")).delete(synchronize_session=False)
+            db.commit()
+            db.close()
+
+    def test_a_restriction_nothing_explains_is_unknown(self):
+        from routers.accounting_saved import _intacct_preview
+        db = database.SessionLocal()
+        try:
+            def unknown(**u):
+                return _intacct_preview(db, {"users": [{"email": ONE, "restricted": True, "entities": [], "departments": [], **u}]})[0]["unknown"]
+            self.assertTrue(unknown())                                            # no word on whether they were read
+            self.assertTrue(unknown(entitiesKnown=True))
+            self.assertFalse(unknown(entitiesKnown=True, departments=["9100"]))   # restricted by department alone
+            self.assertFalse(unknown(entities=["15000"]))
+        finally:
+            db.close()
 
     def test_access_me(self):
         _as(LIMITED)

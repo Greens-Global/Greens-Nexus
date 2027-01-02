@@ -1578,6 +1578,45 @@ class SettingsIn(BaseModel):
     company: Optional[str] = ""
     settings: Optional[dict] = None
     reset: Optional[bool] = False
+    resetKeys: Optional[list] = None      # with `reset`: only these go back to the default
+
+
+# Where kudos post: a Super Administrator's, saved and reset together.
+_TEAMS_KEYS = ("kudosTeams", "kudosTeamsChatId")
+
+
+def _own_keys(db: Session, company: str) -> list:
+    """The settings a company keeps of its own: three groups share the row."""
+    return sorted(scoped_settings.saved(db, perf.SETTINGS_KEY, company, perf.DEFAULTS)) if company else []
+
+
+def _reset_keys(body, may_teams: bool) -> set:
+    """Which settings "Use the Default" drops. A screen from before resetKeys
+    means the ones it sent (none sent: all of them) - and its Teams keys only
+    for a Super Administrator, or a group's reset would move where kudos post."""
+    if body.resetKeys is None:
+        keys = {k for k in (body.settings or {}) if k in perf.DEFAULTS} or set(perf.DEFAULTS)
+        keys = keys if may_teams else keys - set(_TEAMS_KEYS)
+    else:
+        keys = {k for k in body.resetKeys if isinstance(k, str) and k in perf.DEFAULTS}
+    if keys & set(_TEAMS_KEYS):
+        if not may_teams:
+            raise HTTPException(403, TEAMS_REFUSED)
+        keys |= set(_TEAMS_KEYS)
+    return keys
+
+
+def _drop_unchanged_teams(db: Session, company: str, sent: dict) -> dict:
+    """`sent` without a Teams place that is the one in force: a screen from
+    before 01/01/2027 sends its whole copy back, and only a CHANGE is a change."""
+    now = {"kudosTeams": perf.kudos_teams_target(db, company),
+           "kudosTeamsChatId": perf.settings_for_company(db, company)["kudosTeamsChatId"]}
+    same = {"kudosTeams": lambda v: perf.clean_teams_target(v) == now["kudosTeams"],
+            "kudosTeamsChatId": lambda v: str(v or "").strip()[:200] == now["kudosTeamsChatId"]}
+    return {k: v for k, v in sent.items() if k not in same or not same[k](v)}
+
+
+TEAMS_REFUSED = "Only a Super Administrator sets where kudos post in Teams."
 
 
 def _settings_payload(db: Session, user: dict, company: str) -> dict:
@@ -1585,6 +1624,7 @@ def _settings_payload(db: Session, user: dict, company: str) -> dict:
     cfg = perf.settings_for_company(db, company)
     cfg["kudosTeams"] = perf.kudos_teams_target(db, company)   # the effective place, the old chat id included
     return {"settings": cfg, "company": company, "override": scoped_settings.has_override(db, perf.SETTINGS_KEY, company),
+            "overrideKeys": _own_keys(db, company),      # so each group says "its own" about its own settings
             "canEdit": reach is None or (bool(company) and reach is not False and company in reach),
             "canEditDefault": reach is None, "companies": perf.companies_out(db, reach) if reach is not False else []}
 
@@ -1610,20 +1650,28 @@ def save_settings(body: SettingsIn, user: dict = Depends(get_current_user), db: 
     if reach is False or (not cid and reach is not None) or (cid and not perf.hr_for(db, user, cid)):
         raise HTTPException(403, "Only HR for every company can change the default." if not cid
                             else "Only HR for this company can change its settings.")
-    if ("kudosTeamsChatId" in (body.settings or {}) or "kudosTeams" in (body.settings or {})) \
-            and not auth.is_global_admin(user, db):
-        raise HTTPException(403, "Only a Super Administrator sets where kudos post in Teams.")
-    if "kudosTeams" in (body.settings or {}):
-        # The picker replaces the chat id typed before it, at this layer.
-        body.settings = {**body.settings, "kudosTeamsChatId": ""}
+    may_teams = bool(auth.is_global_admin(user, db))
+    key = scoped_settings.key_for(perf.SETTINGS_KEY, cid)
     if body.reset and cid:
-        scoped_settings.reset(db, perf.SETTINGS_KEY, cid)
+        keys = _reset_keys(body, may_teams)
+        scoped_settings.lock_row(db, key)
+        stored = scoped_settings.saved(db, perf.SETTINGS_KEY, cid, perf.DEFAULTS)
+        if set(stored) - keys:
+            scoped_settings.merge_save(db, key, lambda now: {k: v for k, v in now.items()
+                                                             if k in perf.DEFAULTS and k not in keys}, me)
+        else:
+            scoped_settings.reset(db, perf.SETTINGS_KEY, cid)
     else:
+        scoped_settings.lock_row(db, key)
+        body.settings = _drop_unchanged_teams(db, cid, body.settings or {})
+        if not may_teams and any(k in body.settings for k in _TEAMS_KEYS):
+            raise HTTPException(403, TEAMS_REFUSED)
+        if "kudosTeams" in body.settings:
+            # The picker replaces the chat id typed before it, at this layer.
+            body.settings = {**body.settings, "kudosTeamsChatId": ""}
         # Merged into what is stored now, under the row lock; a company keeps
         # only what DIFFERS from the default for every company (11/02/2026),
         # so a later change to the default still reaches it.
-        key = scoped_settings.key_for(perf.SETTINGS_KEY, cid)
-        scoped_settings.lock_row(db, key)
         inherited = perf.settings_for_company(db, "") if cid else None
         sent = {k: v for k, v in perf.clean_settings({**perf.settings_for_company(db, cid), **(body.settings or {})}).items()
                 if k in (body.settings or {})}

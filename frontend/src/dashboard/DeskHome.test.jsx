@@ -8,6 +8,8 @@ import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/re
 const apiMock = vi.hoisted(() => ({ getMyOccasion: vi.fn(async () => null), mySignatures: vi.fn(), dashKpis: vi.fn(), getLinkLayout: vi.fn(async () => ({ favorites: [] })), getExternalLinks: vi.fn(async () => []), getPersonalLinks: vi.fn(async () => []) }));
 const openPanel = vi.hoisted(() => vi.fn());
 vi.mock('../api', () => ({ api: apiMock }));
+const counts = vi.hoisted(() => ({ now: {} }));
+vi.mock('../lib/useActionCounts', async (real) => ({ ...(await real()), useActionCounts: () => counts.now }));
 vi.mock('@azure/msal-react', () => ({ useMsal: () => ({ accounts: [{ name: 'Neil Kadakia', username: 'neil@greensglobal.com' }] }) }));
 const role = vi.hoisted(() => ({ can: () => false, actingAs: null, myHomeZone: '' }));
 vi.mock('../contexts/RoleContext', () => ({ useRole: () => role }));
@@ -21,6 +23,7 @@ import DeskHome, { AttentionGreeting } from './DeskHome';
 const notif = (i) => ({ id: `n${i}`, title: `Review report ${i}`, body: '', read: false, closed: false, action: { view: 'tasks' }, timestamp: new Date().toISOString() });
 
 beforeEach(() => {
+  counts.now = {};
   apiMock.mySignatures.mockResolvedValue([1, 2, 3, 4].map((i) => ({ id: i, title: `Offer letter ${i}` })));
   apiMock.dashKpis.mockResolvedValue({ kpis: {} });
 });
@@ -173,10 +176,21 @@ describe('DeskHome greeting line', () => {
     await waitFor(() => expect(sub()).toBe("You're all caught up."));
   });
 
+  // Code review, 01/01/2027: the approvals number already has the documents to
+  // sign in it, and a document has a bell of its own - one thing was told three times.
+  it('counts one document to sign once, and never one still with an earlier signer', async () => {
+    counts.now = { dashboard: { approvals: 1 } };
+    apiMock.mySignatures.mockResolvedValue([{ partyId: 'p1', title: 'Offer letter', myTurn: true }, { partyId: 'p2', title: 'Lease', myTurn: false }]);
+    render(<DeskHome notifications={[{ ...notif(1), action: { view: 'myhr', sub: 'sign:p1' } }]} kpis={{ my_open_tasks: 3 }} />);
+    await waitFor(() => expect(sub()).toBe('You have 1 item that needs your attention today: 1 to sign.'));
+    expect(screen.getByRole('button', { name: 'To Sign 1' })).toBeTruthy();
+    expect(screen.queryByText('Lease')).toBeNull();
+  });
+
   it('the attention count still leads when something waits', async () => {
     apiMock.mySignatures.mockResolvedValue([]);
     render(<DeskHome notifications={[notif(1)]} kpis={{ my_open_tasks: 3 }} />);
-    await waitFor(() => expect(sub()).toBe('You have 1 item that need your attention today: 1 notification.'));
+    await waitFor(() => expect(sub()).toBe('You have 1 item that needs your attention today: 1 notification.'));
   });
 });
 

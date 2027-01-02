@@ -49,7 +49,9 @@ import { useDeskAgents, agentOptions } from './deskAgents';
 // An empty roster is a resting state, not an error (11/02/2026): it reads as a neutral note - red is for errors only.
 const TONE = { ok: NX.green, warn: NX.amber, note: NX.dim };
 
-function DeskRoster({ title, hint, value, people, onChange, status, icon, children }) {
+const nameOf = (people, email) => (people || []).find((p) => (p.email || '').toLowerCase() === email.toLowerCase())?.name || email;
+
+function DeskRoster({ title, hint, value, people, onChange, status, icon, lockedNote = '', children }) {
   return (
     <div style={{ ...card, padding: 18 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
@@ -57,7 +59,12 @@ function DeskRoster({ title, hint, value, people, onChange, status, icon, childr
         <div style={{ fontSize: 13, fontWeight: 700, color: NX.ink }}>{title}</div>
       </div>
       {hint && <div style={{ fontSize: 12, color: NX.faint, marginBottom: 10, lineHeight: 1.5 }}>{hint}</div>}
-      <PersonMultiSelect value={value} people={people} onChange={onChange} placeholder="Select ticket agents" />
+      {lockedNote ? (
+        <div style={{ fontSize: 13, color: NX.ink, lineHeight: 1.5 }}>
+          {value.length > 0 && <div>{value.map((e) => nameOf(people, e)).join(', ')}</div>}
+          <div style={{ fontSize: 12, color: NX.dim }}>{lockedNote}</div>
+        </div>
+      ) : <PersonMultiSelect value={value} people={people} onChange={onChange} placeholder="Select ticket agents" />}
       {status && (
         <div style={{ fontSize: 12, color: TONE[status.tone], marginTop: 8, lineHeight: 1.5, fontWeight: status.tone === 'warn' ? 600 : 400 }}>
           {status.text}
@@ -160,7 +167,7 @@ function DepartmentHeads({ companyId, companyName, depts, people, agents, onSetE
                   <div style={{ flex: 1, minWidth: 0, display: 'flex', gap: 8, flexWrap: 'wrap', opacity: on ? 1 : 0.6 }}>
                     <div style={{ flex: '1 1 160px', minWidth: 0, fontSize: 13, color: d.leadEmail ? NX.ink : NX.faint, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', alignSelf: 'center' }}
                       title="Department Head - gets escalations. Set under Settings > Companies > the company > Departments.">
-                      {d.leadEmail ? ((people || []).find((p) => (p.email || '').toLowerCase() === d.leadEmail.toLowerCase())?.name || d.leadEmail) : 'No department head set'}
+                      {d.leadEmail ? nameOf(people, d.leadEmail) : 'No department head set'}
                     </div>
                     {/* Default Assignee (Oct 2026, ticket_auto_assign.py): a
                         new ticket filed here that nobody assigned goes
@@ -234,7 +241,7 @@ const DEFAULT_KEY = '__default';
 // `company` (Settings' scope picker, Oct 23): opened on that company's desk,
 // with no list of the others.
 export default function TicketDeskSettings({ company: scoped = '' }) {
-  const { myLevel } = useRole();
+  const { myLevel, isGlobalAdmin } = useRole();
   const people = usePeople();
   const [agents, setAgents] = useState(null);            // default/fallback roster (agentEmails)
   const [byCompany, setByCompany] = useState(null);       // { companyId: [email, ...] }
@@ -388,6 +395,7 @@ export default function TicketDeskSettings({ company: scoped = '' }) {
       title="Default Agents" icon={<Headset size={15} style={{ color: NX.dim }} />}
       hint="Used for any company with no agents of its own, and for tickets with no company on file."
       value={agents} people={people} onChange={(next) => saveRosters({ agentEmails: next })}
+      lockedNote={isGlobalAdmin ? '' : 'These agents receive tickets from every company - only a Super Administrator can change them.'}
       status={defaultStatus(agents, companies.length)}
     />
   );

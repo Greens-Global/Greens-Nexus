@@ -29,6 +29,10 @@ paths:
   sensitive records in Nexus: owners and the explicit `pfs` grant only
   (`bypass_level="owner"` - an administrator's role does NOT open them). Never
   store a full Social Security number, never log a figure, keep the audit rows.
+  A file reads only entities its editor reads in Accounting, or that it already
+  reads (`pfs._check_entities`, 01/01/2027: the picker answered any PFS viewer
+  with anybody's balances); the picker names the opened file. A statement whose
+  income statement could not be read says so and is not produced.
   **One ledger account is counted once (Neil, 12/17/2026: a home's loan was
   entered on the property AND as a liability line - "build around it so these
   things can't happen again").** A property's loan IS a liability: it is in

@@ -104,23 +104,25 @@ export function scheduledDistExplain(ctx, s, classId = null) {
   };
 }
 
-/** Annualized yield: scheduled distributions this year over capital, made a year. `classId`: one class. */
+/** Annualized yield: a year of the schedule over capital. `classId`: one class. */
 export function yieldExplain(ctx, s, classId = null) {
-  const mo = parts(ctx.period).m;
   const one = classId != null ? s.rows.find((r) => r.id === classId) : null;
-  const ytd = one ? one.ytd : s.ytd;
+  const rows = (one ? [one] : s.rows).map((r) => ({
+    key: String(r.id), label: r.class_name || 'Class', sub: `${fmt(ctx, r.distribution)} a ${r.frequency === 'M' ? 'month × 12' : 'quarter × 4'}`,
+    amount: r.distribution * (r.frequency === 'M' ? 12 : 4), open: REFERENCE,
+  }));
+  const year = sumOf(rows);
   const capital = one ? one.capital : s.capital;
   const y = one ? one.yield : s.annualizedYield;
   return {
     key: `yield:${classId ?? ''}`, title: one ? `Yield - ${one.class_name}` : 'Annualized Yield',
-    lead: 'Scheduled distributions this year over partner capital, made a year: divided by the months this year so far and times 12.',
-    sections: [{ rows: [
-      { key: 'ytd', label: 'Scheduled distributions this year', amount: ytd, open: explain(() => scheduledDistExplain(ctx, s, classId)) },
-      { key: 'cap', label: 'Partner capital', amount: capital, open: one ? REFERENCE : explain(() => partnerCapitalExplain(ctx, s)) },
-      { key: 'mo', label: 'Months this year', text: String(mo) },
-    ] }],
+    lead: 'A full year of each class\'s scheduled distribution - twelve months, or four quarters - over its capital. It reads the same in every month of the year.',
+    sections: [
+      { key: 'year', title: 'A Year of the Schedule', rows, total: { label: 'Distributions a year', amount: year } },
+      { key: 'over', rows: [{ key: 'cap', label: 'Partner capital', amount: capital, open: one ? REFERENCE : explain(() => partnerCapitalExplain(ctx, s)) }] },
+    ],
     result: { label: one ? 'Yield' : 'Annualized yield', text: pctTxt(y) },
-    notes: [capital && mo ? `${fmt(ctx, ytd)} ÷ ${fmt(ctx, capital)} × 12 ÷ ${mo} = ${pctTxt(y)}.` : 'No capital recorded, so there is no yield.'],
+    notes: [capital ? `${fmt(ctx, year)} ÷ ${fmt(ctx, capital)} = ${pctTxt(y)}.` : 'No capital recorded, so there is no yield.'],
   };
 }
 
@@ -209,8 +211,8 @@ export function ltvExplain(ctx, v, entityRows) {
       { key: 'debt', label: 'Debt', amount: v.debt, open: explain(() => debtExplain(ctx)) },
       { key: 'value', label: 'Implied value', amount: v.value, open: explain(() => impliedValueExplain(ctx, v, entityRows)) },
     ] }],
-    result: { label: 'Loan to value', text: pctTxt(v.ltv, 0) },
-    notes: [v.value ? `${fmt(ctx, v.debt)} ÷ ${fmt(ctx, v.value)} = ${pctTxt(v.ltv, 1)}. Over 70% reads High, over 60% Moderate, otherwise Conservative.` : 'No implied value, so there is no loan to value.'],
+    result: { label: 'Loan to value', text: v.ltv == null ? '-' : pctTxt(v.ltv, 0) },
+    notes: [v.ltv != null ? `${fmt(ctx, v.debt)} ÷ ${fmt(ctx, v.value)} = ${pctTxt(v.ltv, 1)}. Over 70% reads High, over 60% Moderate, otherwise Conservative.` : 'No implied value, so there is no loan to value.'],
   };
 }
 

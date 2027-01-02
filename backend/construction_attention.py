@@ -181,8 +181,13 @@ def for_jobs(db, jobs: list, today_of, health: dict, reviewable=None, *, tasks=N
         h, items, today = health.get(p.id) or {}, [], todays[p.id]
         if h.get("daysPastTarget"):
             items.append({"key": "late", "tone": "bad", "tab": "schedule", "text": f"{_n(h['daysPastTarget'], 'day')} past the target finish"})
-        if missed.get(p.id):
-            items.append({"key": "missed", "tone": "bad", "tab": "schedule", "text": f"{_n(missed[p.id], 'milestone')} missed"})
+        # A job with no task project keeps its milestones in the old register,
+        # which only health reads: whichever list holds them, they are said.
+        gone = max(missed.get(p.id, 0), h.get("missedMilestones") or 0)
+        if gone:
+            items.append({"key": "missed", "tone": "bad", "tab": "schedule", "text": f"{_n(gone, 'milestone')} missed"})
+        if h.get("slow"):
+            items.append({"key": "slow", "tone": "warn", "tab": "schedule", "text": h["slow"][:1].upper() + h["slow"][1:]})
         items += permit_lines(permits.get(p.id, []), today)
         if failed.get(p.id):
             items.append({"key": "failed", "tone": "bad", "tab": "permits", "text": f"{_n(failed[p.id], 'failed inspection')} to schedule again"})

@@ -12,7 +12,7 @@
 export const MODULE_CAPABILITIES = {
   accounting: {
     viewer: 'The Accounting screen - Profit & Loss, ledgers, every report and each entity\'s record and structure chart.',
-    editor: 'Also record and edit entries, budgets, loans, leases, flux and saved reports, run imports, and edit an entity\'s legal record and owners.',
+    editor: 'Also record and edit entries, budgets, loans, leases, flux and saved reports, run imports, tick the dashboard\'s close tasks, write its notes, change its shared views, and edit an entity\'s legal record and owners.',
     full:   'Also allocations, the compensation sub-ledger with each person\'s pay rate, tenure and pay history, liability reconciliation, the month-end close, saved-report administration, showing an entity\'s whole EIN and marking an entity Dissolved or Sold. Entity access still limits which entities they read.',
     tiers:  { administrator: 'opens the screen without a grant' },
   },
@@ -120,7 +120,7 @@ export const MODULE_CAPABILITIES = {
   },
   pfs: {
     viewer: 'Open statements and produce the lender PDF.',
-    editor: 'Also guarantors, accounts, holdings and loans.',
+    editor: 'Also guarantors, accounts, holdings and loans, from the entities they read in Accounting.',
     full:   'Also delete a guarantor profile.',
     tiers:  { super: 'the only tier that opens these without the grant; an Administrator never does' },
   },
@@ -204,7 +204,7 @@ export const MODULE_CAPABILITIES = {
     tiers:  { super: 'the organization-wide controls' },
   },
   bi: {
-    viewer: 'The Insights page and its drill-downs (read-only).',
+    viewer: 'The Insights page and its drill-downs (read-only). Accounting and Passwords figures show only to people who have those modules.',
     editor: 'Same as Viewer.',
     full:   'Same as Viewer.',
     tiers:  { supervisor: 'opens it without a grant' },

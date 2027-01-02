@@ -624,7 +624,7 @@ describe('PfsTab', () => {
     expect(screen.queryByRole('option', { name: /Old Circle/ })).toBeNull();
     fireEvent.change(screen.getByPlaceholderText('Search entity by name or code'), { target: { value: '12000' } });
     fireEvent.click(screen.getByRole('option', { name: /Greens Global Inc/ }));
-    await waitFor(() => expect(api.getPfsLedgerAccounts).toHaveBeenCalledWith('12000', expect.any(String)));
+    await waitFor(() => expect(api.getPfsLedgerAccounts).toHaveBeenCalledWith('12000', expect.any(String), 'p1'));
   });
 
   it('adds real estate from the ledger with its mortgage account as the loan', async () => {

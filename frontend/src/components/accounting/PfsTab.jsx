@@ -1378,7 +1378,7 @@ function Lines({ section, profile, categories, allCategories = [], figures, asOf
 
 // Where one figure comes from: kept by hand, or read from the ledger (one
 // entity, one or more of its balance sheet accounts).
-function FigureSource({ value, onChange, asOf, idPrefix, manualLabel, asOfLabel = 'Figure Taken On', entityLabel = 'Entity' }) {
+function FigureSource({ profileId, value, onChange, asOf, idPrefix, manualLabel, asOfLabel = 'Figure Taken On', entityLabel = 'Entity' }) {
   const [entities, setEntities] = useState(null);
   const [accounts, setAccounts] = useState(null);
   const [q, setQ] = useState('');
@@ -1386,17 +1386,17 @@ function FigureSource({ value, onChange, asOf, idPrefix, manualLabel, asOfLabel 
   const ledger = value.source === 'ledger';
   useEffect(() => {
     if (!ledger || entities) return;
-    api.getPfsLedgerEntities().then((d) => setEntities(d?.entities || [])).catch((e) => { setEntities([]); setError(e?.message || 'Could not load the entities.'); });
+    api.getPfsLedgerEntities(profileId).then((d) => setEntities(d?.entities || [])).catch((e) => { setEntities([]); setError(e?.message || 'Could not load the entities.'); });
   }, [ledger, entities]);
   useEffect(() => {
     if (!ledger || !value.entity) { setAccounts(null); return undefined; }
     let alive = true;
     setAccounts(null);
-    api.getPfsLedgerAccounts(value.entity, asOf)
+    api.getPfsLedgerAccounts(value.entity, asOf, profileId)
       .then((d) => { if (alive) setAccounts(d?.accounts || []); })
       .catch((e) => { if (alive) { setAccounts([]); setError(e?.message || 'Could not load the accounts.'); } });
     return () => { alive = false; };
-  }, [ledger, value.entity, asOf]);
+  }, [ledger, value.entity, asOf, profileId]);
   const picked = new Set(value.accounts || []);
   const shown = (accounts || []).filter((a) => { const s = q.trim().toLowerCase(); return !s || a.code.toLowerCase().includes(s) || a.title.toLowerCase().includes(s); });
   const sum = (accounts || []).filter((a) => picked.has(a.code)).reduce((s, a) => s + a.amount, 0);
@@ -1548,7 +1548,7 @@ function LedgerBulkAdd({ section, profileId, categories, asOf, onClose, onSave, 
   // property's loan, say) cannot be picked again - the server would skip it.
   const counted = useMemo(() => countedAccounts(lines, section, entity), [lines, section, entity]);
   useEffect(() => {
-    api.getPfsLedgerEntities().then((d) => setEntities(d?.entities || [])).catch((e) => { setEntities([]); setError(e?.message || 'Could not load the entities.'); });
+    api.getPfsLedgerEntities(profileId).then((d) => setEntities(d?.entities || [])).catch((e) => { setEntities([]); setError(e?.message || 'Could not load the entities.'); });
   }, []);
   useEffect(() => {
     const onKey = (e) => { if (e.key === 'Escape') onClose(); };
@@ -1560,11 +1560,11 @@ function LedgerBulkAdd({ section, profileId, categories, asOf, onClose, onSave, 
     let alive = true;
     setAll(null);
     setRows({});
-    api.getPfsLedgerAccounts(entity, asOf)
+    api.getPfsLedgerAccounts(entity, asOf, profileId)
       .then((d) => { if (alive) setAll(d?.accounts || []); })
       .catch((e) => { if (alive) { setAll([]); setError(e?.message || 'Could not load the accounts.'); } });
     return () => { alive = false; };
-  }, [entity, asOf]);
+  }, [entity, asOf, profileId]);
   const shown = useMemo(() => {
     const s = q.trim().toLowerCase();
     return (accounts || []).filter((a) => !s || a.code.toLowerCase().includes(s) || a.title.toLowerCase().includes(s));
@@ -1853,7 +1853,7 @@ function LineEditor({ line, profileId, categories, asOf, onClose, onSave, lines 
                 {propLoans.length === 1 ? `The loan on ${propLoans[0].label} is` : `The loans on ${propLoans.length} properties are`} already counted in liabilities from the Real Estate tab. Add a line here only for a loan that is not a property's.
               </div>
             )}
-            <FigureSource idPrefix="pfs-fig" asOf={asOf} manualLabel={real ? 'Fair Market Value' : jewelry ? 'Appraised Value' : 'Balance'} asOfLabel={jewelry ? 'Appraisal Date' : 'Figure Taken On'} value={figure}
+            <FigureSource profileId={profileId} idPrefix="pfs-fig" asOf={asOf} manualLabel={real ? 'Fair Market Value' : jewelry ? 'Appraised Value' : 'Balance'} asOfLabel={jewelry ? 'Appraisal Date' : 'Figure Taken On'} value={figure}
               onChange={(f) => set({ source: f.source, ledgerEntity: f.entity || '', ledgerAccounts: f.accounts || [], manualValue: f.value, manualAsOf: f.asOf })} />
             {twice.length > 0 && <div role="alert" style={{ color: 'var(--bad-fg, #dc2626)', fontSize: 13, marginTop: 6 }}>{twice.map(([code, what]) => `Account ${code} is already counted as ${what}.`).join(' ')} One balance is counted once - pick another account.</div>}
           </div>
@@ -1866,7 +1866,7 @@ function LineEditor({ line, profileId, categories, asOf, onClose, onSave, lines 
           {scheduled && (
             <div>
               <span style={label}>{real ? 'Entity for Schedule E' : 'Entity for Schedule C'}</span>
-              <div style={{ maxWidth: 420 }}><EntityPick ariaLabel={real ? 'Entity for Schedule E' : 'Entity for Schedule C'} value={l.details?.schedule_entity || ''} onChange={(v) => set({ details: { ...l.details, schedule_entity: v } })}
+              <div style={{ maxWidth: 420 }}><EntityPick profileId={profileId} ariaLabel={real ? 'Entity for Schedule E' : 'Entity for Schedule C'} value={l.details?.schedule_entity || ''} onChange={(v) => set({ details: { ...l.details, schedule_entity: v } })}
                 blank={l.source === 'ledger' && l.ledgerEntity ? `Same as the figure (${l.ledgerEntity})` : 'No Schedule'} /></div>
               <div style={hint}>The entity whose ledger carries this {real ? "property's rents and expenses" : "business's receipts and expenses"}; its P&L for the calendar year becomes the schedule.</div>
             </div>
@@ -1874,7 +1874,7 @@ function LineEditor({ line, profileId, categories, asOf, onClose, onSave, lines 
           {real && (
             <div>
               <div style={label}>Loan Balance</div>
-              <FigureSource idPrefix="pfs-loan" asOf={asOf} manualLabel="Loan Balance" entityLabel="Loan Entity" value={loan} onChange={(f) => set({ details: { ...l.details, loan: f } })} />
+              <FigureSource profileId={profileId} idPrefix="pfs-loan" asOf={asOf} manualLabel="Loan Balance" entityLabel="Loan Entity" value={loan} onChange={(f) => set({ details: { ...l.details, loan: f } })} />
             </div>
           )}
           <div>
@@ -1984,10 +1984,10 @@ function NewGuarantor({ onClose, onCreate }) {
 }
 
 // One ledger entity, for the schedule a line reports on - the module's entity picker.
-function EntityPick({ ariaLabel, value, onChange, blank = 'None' }) {
+function EntityPick({ profileId, ariaLabel, value, onChange, blank = 'None' }) {
   const [entities, setEntities] = useState(null);
   useEffect(() => {
-    api.getPfsLedgerEntities().then((d) => setEntities(d?.entities || [])).catch(() => setEntities([]));
+    api.getPfsLedgerEntities(profileId).then((d) => setEntities(d?.entities || [])).catch(() => setEntities([]));
   }, []);
   if (entities === null) return <SkeletonBlocks count={1} height={30} />;
   return <EntityPicker entities={entities} value={value || ''} onChange={onChange} noneLabel={blank} ariaLabel={ariaLabel} style={{ width: '100%', maxWidth: 'none' }} />;

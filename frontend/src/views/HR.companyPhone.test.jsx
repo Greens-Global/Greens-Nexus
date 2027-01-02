@@ -37,14 +37,13 @@ const save = async () => {
 };
 
 describe('Company Setup - Main Phone', () => {
-  it('opens the stored number in the phone box and sends it as stored when nobody typed in it', async () => {
+  it('opens the stored number in the phone box and leaves it as stored when nobody typed in it', async () => {
     open({ id: 'co1', name: 'Greens India', country: 'IN', mainPhone: '9876543210', mainPhoneType: 'phone' });
     const box = await screen.findByLabelText('Main Phone');
     expect(screen.getByLabelText('Main Phone Country Code').value).toBe('+91');   // the company's country
     expect(box.value).toBe('98765 43210');
-    const sent = await save();
-    expect(sent.main_phone).toBe('9876543210');
-    expect(sent).not.toHaveProperty('main_phone_country');
+    fireEvent.change(screen.getByDisplayValue('Greens India'), { target: { value: 'Greens India Pvt' } });
+    expect(await save()).toEqual({ name: 'Greens India Pvt' });      // only what changed is sent (01/01/2027)
   });
 
   it('a number typed is saved in the standard form, with its code', async () => {

@@ -511,7 +511,9 @@ A_REJECT_WORK = {"key": "reject_work", "label": "Decline for Work Needs", "tone"
 A_REJECT_OTHER = {"key": "reject_other", "label": "Decline for Another Reason", "tone": "plain", "note": "required"}
 # California protected leave is acknowledged, never approved or declined by
 # a manager (bereavement.py) - the same "approve" keys underneath.
-A_ACKNOWLEDGE = {"key": "approve", "label": "Acknowledge", "tone": "primary", "note": "none"}
+# (A name of its own: A_ACKNOWLEDGE further down is the schedule's and the
+# announcement's, whose key no time-off route answers to.)
+A_ACK_LEAVE = {"key": "approve", "label": "Acknowledge", "tone": "primary", "note": "none"}
 A_ACKNOWLEDGE_REMOVE = {"key": "approve_remove", "label": "Acknowledge And Remove Shifts", "tone": "plain", "note": "none"}
 
 
@@ -568,7 +570,7 @@ def _time_off_row(kind_key: str, t: dict, inside: list = ()) -> dict:
         # protected leave is ACKNOWLEDGED, and only HR for the person is
         # offered Decline (with a reason) - the server refuses anyone else.
         if t.get("protected") and not hr:
-            actions = (A_ACKNOWLEDGE,) + ((A_ACKNOWLEDGE_REMOVE,) if inside else ())
+            actions = (A_ACK_LEAVE,) + ((A_ACKNOWLEDGE_REMOVE,) if inside else ())
         else:
             actions = tuple(a for a in actions if a["key"] != "reject")
         if t.get("canRefuse"):
@@ -970,12 +972,14 @@ def _shift_requests(db: Session, user: dict, ctx: dict) -> list:
 def _shift_swaps_for_me(db: Session, user: dict, ctx: dict) -> list:
     """A teammate's swap / offer waiting for the caller's yes - upcoming
     shifts only (Workday > Time Off's Shift Requests card)."""
+    from routers import shift_requests
     me = _me(user)
     R = models.ShiftRequest
     out = []
-    for r in (db.query(R).filter(R.target_email == me, R.status == "pending_peer",
-                                 or_(R.shift_date == "", R.shift_date >= date.today().isoformat()))
-              .order_by(R.created_at).all()):
+    rows = (db.query(R).filter(R.target_email == me, R.status == "pending_peer",
+                                 or_(R.shift_date == "", R.shift_date >= shift_requests.earliest_today()))
+              .order_by(R.created_at).all())
+    for r in shift_requests.still_ahead(db, rows):
         out.append(row("shift_peer", r.id, person_email=r.requester_email, person_name=_name(db, ctx, r.requester_email),
                        title=_shift_title(db, ctx, r, mine=True), detail=_short(r.note or ""),
                        created_at=r.created_at, actions=(A_ACCEPT, A_DECLINE), scope="act",
@@ -1385,13 +1389,14 @@ def _task_date_asks(db: Session, user: dict, ctx: dict) -> list:
 @source("ticket_approval", "Ticket Approvals", "work")
 def _ticket_approvals(db: Session, user: dict, ctx: dict) -> list:
     """Tickets whose named approver is the caller (the Daily Briefing's rule,
-    daily_briefing._ticket_action_rows), inside the caller's company wall -
+    daily_briefing._ticket_action_rows), inside the tickets wall -
     decide_approval 404s on another company's ticket. A confidential HR
     ticket stays hidden (no include_confidential opt-in): decide_approval
     cannot load it either. Approve takes an optional note; a reject needs a
     reason (POST /task-tickets/{id}/approval)."""
     import auth
     import ticket_notify
+    import ticket_roles
     from ticket_code import display_number
     me = _me(user)
     T = models.TaskTicket
@@ -1400,7 +1405,8 @@ def _ticket_approvals(db: Session, user: dict, ctx: dict) -> list:
             .order_by(T.created_at).all())
     if not rows:
         return []
-    scope = auth.company_scope(user, db)
+    # The TICKETS wall, which an Administrator passes - decide_approval's own.
+    scope = ticket_roles.company_scope(user, db)
     # The approver's notice sends someone off the desk to Support, which
     # opens the same ticket (tickets.request_approval).
     view = "tickets" if ticket_notify.on_desk(db, me) else "support"

@@ -5,7 +5,7 @@ import { openApp, go, clickByText, fillByLabel, expectVisible } from '../helpers
 
 test('app boots and the dashboard renders', async ({ page }) => {
   await openApp(page);
-  await expectVisible(page, 'Quick actions');
+  await expectVisible(page, 'Needs Your Attention');
 });
 
 test('testing module: create a run and see the seeded library', async ({ page }) => {

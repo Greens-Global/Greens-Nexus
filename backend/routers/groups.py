@@ -213,6 +213,33 @@ def _guard_members(user: dict, db: Session, emails) -> None:
             raise HTTPException(status_code=404, detail="Not found")
 
 
+def _guard_self_placement(user: dict, db: Session, company_id: str, emails) -> None:
+    """A company's group places its members in that company once the walls are
+    armed (auth.own_companies), so with the walls off an Administrator never
+    puts themself in another company's group (01/01/2027) - the same rule as
+    an entity scope row. Armed, _guard_group_company already refuses."""
+    if not auth.bound_by_super_rules(user, db):
+        return
+    me = user["email"].lower()
+    if me not in {(e or "").lower().strip() for e in emails or []}:
+        return
+    cid = (company_id or "").strip()
+    if cid and cid not in auth.own_companies(me, db):
+        raise HTTPException(status_code=403, detail="Only a Super Administrator can put you in another company's group")
+
+
+def _guard_job_role(user: dict, db: Session, group: NexusGroup) -> None:
+    """A job role is a group too: changed or deleted here it passes what
+    /jobroles asks (the right to grant its tier, its company)."""
+    if group.is_job_role:
+        from routers.jobroles import _guard_existing_role
+        _guard_existing_role(user, db, group)
+
+
+def _member_emails(db: Session, group_id: str) -> list:
+    return [m.email for m in db.query(NexusGroupMember).filter(NexusGroupMember.group_id == group_id).all()]
+
+
 def _guard_owner_only_grants(user: dict, db: Session, modules, before: str = "") -> None:
     """A grant on a module only a Super Administrator opens without one
     (auth.OWNER_ONLY_GRANTS: Personal Financial Statements, compensation, Post To Intacct) is a Super
@@ -249,6 +276,7 @@ def create_group(body: GroupCreate, user: dict = Depends(require_administrator),
     _guard_group_company(user, db, body.company_id or "", existing=False)
     _guard_owner_only_grants(user, db, body.allowed_modules)
     _guard_members(user, db, body.member_emails)
+    _guard_self_placement(user, db, body.company_id or "", body.member_emails)
 
     now = _ts()
     group = NexusGroup(
@@ -283,8 +311,11 @@ def update_group(group_id: str, body: GroupUpdate, user: dict = Depends(require_
         raise HTTPException(status_code=404, detail="Group not found")
     _require_super_for_flagged(user, group, flagging=bool(body.is_global_admin))
     _guard_group_company(user, db, group.company_id or "")
+    _guard_job_role(user, db, group)
     if body.company_id is not None:
         _guard_group_company(user, db, body.company_id or "", existing=False)
+        if (body.company_id or "").strip() != (group.company_id or "").strip():
+            _guard_self_placement(user, db, body.company_id or "", _member_emails(db, group_id))
     if body.allowed_modules is not None:
         _guard_owner_only_grants(user, db, body.allowed_modules, before=group.allowed_modules or "")
 
@@ -325,6 +356,9 @@ def delete_group(group_id: str, user: dict = Depends(require_administrator), db:
         raise HTTPException(status_code=404, detail="Group not found")
     _require_super_for_flagged(user, group)
     _guard_group_company(user, db, group.company_id or "")
+    _guard_job_role(user, db, group)
+    if group.is_job_role and (held := _member_emails(db, group_id)):
+        raise HTTPException(status_code=409, detail=f"Reassign {len(held)} people off this job role before deleting it")
 
     db.query(NexusGroupMember).filter(NexusGroupMember.group_id == group_id).delete()
     db.delete(group)
@@ -350,6 +384,7 @@ def add_members(group_id: str, body: MembersUpdate, user: dict = Depends(require
     _refuse_job_role(group)
     _guard_holds_owner_only(user, db, group)
     _guard_members(user, db, body.emails)
+    _guard_self_placement(user, db, group.company_id or "", body.emails)
 
     now = _ts()
     existing = {m.email for m in db.query(NexusGroupMember).filter(NexusGroupMember.group_id == group_id).all()}

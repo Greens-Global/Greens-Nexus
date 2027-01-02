@@ -98,3 +98,24 @@ paths:
     correctly always"): measured and set smaller to fit, never cut
     (`headlineFit`); under 16px the name takes its own line. The picture
     and the weather stay on a computer. No AI writes them.
+- **Insights tells a person only what their own access shows (code review,
+  01/01/2027; Neil: "Fix all of these in one PR").** The board opens to every
+  supervisor, so a block is never built on that alone
+  (`routers/dashboards.py`): Accounting and Passwords figures only for a
+  caller those modules admit (`_accounting_reach` with the person's entities,
+  `_vault_open`), every block and its drill-down inside the company wall, and
+  anything that depends on more than the wall (assets) cached under the
+  person, never in the shared entry. A count and its drill-down read ONE
+  helper. "Today" is the team time zone's date (`_today`), never UTC's, and
+  who is on the clock is My Team's rule.
+- **An Outlook calendar is a person's own:** `/dashboards/agenda` answers
+  nothing under Act As, as Meeting Notes does.
+- **Home counts a thing once:** the approvals number already holds the
+  documents to sign, so `useAttention` takes them out of it, and a document
+  still with an earlier signer is not counted (`dashboard/signatures.js`).
+- **Where the Dashboard opens** is `landingView` (`useDashboards.js`): the
+  person's default view, else Home; only someone with no view of their own
+  starts on their OWN department's.
+- **A Daily Briefing the mail service refused writes no log row** - the row is
+  what stops the next 15-minute scan from trying again. Part-day time off is
+  told with its hours, never as a day out, in the briefing and My Team.

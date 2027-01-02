@@ -9,7 +9,7 @@ import { dialog } from '../ui/dialog';
 import { formatDate, formatDateTime } from '../lib/datetime';
 import { useUnsavedGuard } from '../lib/useUnsavedGuard';
 import UnsavedChangesPrompt from './UnsavedChangesPrompt';
-import { Spinner } from './AsyncState';
+import { Spinner, ErrorBanner } from './AsyncState';
 import { useRole } from '../contexts/RoleContext';
 import { DateField, TimeField } from '../tasks/components';
 import { useHiringAi } from './hiring/useHiringAi';
@@ -154,7 +154,8 @@ export function QuestionnairesModal({ onClose, toastOk, toastErr }) {
   const [editing, setEditing] = useState(null);   // {id?, name, sections, roleIds, isGeneral, touched}
   const [busy, setBusy] = useState(false);
   const [roles, setRoles] = useState([]);
-  const loadTpls = () => api.ivTemplates().then(setTpls).catch(() => setTpls([]));
+  const [failed, setFailed] = useState(false);     // a read that failed is never "none yet"
+  const loadTpls = () => api.ivTemplates().then(r => { setFailed(false); setTpls(r); }).catch(() => setFailed(true));
   useEffect(() => { loadTpls(); api.hiringAllRoles().then(o => setRoles(o.roles || [])).catch(() => {}); }, []);
   const roleName = id => { const r = roles.find(x => x.id === id); return r ? r.name + (r.companyName ? ` (${r.companyName})` : '') : 'A removed role'; };
 
@@ -187,7 +188,8 @@ export function QuestionnairesModal({ onClose, toastOk, toastErr }) {
           onCancel={() => setEditing(null)} onSave={save} />
       ) : (
         <div style={{ overflowY: 'auto', padding: '14px 22px' }}>
-            {tpls === null ? <Spinner size="inline" />
+            {failed && <ErrorBanner message="Couldn't load the questionnaires right now." onRetry={loadTpls} />}
+            {tpls === null ? (failed ? null : <Spinner size="inline" />)
               : tpls.length === 0 ? <div style={{ fontSize: 13, color: 'var(--muted)', padding: '20px 0', textAlign: 'center' }}>No questionnaires yet - create one per role.</div>
               : tpls.map(t => (
                 <div key={t.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 0', borderBottom: '1px solid var(--line)' }}>
@@ -212,7 +214,7 @@ export function QuestionnairesModal({ onClose, toastOk, toastErr }) {
               ))}
             {locked
               ? <div style={{ marginTop: 14, fontSize: 12, color: 'var(--muted)' }}>Only a Super Administrator can change this.</div>
-              : (
+              : tpls !== null && (
                 <button className="primary-btn" style={{ marginTop: 14, display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13 }}
                   onClick={() => setEditing({ name: '', sections: starterSections(), roleIds: [], isGeneral: false })}>
                   <Plus size={14} /> New Questionnaire

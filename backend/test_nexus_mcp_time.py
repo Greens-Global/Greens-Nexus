@@ -296,6 +296,18 @@ def test_the_planners_cancel_keeps_the_days_taken_of_a_mark_out_and_undo_takes_t
     assert (kept.status, kept.end_date) == ("approved", YDAY.isoformat()) and gone.status == "cancelled"
 
 
+def test_a_mark_out_cut_short_can_still_be_taken_back(monkeypatch):
+    two_ago = TODAY - timedelta(days=2)
+    _do("mark_out", person=ANA, reason="sick", start=two_ago.isoformat(), end=(TODAY + timedelta(days=2)).isoformat())
+    rid = _rows(m.TimeOffRequest)[0].id
+    with monkeypatch.context() as later, database.SessionLocal() as db:
+        later.setattr(timeclock, "_now_iso", lambda: "2099-01-01T00:00:00+00:00")       # not the moment it was filed
+        timeclock.manager_cancel_timeoff(rid, timeclock.ManagerCancelIn(), BackgroundTasks(), user=_user(MIA), db=db)
+    assert _rows(m.TimeOffRequest)[0].end_date == YDAY.isoformat()
+    _do("undo_mark_out", person=ANA, date=two_ago.isoformat())
+    assert _rows(m.TimeOffRequest)[0].status == "cancelled"
+
+
 def test_time_off_a_manager_filed_and_approved_later_is_not_a_mark_out():
     with database.SessionLocal() as db:
         db.add(m.TimeOffRequest(id="v", employee_email=ANA, type="vacation", start_date=TODAY.isoformat(), end_date=TODAY.isoformat(),

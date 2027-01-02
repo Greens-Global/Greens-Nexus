@@ -59,6 +59,7 @@ function Pick({ name, what, options, value, onChange, none }) {
   );
 }
 
+const wire = ({ id, name, places, departments }) => ({ id, name, places, departments });
 let seq = 0;
 const blank = () => ({ id: '', key: `new-${++seq}`, name: '', places: [], departments: [] });
 
@@ -86,7 +87,14 @@ export default function LocationGroupsSettings({ toastOk, toastErr }) {
   const save = useCallback(async () => {
     setBusy(true);
     try {
-      const out = await api.saveMarketingGroups(groups.map(({ id, name, places, departments }) => ({ id, name, places, departments })));
+      // What was changed and removed here: a group a colleague added or edited
+      // since this page opened stays as they left it.
+      const was = new Map((loaded?.groups || []).map((g) => [g.id, JSON.stringify(wire(g))]));
+      const kept = new Set(groups.map((g) => g.id));
+      const out = await api.saveMarketingGroupChanges(groups.map(wire), {
+        changed: groups.filter((g) => g.id && was.get(g.id) !== JSON.stringify(wire(g))).map((g) => g.id),
+        deleted: [...was.keys()].filter((id) => !kept.has(id)),
+      });
       setLoaded({ groups: (out?.groups || []).map((g) => ({ ...g, key: g.id })), places: out?.places || [], departments: out?.departments || [] });
       toastOk?.('Location groups saved.');
       return true;
@@ -96,7 +104,7 @@ export default function LocationGroupsSettings({ toastOk, toastErr }) {
     } finally {
       setBusy(false);
     }
-  }, [groups, toastOk, toastErr]);
+  }, [groups, loaded, toastOk, toastErr]);
   useGroupDirty(dirty, save);
 
   if (error) return <p style={{ ...note, color: 'var(--danger, #b91c1c)' }}>{error} <button type="button" className="secondary-btn" onClick={load}>Retry</button></p>;

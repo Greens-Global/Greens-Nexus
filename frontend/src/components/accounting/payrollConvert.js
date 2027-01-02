@@ -423,9 +423,11 @@ export function employeeInfo(employeeMap, name, fallback = {}) {
 /**
  * QuickBooks payroll -> Intacct payroll journal entries, one per employee.
  * Earnings debit their expense account (a negative amount - a reversal -
- * credits it). Withholdings and deductions credit their account (QuickBooks
- * prints them negative; the size is what posts). Employer taxes and
- * contributions debit the expense AND credit the liability. The entry closes
+ * credits it). Withholdings and deductions credit their account, and one that
+ * runs against the report's own sign - a refund - debits it (QuickBooks prints
+ * them negative; a report that prints them positive is read as such). Employer
+ * taxes and contributions debit the expense AND credit the liability; a
+ * negative one, a correction, the other way round. The entry closes
  * on the net pay account for whatever is left (normally a credit: the net pay
  * owed). Lines with no account are kept and reported in `missing`.
  */
@@ -434,6 +436,9 @@ export function buildPayrollEntries(employees, mapping, settings, employeeMap = 
   const date = isoToUs(s.payDate);
   const entries = [];
   const missing = [];
+  // The sign this report prints a withholding with: against the earnings (QuickBooks), or along with them.
+  const sumOf = (kind) => (employees || []).reduce((t, e) => t + e.items.reduce((n, it) => n + (ruleFor(mapping, it.item)?.kind === kind ? Number(it.amount) || 0 : 0), 0), 0);
+  const usual = sumOf('withholding') * (sumOf('earning') || 1) > 0 ? 1 : -1;
   for (const emp of employees || []) {
     const info = employeeInfo(employeeMap, emp.name, { code: emp.code, dept: emp.dept, vendor: emp.vendor });
     const dept = info.dept || s.department || '';
@@ -456,10 +461,11 @@ export function buildPayrollEntries(employees, mapping, settings, employeeMap = 
       if (rule.kind === 'earning') {
         if (amount > 0) { add(rule.debit, memo, abs, 0, it.item); debits += abs; } else { add(rule.debit, memo, 0, abs, it.item); credits += abs; }
       } else if (rule.kind === 'withholding') {
-        add(rule.credit, memo, 0, abs, it.item); credits += abs;
+        if (amount * usual > 0) { add(rule.credit, memo, 0, abs, it.item); credits += abs; } else { add(rule.credit, memo, abs, 0, it.item); debits += abs; }
       } else if (rule.kind === 'employer') {
-        add(rule.debit, memo, abs, 0, it.item);
-        add(rule.credit, memo, 0, abs, it.item);
+        const back = amount < 0;
+        add(rule.debit, memo, back ? 0 : abs, back ? abs : 0, it.item);
+        add(rule.credit, memo, back ? abs : 0, back ? 0 : abs, it.item);
       }
     }
     if (!lines.length) continue;

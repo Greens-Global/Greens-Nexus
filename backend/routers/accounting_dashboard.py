@@ -53,7 +53,10 @@ def _require_configured() -> None:
 
 
 def _get_sync(params: dict) -> dict:
-    r = acct_get(f"{_BASE}{_PATH}", params=params, headers={"x-internal-api-key": _KEY}, timeout=60)
+    try:
+        r = acct_get(f"{_BASE}{_PATH}", params=params, headers={"x-internal-api-key": _KEY}, timeout=60)
+    except httpx.HTTPError:             # a timeout or a dropped connection: said, never a 500
+        raise HTTPException(status_code=424, detail="The accounting app did not answer. Try again in a moment.")
     if r.status_code != 200:
         try:
             detail = r.json().get("error") or f"Accounting service returned {r.status_code}"
@@ -67,7 +70,10 @@ def _get_sync(params: dict) -> dict:
 
 
 def _post_sync(body: dict) -> dict:
-    r = httpx.post(f"{_BASE}{_PATH}", json=body, headers={"x-internal-api-key": _KEY}, timeout=60)
+    try:
+        r = httpx.post(f"{_BASE}{_PATH}", json=body, headers={"x-internal-api-key": _KEY}, timeout=60)
+    except httpx.HTTPError:             # whether it was written is not known: say that, not "failed"
+        raise HTTPException(status_code=424, detail="The accounting app did not answer, so this may or may not have been saved. Refresh to check before trying again.")
     try:
         data = r.json()
     except Exception:  # noqa: BLE001
@@ -187,9 +193,9 @@ async def recon_accounts(scope: str = "ALL", asof: str = Query(...), book: str =
 
 
 @router.get("/budget")
-async def budget(from_: str = Query(alias="from"), to: str = Query(...), book: str = "accrual", fresh_by: str | None = Depends(fresh_caller)):
-    """Budget per account per month, prorated from posted budget journals."""
-    return await _get("budget", {"from": from_, "to": to, "book": book}, fresh_by)
+async def budget(scope: str = "ALL", from_: str = Query(alias="from"), to: str = Query(...), book: str = "accrual", fresh_by: str | None = Depends(fresh_caller)):
+    """Budget per account per month for the scope's entities (Trackers > Budgets)."""
+    return await _get("budget", {"scope": scope, "from": from_, "to": to, "book": book}, fresh_by)
 
 
 @router.get("/noi")
@@ -241,13 +247,12 @@ _ROLE_VIEWS = {"principal", "cfo", "controller", "bookkeeper"}
 
 @router.post("/action")
 async def action(body: Action, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
-    """One write: tick a close task, save a note or a view. Reference-data edits need the editor level."""
-    if body.op in _EDIT_OPS:
-        # Setup-style edits (loans, holdings, close plan...) are for editors and up.
-        # Sync DB lookups run in a thread, never on the event loop (Neil's review, Oct 20).
-        await asyncio.to_thread(require_module_grant("accounting", "editor"), user=user, db=db)
-    elif body.op not in _WRITE_OPS:
+    """One write: tick a close task, save a note or a view, edit reference data. Every one needs the editor level."""
+    if body.op not in _WRITE_OPS | _EDIT_OPS:
         raise HTTPException(status_code=400, detail="Unknown dashboard action")
+    # A viewer reads (01/01/2027: they could tick close tasks and change the shared views).
+    # Sync DB lookups run in a thread, never on the event loop (Neil's review, Oct 20).
+    await asyncio.to_thread(require_module_grant("accounting", "editor"), user=user, db=db)
     if body.op == "view-delete" and str(body.payload.get("id") or "") in _ROLE_VIEWS:
         raise HTTPException(status_code=400, detail="Role views cannot be deleted - reset one to its default widgets instead")
     _require_configured()

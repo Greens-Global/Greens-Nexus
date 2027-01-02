@@ -61,15 +61,17 @@ import asyncio
 import json
 import re
 import uuid
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from typing import Any, Optional
 
+import anyio.from_thread
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+import company_time
 import models
-from auth import require_module_grant
+from auth import _LEVELS, _MODULE_LEVEL_RANK, _module_level, require_module_grant
 from database import SessionLocal, get_db
 from routers import accounting, pfs_access, pfs_affiliates
 
@@ -655,6 +657,7 @@ def _next_sort(db: Session, profile_id: str) -> int:
 def add_line(profile_id: str, body: LineBody, user: dict = Depends(_edit), db: Session = Depends(get_db)):
     _get_profile(db, profile_id)
     fields = _clean_line(body)
+    _check_line(user, profile_id, fields)
     line_id = str(uuid.uuid4())
     # 12/17/2026: never a second count of a balance already on the statement.
     _refuse_counted(db, profile_id, _as_line(line_id, fields))
@@ -706,6 +709,8 @@ async def add_lines_bulk(profile_id: str, body: BulkBody, user: dict = Depends(_
     """Oct 7: the response also carries `shareFrom` (what the new lines got)
     and `affiliatedShare` (resolve_share for the entity, or null)."""
     entity = (body.entity or "").strip()
+    if entity:
+        await _check_entities(user, profile_id, {entity})
     shares = await asyncio.to_thread(_shares_of, profile_id)
     parents = await _parents_if_needed([entity], shares)
     share = resolve_share(entity, shares, parents) if entity else None
@@ -812,6 +817,7 @@ def _get_line(db: Session, profile_id: str, line_id: str) -> models.PfsLine:
 def update_line(profile_id: str, line_id: str, body: LineBody, user: dict = Depends(_edit), db: Session = Depends(get_db)):
     row = _get_line(db, profile_id, line_id)
     fields = _clean_line(body, keep_category=row.category or "")
+    _check_line(user, profile_id, fields)
     _refuse_counted(db, profile_id, _as_line(row.id, fields), before=_line_out(row))
     for k, v in fields.items():
         setattr(row, k, v)
@@ -1169,23 +1175,78 @@ def _institution(line: dict, books: dict[str, dict[str, dict]], banks: dict, par
 
 
 def _as_of(v: Optional[str]) -> str:
-    v = (v or date.today().isoformat()).strip()
+    v = (v or company_time.today().isoformat()).strip()
     if not _ISO.match(v):
         raise HTTPException(status_code=400, detail="asof must be YYYY-MM-DD")
     return v
 
 
+# Which entities a file may be pointed at (review, 01/01/2027): the grant opens
+# PFS, not every entity's books - the picker answered anyone who held it with any
+# entity's balances, another person's own included, and a line or a schedule could
+# be pointed there. It is the caller's Accounting reach, plus what an opened file
+# already reads.
+def _line_entities(line: dict) -> set[str]:
+    """Every entity a line reads: its figure, its loan and its schedule."""
+    loan = _loan_spec(line) if line.get("section") == "real_estate" else {}
+    return {str(e).strip() for e in (line.get("ledgerEntity") if line.get("source") == "ledger" else "", loan.get("entity") if loan.get("source") == "ledger" else "",
+                                     (line.get("details") or {}).get("schedule_entity")) if str(e or "").strip()}
+
+
+def _reach_sync(user: dict, profile_id: str) -> tuple[Optional[set], set, set]:
+    """(Accounting's entities for the caller, None = all; the entities the file's
+    lines read; the ones its Affiliated Entities name)."""
+    db = SessionLocal()
+    try:
+        holds = user["level"] >= _LEVELS["owner"] or _module_level(user["email"], "accounting", db) >= _MODULE_LEVEL_RANK["viewer"]
+        allowed = accounting.allowed_entities(user, db) if holds else set()
+        rows = db.query(models.PfsLine).filter(models.PfsLine.profile_id == profile_id).all() if profile_id else []
+        on_file = set().union(*(_line_entities(_line_out(l)) for l in rows)) if rows else set()
+        named = {(a.ledger_entity or "").strip() for a in pfs_affiliates._rows(db, profile_id)} if profile_id else set()
+        return allowed, on_file, named
+    finally:
+        db.close()
+
+
+async def _check_entities(user: dict, profile_id: str, entities: set[str]) -> None:
+    """403 for an entity the caller may not read and the file does not already."""
+    allowed, on_file, _ = await asyncio.to_thread(_reach_sync, user, profile_id)
+    asked = entities - on_file
+    if allowed is None or not asked:
+        return
+    reach = await accounting._with_children(allowed) if allowed else set()
+    outside = sorted(asked - reach)
+    if outside:
+        raise HTTPException(status_code=403, detail=f"Your accounting access does not include entity {', '.join(outside)}.")
+
+
+def _check_line(user: dict, profile_id: str, fields: dict) -> None:
+    """_check_entities for a line about to be saved (these routes run in a thread)."""
+    line = {"section": fields["section"], "source": fields["source"], "ledgerEntity": fields["ledger_entity"], "details": fields["details"]}
+    anyio.from_thread.run(_check_entities, user, profile_id, _line_entities(line))
+
+
 @router.get("/ledger/entities")
-async def ledger_entities():
-    """Entities on the ledger, for the picker on a ledger line."""
+async def ledger_entities(request: Request, profile: str = "", user: dict = Depends(_read)):
+    """Entities for the pickers: the ones the caller reads in Accounting, and the
+    ones the opened file (`profile`) already names."""
+    if profile:
+        await asyncio.to_thread(pfs_access.require_open, request, user, profile)
+    allowed, on_file, named = await asyncio.to_thread(_reach_sync, user, profile)
     data = await accounting._acct_get("/api/internal/reports/locations", {})
-    return {"entities": data.get("entities") or []}
+    entities = data.get("entities") or []
+    if allowed is not None:
+        reach = (await accounting._with_children(allowed) if allowed else set()) | on_file | named
+        entities = [e for e in entities if (e.get("code") or "") in reach]
+    return {"entities": entities}
 
 
 @router.get("/ledger/accounts")
-async def ledger_accounts(entity: str = Query(...), asof: Optional[str] = None):
+async def ledger_accounts(request: Request, entity: str = Query(...), profile: str = Query(...), asof: Optional[str] = None, user: dict = Depends(_edit)):
     """Balance sheet accounts of one entity with their balance as of a date -
-    what a line can be pointed at."""
+    what a line of the opened file (`profile`) can be pointed at."""
+    await asyncio.to_thread(pfs_access.require_open, request, user, profile)
+    await _check_entities(user, profile, {entity.strip()})
     rows = await _balances(entity.strip(), _as_of(asof))
     out = []
     for c, v in sorted(rows.items()):
@@ -1774,13 +1835,16 @@ def _entities_of(lines: list[dict]) -> list[str]:
 
 
 async def _pnl(entity: str, year: str) -> dict:
-    """An entity's P&L for a calendar year, from the accounting app. An entity
-    the app cannot report on leaves its schedule out rather than failing the
-    statement."""
+    """An entity's P&L for a calendar year, from the accounting app. A read that
+    failed (a timeout, the app away) is {"unread": why} - its schedule is then
+    missing, and the statement says so and is not produced (review,
+    01/01/2027). An entity the app answers for with nothing has no schedule."""
     try:
         return await accounting._acct_get("/api/internal/reports/pnl", {"from": f"{year}-01-01", "to": f"{year}-12-31", "location": entity})
-    except HTTPException:
-        return {}
+    except HTTPException as e:
+        if getattr(e, "upstream_status", None) in (400, 404):
+            return {}                 # not an entity it reports on
+        return {"unread": str(e.detail)}
 
 
 async def _statement(profile_id: str, as_of: str) -> dict:
@@ -1797,9 +1861,14 @@ async def _statement(profile_id: str, as_of: str) -> dict:
                                    _bank_directory(as_of) if wants_banks else _nothing(),
                                    _parents() if wants_parents else _nothing())
     books = dict(zip(entities, fetched[:len(entities)]))
-    pnls = {e: p for e, p in zip(sched, fetched[len(entities):len(entities) + len(sched)]) if p.get("sections")}
-    return await asyncio.to_thread(pfs_affiliates.attach, profile_id,
-                                   compute(profile, lines, as_of, books, pnls, fetched[-2], shares, fetched[-1]))
+    read = dict(zip(sched, fetched[len(entities):len(entities) + len(sched)]))
+    pnls = {e: p for e, p in read.items() if p.get("sections")}
+    out = compute(profile, lines, as_of, books, pnls, fetched[-2], shares, fetched[-1])
+    unread = sorted(e for e, p in read.items() if p.get("unread"))
+    if unread:
+        out = {**out, "schedulesUnread": unread, "warnings": [
+            f"The income statement of entity {', '.join(unread)} could not be read, so its schedule is missing. Open the statement again before it goes to a lender.", *(out.get("warnings") or [])]}
+    return await asyncio.to_thread(pfs_affiliates.attach, profile_id, out)
 
 
 async def _nothing() -> dict:
@@ -1840,6 +1909,8 @@ async def produce(profile_id: str, body: ProduceBody, user: dict = Depends(_read
     exact figures stay on record and the audit log says who produced it."""
     as_of = _as_of(body.asof)
     payload = await _statement(profile_id, as_of)
+    if payload.get("schedulesUnread"):
+        raise HTTPException(status_code=424, detail=f"The income statement of entity {', '.join(payload['schedulesUnread'])} could not be read, so the statement would go out without its schedule. Nothing was produced - try again in a minute.")
     fmt = {"excel": "xlsx"}.get(body.format or "", body.format)
     fmt = fmt if fmt in ("pdf", "xlsx") else "pdf"
     delivery = body.delivery if body.delivery in ("download", "email", "files") else "download"

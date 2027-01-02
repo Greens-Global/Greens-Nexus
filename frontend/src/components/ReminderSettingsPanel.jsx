@@ -40,6 +40,17 @@ function normalize(cfg) {
   return out;
 }
 
+// Only the fields that differ from what was loaded: the server keeps the rest
+// as stored, so a reminder somebody else changed meanwhile is never put back.
+function changesOf(saved, draft) {
+  const out = {};
+  for (const [k, v] of Object.entries(normalize(draft))) {
+    const fields = Object.entries(v).filter(([f, val]) => JSON.stringify(val) !== JSON.stringify(saved?.[k]?.[f]));
+    if (fields.length) out[k] = Object.fromEntries(fields);
+  }
+  return out;
+}
+
 const inputStyle = (w) => ({ width: w, padding: '4px 8px', borderRadius: 8, border: `1px solid ${NX.border}`, fontSize: 13,
   fontFamily: FONT, color: NX.ink, background: NX.surface, boxSizing: 'border-box' });
 
@@ -193,7 +204,7 @@ export default function ReminderSettingsPanel({ load: loadFn, save: saveFn, rows
   const save = async () => {
     setSaving(true); setMsg(null);
     try {
-      const next = await saveFn({ config: draft });
+      const next = await saveFn({ config: changesOf(saved, draft) });
       setState(next); setDraft(normalize(next.config));
       setMsg({ ok: true, text: 'Saved. The next daily check uses these settings.' });
     } catch (e) {

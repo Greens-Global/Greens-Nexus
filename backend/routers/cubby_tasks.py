@@ -3,7 +3,7 @@ Cubby Tasks, and the drawer's "From Cubby" row.
 
   GET  /cubby-tasks/settings        switches, the facility -> project map, facilities,
                                     projects, the last run and the push queue
-  PUT  /cubby-tasks/settings        {on?, closeInCubby?, editInCubby?, projects?, managers?}
+  PUT  /cubby-tasks/settings        {on?, closeInCubby?, editInCubby?, projectsFor?, managersFor?}
   POST /cubby-tasks/sync-now        run the task sync on the rows the last Cubby sync saved
   GET  /cubby-tasks/link/{task_id}  what Cubby knows about one Nexus task (anyone who can
                                     open the task)
@@ -52,8 +52,10 @@ class SettingsBody(BaseModel):
     on: Optional[bool] = None
     closeInCubby: Optional[bool] = None
     editInCubby: Optional[bool] = None       # description and due date edits go to Cubby (12/14/2026)
-    projects: Optional[dict] = None
+    projects: Optional[dict] = None          # the whole map - what an older screen sends
     managers: Optional[dict] = None          # facility id -> store manager email (12/09/2026)
+    projectsFor: Optional[dict] = None       # only the facilities that changed ("" = skip it)
+    managersFor: Optional[dict] = None
 
 
 @router.put("/settings")

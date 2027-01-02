@@ -135,7 +135,7 @@ export default function PfsAffiliated({ profile, canEdit = false, onLocked }) {
         )}
       </div>
       {editing && (
-        <AffiliateEditor row={editing} borrowers={borrowers} meta={meta} onClose={() => setEditing(null)}
+        <AffiliateEditor profileId={profile.id} row={editing} borrowers={borrowers} meta={meta} onClose={() => setEditing(null)}
           onSave={(body) => (editing.id ? api.updatePfsAffiliate(profile.id, editing.id, body) : api.addPfsAffiliate(profile.id, body))
             .then(() => { setEditing(null); return load(); })
             .catch((e) => { if (isLockedError(e)) { setEditing(null); onLocked?.(profile.id); return undefined; } throw e; })} />
@@ -144,14 +144,14 @@ export default function PfsAffiliated({ profile, canEdit = false, onLocked }) {
   );
 }
 
-function AffiliateEditor({ row, borrowers, meta, onClose, onSave }) {
+function AffiliateEditor({ profileId, row, borrowers, meta, onClose, onSave }) {
   const [r, setR] = useState(row);
   const [entities, setEntities] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const set = (p) => setR((x) => ({ ...x, ...p }));
   useEffect(() => {
-    api.getPfsLedgerEntities().then((d) => setEntities(d?.entities || [])).catch(() => setEntities([]));
+    api.getPfsLedgerEntities(profileId).then((d) => setEntities(d?.entities || [])).catch(() => setEntities([]));
   }, []);
   useEffect(() => {
     const onKey = (e) => { if (e.key === 'Escape') onClose(); };

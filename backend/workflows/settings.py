@@ -46,6 +46,12 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _hosts(hosts) -> set:
+    if isinstance(hosts, str):
+        hosts = hosts.replace(",", "\n").split("\n")
+    return {str(h).strip().lower() for h in (hosts or []) if str(h).strip()}
+
+
 def _clean(cfg: dict, base: dict) -> dict:
     out = dict(base)
     for k in ("enabled", "ownerDigest", "nexusRunAs", "pausedAll", "textMessages"):
@@ -59,10 +65,7 @@ def _clean(cfg: dict, base: dict) -> dict:
             except (TypeError, ValueError):
                 pass
     if "webhookHosts" in cfg:
-        hosts = cfg["webhookHosts"]
-        if isinstance(hosts, str):
-            hosts = hosts.replace(",", "\n").split("\n")
-        out["webhookHosts"] = sorted({str(h).strip().lower() for h in (hosts or []) if str(h).strip()})
+        out["webhookHosts"] = sorted(_hosts(cfg["webhookHosts"]))
     for k in ("pausedBy", "pausedAt"):
         if k in cfg:
             out[k] = str(cfg[k] or "")
@@ -119,6 +122,11 @@ def save(db, company_id: str, cfg: dict, actor: str, *, secrets: dict | None = N
                                           {k: org.get(k) for k in COMPANY_KEYS})
         return scoped_settings.merge_save(db, key, build_company, actor)
     sent = {k: v for k, v in (cfg or {}).items() if k not in ("pausedAll", "pausedBy", "pausedAt")}
+    # The hosts the form added and took off, when it says so: a host somebody
+    # else listed meanwhile stays, with its secret.
+    moved = [_hosts(sent.pop(k)) if k in sent else None for k in ("webhookHostsAdd", "webhookHostsRemove")]
+    if any(m is not None for m in moved):
+        sent.pop("webhookHosts", None)
     encrypted = {}
     if secrets:
         import secret_box
@@ -130,6 +138,7 @@ def save(db, company_id: str, cfg: dict, actor: str, *, secrets: dict | None = N
     def build_org(stored: dict) -> dict:
         current = {k: v for k, v in stored.items() if k in DEFAULTS}
         new = _clean(sent, {**DEFAULTS, **current})
+        new["webhookHosts"] = sorted((set(new["webhookHosts"]) | (moved[0] or set())) - (moved[1] or set()))
         kept = dict(current.get("webhookSecrets") or {})
         for h, enc in encrypted.items():
             if enc is None:

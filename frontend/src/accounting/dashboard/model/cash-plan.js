@@ -1,4 +1,4 @@
-import { balanceOf, cashAt, incomeStatement, isCapitalAsset, isConstruction, isDepreciation, isDistribution, isInsurance, isInterest, isPayroll, isPl, isRevenue, isTax, isWorkingCapitalAsset, plGroup, sumLines, } from "./ledger";
+import { balanceOf, cashAt, incomeStatement, isCapitalAsset, isConstruction, isDepreciation, isDistribution, isInsurance, isInterest, isPayroll, isPl, isRevenue, isTax, isWorkingCapitalAsset, plGroup, signedBudget, sumLines, } from "./ledger";
 import { addDays, mEnd, monthsBetween, parts, seasonal, shiftKey } from "./months";
 import { sum } from "./money";
 export const SCENARIOS = {
@@ -18,6 +18,8 @@ export const CASH_CATS = [
 ];
 const isCostLine = (l) => !isRevenue(l.account);
 const isVendorLine = (l) => isCostLine(l) && l.group !== "Other" && !isPayroll(l.account) && !isTax(l.account) && !isInsurance(l.account) && !isDepreciation(l.account) && !isInterest(l.account);
+// Payroll taxes are payroll: a line stands in ONE category, never in two.
+const isTaxLine = (l) => isCostLine(l) && !isPayroll(l.account) && (isTax(l.account) || isInsurance(l.account));
 /** Signed category amounts from one month's income statement (debt service is the loan schedule, not the ledger). */
 export function categorize(lines, loans) {
     return {
@@ -26,7 +28,7 @@ export function categorize(lines, loans) {
         pay: sumLines(lines, (l) => isCostLine(l) && isPayroll(l.account)),
         vend: sumLines(lines, isVendorLine),
         debt: -sum(loans.filter((x) => x.is_active).map((x) => x.monthly_pi)),
-        tax: sumLines(lines, (l) => isCostLine(l) && (isTax(l.account) || isInsurance(l.account))),
+        tax: sumLines(lines, isTaxLine),
         capex: 0,
         dist: 0,
     };
@@ -136,18 +138,18 @@ export function forecastMonthly(L, budgetAhead, loans, period, openingCash, dist
     let firstPay = 0;
     keys.forEach((mk, i) => {
         const m = byMonth.get(mk) ?? new Map();
-        // Budget amounts are signed like the income statement: revenue +, costs -.
+        // Signed like the income statement (revenue +, costs -) by the one rule buildLedger uses.
         const lines = [];
         for (const [id, amount] of m) {
             const a = L.accounts.get(id);
             if (!a || !isPl(a) || Math.abs(amount) < 0.005)
                 continue;
-            lines.push({ id, gl: a.gl, name: a.name, group: plGroup(a), account: a, actual: amount, budget: amount, prior: 0 });
+            const signed = signedBudget(a, amount);
+            lines.push({ id, gl: a.gl, name: a.name, group: plGroup(a), account: a, actual: signed, budget: signed, prior: 0 });
         }
         const budgeted = lines.length > 0;
         const cat = categorize(lines, []);
-        const tax = sumLines(lines, (l) => isCostLine(l) && (isTax(l.account) || isInsurance(l.account)));
-        const r = Math.round(cat.rent), c = Math.round(cat.con), p = Math.round(cat.pay), v = Math.round(cat.vend), t = Math.round(tax);
+        const r = Math.round(cat.rent), c = Math.round(cat.con), p = Math.round(cat.pay), v = Math.round(cat.vend), t = Math.round(cat.tax);
         const db = -Math.round(debt), ds = -Math.round(distributionsPerMonth);
         if (i === 0)
             firstPay = Math.abs(p);
@@ -176,8 +178,8 @@ export function forecast13(lines, loans, period, openingCash, distributionsPerMo
     const con = Math.abs(cat.con);
     const pay = Math.abs(cat.pay);
     const vend = Math.abs(cat.vend);
-    const ins = Math.abs(sumLines(lines, (l) => isCostLine(l) && isInsurance(l.account)));
-    const tax = Math.abs(sumLines(lines, (l) => isCostLine(l) && isTax(l.account)));
+    const ins = Math.abs(sumLines(lines, (l) => isTaxLine(l) && isInsurance(l.account)));
+    const tax = Math.abs(sumLines(lines, (l) => isTaxLine(l) && !isInsurance(l.account)));
     const debt = sum(loans.filter((x) => x.is_active).map((x) => x.monthly_pi));
     const weeks = [];
     let d = addDays(mEnd(period), 1);

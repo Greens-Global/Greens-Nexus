@@ -35,6 +35,7 @@ from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from database import get_db
+import company_time
 from phone_format import address_country, standard
 from task_due import us_date
 from notify_company import notification_company
@@ -607,9 +608,19 @@ def _capital_account(db: Session, fund: IrFund, investor_id: str) -> Optional[di
         IrDistributionAllocation.investor_id == investor_id,
         IrDistributionAllocation.status == "paid").all()
 
+    r = _returns(fund.status, call_allocs, dist_allocs)
+    return {
+        "committed": committed, "called": r["called"], "unfunded": max(committed - r["called"], 0.0),
+        "distributed": r["distributed"], "dpi": r["dpi"], "tvpi": r["tvpi"], "irrPct": r["irrPct"],
+        "unrealized": 0.0, "commitment_ids": commitment_ids,
+    }
+
+
+def _returns(status: str, call_allocs: list, dist_allocs: list) -> dict:
+    """What one investor paid into a deal, got back and made on it, from its
+    PAID call and distribution allocations."""
     called = sum(a.paid_amount for a in call_allocs)
     distributed = sum(a.amount for a in dist_allocs)
-    unfunded = max(committed - called, 0.0)
     dpi = distributed / called if called > 0 else 0.0
 
     # No interim NAV mark for a single-purpose-LLC deal (see module docstring),
@@ -620,70 +631,99 @@ def _capital_account(db: Session, fund: IrFund, investor_id: str) -> Optional[di
     # invested as though it were lost (a deeply negative IRR for a perfectly
     # healthy ongoing deal). DPI (cash actually returned so far) is the
     # honest number to show in the meantime; TVPI/IRR stay unset.
-    if fund.status == "exited":
+    tvpi = irr = None
+    if status == "exited":
         tvpi = dpi
-        cashflows = [(a.paid_date, -a.paid_amount) for a in call_allocs if a.paid_date]
-        cashflows += [(a.paid_date, a.amount) for a in dist_allocs if a.paid_date]
-        irr = _xirr(cashflows) if len(cashflows) >= 2 else None
-    else:
-        tvpi = None
-        irr = None
+        if called > 0 and distributed <= 0:
+            # Everything was lost. No rate solves that, so it read as "no IRR"
+            # and the average counted only the deals that paid (01/01/2027).
+            irr = -1.0
+        else:
+            cashflows = [(a.paid_date, -a.paid_amount) for a in call_allocs if a.paid_date]
+            cashflows += [(a.paid_date, a.amount) for a in dist_allocs if a.paid_date]
+            irr = _xirr(cashflows) if len(cashflows) >= 2 else None
+    return {"called": called, "distributed": distributed, "dpi": dpi, "tvpi": tvpi,
+            "irrPct": round(irr * 100, 2) if irr is not None else None}
 
-    return {
-        "committed": committed, "called": called, "unfunded": unfunded,
-        "distributed": distributed, "dpi": dpi, "tvpi": tvpi,
-        "irrPct": round(irr * 100, 2) if irr is not None else None,
-        "unrealized": 0.0, "commitment_ids": commitment_ids,
-    }
+
+def _exited_returns(db: Session, fund_ids: list) -> list:
+    """[{_returns}] for every committed (deal, investor) of these exited deals
+    with capital paid in - three statements however many there are."""
+    if not fund_ids:
+        return []
+    C, K, D = IrCommitment, IrCapitalCallAllocation, IrDistributionAllocation
+    pairs = {(f, i) for f, i in db.query(C.fund_id, C.investor_id).filter(C.fund_id.in_(fund_ids)).distinct().all()}
+    calls, dists = {}, {}
+    for model, into in ((K, calls), (D, dists)):
+        for a in db.query(model).filter(model.fund_id.in_(fund_ids), model.status == "paid").all():
+            into.setdefault((a.fund_id, a.investor_id), []).append(a)
+    rows = [_returns("exited", calls.get(k, []), dists.get(k, [])) for k in sorted(pairs)]
+    return [r for r in rows if r["called"] > 0]
+
+
+def _may_manage(user: dict, db: Session) -> bool:
+    """May the caller load or remove the sample portfolio (require_ir_admin)?"""
+    try:
+        require_ir_admin(user=user, db=db)
+        return True
+    except HTTPException:
+        return False
 
 
 # ── Dashboard ─────────────────────────────────────────────────────────────────
+
+def _investors_in(db: Session, called: dict) -> int:
+    """How many investors have capital in: paid a call, or hold their own
+    equity accounts in Intacct (a member brought in from the books). It counted
+    every profile on file, a prospect included."""
+    paid = {iid for (_f, iid), amount in called.items() if amount > 0}
+    held = {iid for (iid,) in db.query(IrInvestor.id).filter(func.coalesce(IrInvestor.intacct_accounts, "") != "").all()}
+    return len(paid | held)
+
 
 @router.get("/dashboard")
 def get_dashboard(user: dict = Depends(require_ir_view), db: Session = Depends(get_db)):
     # "Fund" is the internal/DB name for a single deal (SPV/syndication) --
     # see module docstring. Response keys keep the fund* names for API stability.
-    total_committed = float(
-        db.query(func.sum(IrCommitment.commitment_amount))
-          .filter(IrCommitment.status.in_(_COUNTED_COMMITMENTS)).scalar() or 0)
-    total_called = float(
-        db.query(func.sum(IrCapitalCallAllocation.paid_amount))
-          .filter(IrCapitalCallAllocation.status == "paid").scalar() or 0)
+    C, K = IrCommitment, IrCapitalCallAllocation
+    committed = {(f, i): float(t or 0) for f, i, t in
+                 db.query(C.fund_id, C.investor_id, func.sum(C.commitment_amount))
+                   .filter(C.status.in_(_COUNTED_COMMITMENTS)).group_by(C.fund_id, C.investor_id).all()}
+    called = {(f, i): float(t or 0) for f, i, t in
+              db.query(K.fund_id, K.investor_id, func.sum(K.paid_amount))
+                .filter(K.status == "paid").group_by(K.fund_id, K.investor_id).all()}
+    total_committed, total_called = sum(committed.values()), sum(called.values())
+    # One commitment at a time (01/01/2027): somebody who paid in more than they
+    # committed never covers what somebody else still owes. And the percent
+    # called is of these commitments - capital called on a withdrawn one is not.
+    total_unfunded = sum(max(v - called.get(k, 0.0), 0.0) for k, v in committed.items())
+    called_of_committed = sum(called.get(k, 0.0) for k in committed)
     total_distributed = float(
         db.query(func.sum(IrDistributionAllocation.amount))
           .filter(IrDistributionAllocation.status == "paid").scalar() or 0)
 
     funds = db.query(IrFund).all()
-    fund_map = {f.id: f for f in funds}
     deals_by_status = {s: 0 for s in _FUND_STATUSES}
     for f in funds:
         if (f.status or "raising") in deals_by_status:
             deals_by_status[f.status or "raising"] += 1
 
-    # Average IRR / MOIC across every (fund, investor) position with capital in
-    # the ground - same math the capital-accounts screen shows. Only exited
-    # positions have a real (non-None) TVPI/IRR (see _capital_account) - this
-    # naturally averages realized performance only, not still-active deals.
-    pairs = db.query(IrCommitment.fund_id, IrCommitment.investor_id).distinct().all()
-    irrs, moics = [], []
-    for fid, iid in pairs:
-        fund = fund_map.get(fid)
-        if not fund:
-            continue
-        acct = _capital_account(db, fund, iid)
-        if not acct or acct["called"] <= 0:
-            continue
-        if acct["tvpi"] is not None:
-            moics.append(acct["tvpi"])
-        if acct["irrPct"] is not None:
-            irrs.append(acct["irrPct"])
+    # Average IRR / MOIC across every (deal, investor) position with capital in
+    # the ground - the same math the capital-accounts screen shows. Only exited
+    # deals have a real TVPI / IRR (see _returns), so only they are read: this
+    # asked three questions per position, active ones included.
+    done = _exited_returns(db, [f.id for f in funds if f.status == "exited"])
+    moics = [r["tvpi"] for r in done if r["tvpi"] is not None]
+    irrs = [r["irrPct"] for r in done if r["irrPct"] is not None]
 
-    # Issued calls by soonest due date (undated ones last).
+    # Issued calls still owed something, by soonest due date (undated ones last).
+    # A fully paid one is left out BEFORE the five are taken, never after.
     issued_calls = db.query(IrCapitalCall).filter(IrCapitalCall.status == "issued").all()
+    _, _, call_pending = _call_rollups(db, [c.id for c in issued_calls])
+    issued_calls = [c for c in issued_calls if call_pending.get(c.id, 0.0) >= 0.005]
     issued_calls.sort(key=lambda c: c.due_date or "9999-12-31")
     issued_calls = issued_calls[:5]
     fnames = _fund_names(db, [c.fund_id for c in issued_calls])
-    _, _, call_pending = _call_rollups(db, [c.id for c in issued_calls])
     upcoming = [{
         "id": c.id, "fundId": c.fund_id, "fundName": fnames.get(c.fund_id, ""),
         "title": c.title or "", "dueDate": c.due_date or "",
@@ -695,10 +735,13 @@ def get_dashboard(user: dict = Depends(require_ir_view), db: Session = Depends(g
                     .filter(IrDistribution.status.in_(("issued", "paid")))
                     .order_by(IrDistribution.distribution_date.desc()).limit(5).all())
     dnames = _fund_names(db, [d.fund_id for d in recent_dists])
+    _, dist_paid, _ = _dist_rollups(db, [d.id for d in recent_dists])
     recent_distributions = [{
         "id": d.id, "fundId": d.fund_id, "fundName": dnames.get(d.fund_id, ""),
         "title": d.title or "", "distributionDate": d.distribution_date or "",
         "totalAmount": float(d.total_amount or 0),
+        # Issued is announced, not paid: the screen says which.
+        "status": d.status or "", "paidAmount": round(dist_paid.get(d.id, 0.0), 2),
     } for d in recent_dists]
 
     updates = (db.query(IrUpdate)
@@ -715,11 +758,14 @@ def get_dashboard(user: dict = Depends(require_ir_view), db: Session = Depends(g
         "totalCommitted":       round(total_committed, 2),
         "totalCalled":          round(total_called, 2),
         "totalDistributed":     round(total_distributed, 2),
-        "totalUnfunded":        round(max(total_committed - total_called, 0.0), 2),
+        "totalUnfunded":        round(total_unfunded, 2),
+        "calledPct":            round(called_of_committed / total_committed * 100, 1) if total_committed > 0 else None,
+        "today":                company_time.today().isoformat(),
+        "canManageSample":      _may_manage(user, db),
         "fundCount":            len(funds),
-        "sampleFunds":          sum(1 for f in funds if f.name in SAMPLE_FUNDS),
+        "sampleFunds":          sum(1 for f in funds if f.name in SAMPLE_FUNDS and not (f.intacct_entity or "")),
         "activeFundCount":      deals_by_status["active"],
-        "investorCount":        int(db.query(func.count(IrInvestor.id)).scalar() or 0),
+        "investorCount":        _investors_in(db, called),
         "avgIrrPct":            round(sum(irrs) / len(irrs), 2) if irrs else None,
         "avgMoic":              round(sum(moics) / len(moics), 2) if moics else None,
         "fundsByStatus":        deals_by_status,

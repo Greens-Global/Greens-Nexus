@@ -5,7 +5,8 @@ import { pctTxt } from '../../../accounting/dashboard/model/money';
 import { icState } from '../../../accounting/dashboard/model/capital';
 import { RECON_TYPES } from '../../../accounting/dashboard/model/recon';
 import { TARGET_CLOSE_DAY } from '../../../accounting/dashboard/model/close';
-import { BAD, Chip, EmptyBox, Footnote, LoadingBox, Meter, RTh, mono, num, toneColor, useDashCols } from './Bits';
+import { BAD, Chip, EmptyBox, Footnote, LoadingBox, Meter, RTh, WARN, mono, num, toneColor, useDashCols } from './Bits';
+import { WarnMark } from '../warnMark';
 import { DrillFigure, useLineDrill } from './LineDrill';
 import { dialog } from '../../../ui/dialog';
 import { useDash } from './DashContext';
@@ -32,6 +33,7 @@ import { fluxPctExplain, icExplain, reconDiffExplain, reconStmtExplain } from '.
 
 export function CloseWidget({ onOpenClose }) {
   const { period, act } = useDash();
+  const canEdit = !!useRole()?.canAccessModule?.('accounting', 'administrator', 'editor');
   const { state, isLoading, failed } = useCloseState();
   const [busy, setBusy] = useState(null);
   // My Tasks / All Tasks / Overdue on the card itself (Priyanka, Sep 24); the
@@ -61,8 +63,8 @@ export function CloseWidget({ onOpenClose }) {
       {open.length ? (
         <div>
           {open.slice(0, 5).map((r, i) => (
-            <label key={r.id} style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: '8px 0', cursor: 'pointer', borderTop: i ? '1px solid var(--border-color)' : 'none' }}>
-              <input type="checkbox" checked={false} disabled={busy === r.id} onChange={() => complete(r)} aria-label={`Complete ${r.title}`} style={{ marginTop: 3 }} />
+            <label key={r.id} style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: '8px 0', cursor: canEdit ? 'pointer' : 'default', borderTop: i ? '1px solid var(--border-color)' : 'none' }}>
+              <input type="checkbox" checked={false} disabled={!canEdit || busy === r.id} onChange={() => complete(r)} aria-label={`Complete ${r.title}`} style={{ marginTop: 3 }} />
               <span style={{ minWidth: 0, flex: 1 }}>
                 <span style={{ display: 'block', fontSize: 13, lineHeight: 1.3 }}>{r.title}</span>
                 <span style={{ fontSize: 11, color: r.state === 'past_due' ? BAD : 'var(--text-muted)' }}>{r.owner} · day {r.day_offset}{r.state === 'past_due' ? ' · past due' : ''}</span>
@@ -184,7 +186,7 @@ function useWidthOf() {
 
 export function ReconWidget({ compact, onNavigate }) {
   const { period, fromKey, book, scope, reconAccounts, m, ix, invalidate } = useDash();
-  const { rows: allRows, reconciled, isLoading, failed } = useRecon();
+  const { rows: allRows, reconciled, isLoading, failed, missing } = useRecon();
   const rows = useMemo(() => allRows || [], [allRows]);
   // 'behind': only the accounts the Overview's "N accounts behind" counts -
   // that link lands here showing them (reconFocus.js); "N behind" in the line
@@ -219,6 +221,7 @@ export function ReconWidget({ compact, onNavigate }) {
   const [explain, explainPanel] = useExplain();
 
   if (isLoading) return <LoadingBox failed={failed} />;
+  if (!rows.length && missing) return <EmptyBox title="Could not load" body={missing} />;
   if (!rows.length) return <EmptyBox title="No accounts to reconcile" body="Bank and credit card accounts with activity in this scope appear here, plus loans and brokerage accounts from Financing > Loans and Financing > Investments." setUp={['loans', 'Financing > Loans']} />;
 
   const totalsByType = RECON_TYPES.map((t) => ({ t, rows: rows.filter((r) => r.type === t) })).filter((g) => g.rows.length);
@@ -324,6 +327,7 @@ export function ReconWidget({ compact, onNavigate }) {
           ]} />
         </div>
       </div>
+      {missing ? <div role="status" style={{ fontSize: 13, color: WARN }}><WarnMark />{missing}</div> : null}
       <Meter segments={[{ share: rows.length ? reconciled / rows.length : 0, color: 'var(--wk-brand-ink, #2b45e1)' }]} />
       <div className="req-table-wrapper acct-scroll-box" ref={setBox} style={fit} data-testid="recon-box">
         <table className="req-table acct-recon acct-sticky-head" style={{ fontVariantNumeric: 'tabular-nums' }}>

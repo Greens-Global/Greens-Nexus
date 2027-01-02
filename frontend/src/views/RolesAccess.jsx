@@ -38,6 +38,15 @@ const LEVEL_ORDER = ['viewer', 'editor', 'full'];
 // Not offered in a role's bundle: admin screens and the compensation reveal
 // (its own toggle). Development left MODULES with the dead grant (11/2026).
 const GRANTABLE = MODULES.filter(m => !['admin', 'roles-access', 'hr_comp', ...(BUILD_MODE_ON ? [] : ['build-mode'])].includes(m.id));
+// The bundle editor's rows; Manager Dashboard is the Dashboard row's scope.
+const EDITOR_IDS = GRANTABLE.filter(m => m.id !== 'manager-dashboard').map(m => m.id);
+// Grants only a Super Administrator may give (auth.OWNER_ONLY_GRANTS;
+// test_settings_access_fixes.py keeps the two in step). Given on purpose, one
+// row at a time: no bulk action adds or changes one.
+export const SUPER_ONLY_GRANTS = ['pfs', 'intacct-post', 'hr_comp'];
+// What a bundle holds that the editor has no row for (Compensation): every
+// edit keeps it, so Save never takes away access nobody saw.
+const hiddenGrants = b => Object.fromEntries(Object.entries(b).filter(([id]) => id !== 'manager-dashboard' && !EDITOR_IDS.includes(id)));
 const TIERS = Object.keys(ROLES);
 
 // Starter bundle for a brand-new Employee-tier job role - prefills the editor
@@ -52,18 +61,26 @@ const EMPLOYEE_DEFAULT_BUNDLE = {
   // passwords, so it is granted on purpose, never seeded onto a new role.
 };
 
-// Audit-tab module families - collapse 21 columns into 6 readable ones.
-const FAMILIES = [
+// Audit-tab module families - collapse every module into 6 readable columns.
+// It is the screen for access reviews, so a module missing here hides who holds
+// it: a new one goes in a family, or in MATRIX_LEFT_OUT with the reason
+// (RolesAccess.matrix.test.jsx).
+export const MATRIX_LEFT_OUT = [
+  'admin',   // Nexus Access Manager: opened by the Administrator tier, never by a grant
+];
+export const MATRIX_FAMILIES = [
   // 'manager-dashboard' sits right after 'dashboard' - it's not its own row
   // in the bundle editor any more (see BundleEditor's Dashboard-row scope
   // dropdown), but it still gets its own audit column here for a clean review.
-  { id: 'everyday', label: 'Everyday',      modules: ['dashboard', 'manager-dashboard', 'timeclock', 'myhr', 'tasks', 'tickets'] },
-  { id: 'company',  label: 'Company',       modules: ['sop', 'hr', 'documents', 'external-links', 'support'] },
-  { id: 'money',    label: 'Money',         modules: ['accounting', 'intacct-post', 'investor-relations', 'underwriting'] },
+  { id: 'everyday', label: 'Everyday',      modules: ['dashboard', 'manager-dashboard', 'bi', 'timeclock', 'myhr', 'tasks', 'tickets'] },
+  { id: 'company',  label: 'Company',       modules: ['sop', 'hr', 'hr_comp', 'shifts', 'employee-tracking', 'workforce-scorecard', 'documents', 'egnyte', 'external-links', 'support'] },
+  { id: 'money',    label: 'Money',         modules: ['accounting', 'intacct-post', 'accounting-app', 'pfs', 'investor-relations', 'underwriting'] },
   { id: 'field',    label: 'Field & assets', modules: ['inventory', 'property-asset', 'ops', 'operations'] },
   { id: 'growth',   label: 'Growth',        modules: ['marketing'] },
-  { id: 'adminit',  label: 'Admin & IT',    modules: ['it', 'testing', 'credvault', 'admin-console', 'status'] },
-].map(f => ({ ...f, modules: f.modules.filter(id => GRANTABLE.some(m => m.id === id)) }));
+  { id: 'adminit',  label: 'Admin & IT',    modules: ['it', 'testing', 'credvault', 'admin-console', 'workflows', 'status', 'build-mode', 'dev-access'] },
+];
+// Build Mode has no column while it is switched off for everyone.
+const FAMILIES = MATRIX_FAMILIES.map(f => ({ ...f, modules: f.modules.filter(id => id !== 'build-mode' || BUILD_MODE_ON) }));
 
 const moduleLabel = id => MODULES.find(m => m.id === id)?.label || id;
 // A row's grants as { moduleId: level }; a stored legacy 'owner' reads as Full.
@@ -172,7 +189,14 @@ const EMBEDDED_TABS = [['people', 'People', User], ['groups', 'Groups', Users], 
 export const PENDING_ACCESS_TAB = 'access-tab';
 
 export default function RolesAccess({ embedded = false }) {
-  const { can, assignRole, myLevel } = useRole();
+  const { can, assignRole, myLevel, isGlobalAdmin } = useRole();
+  // A shared role or an org-wide group reaches every company, so only a Super
+  // Administrator changes one (routers/jobroles.py, groups.py); what the server
+  // refuses anyone else is not offered (as in people/AccessTab.jsx).
+  const superAdmin = can('owner') || (myLevel || 0) >= 5;
+  const superReach = superAdmin || !!isGlobalAdmin;
+  const canEditRole = r => superReach || !!r.company_id;
+  const canEditGroup = g => (g.is_global_admin ? superAdmin : superReach || !!g.company_id);
   const nameOf = useNameResolver();   // email → real name, never a raw email
   const [sub, setSub] = useState(() => (embedded && takePendingOpen(PENDING_ACCESS_TAB) === 'jobroles' ? 'jobroles' : 'people'));
   const [jobRoles, setJobRoles] = useState(null);
@@ -198,7 +222,7 @@ export default function RolesAccess({ embedded = false }) {
   // Drag a role card onto a department to reclassify it. Optimistic + persisted.
   async function moveRoleToDept(roleId, deptName) {
     const r = (jobRoles || []).find(x => x.id === roleId);
-    if (!r) return;
+    if (!r || !canEditRole(r)) return;
     const newDept = deptName === 'Other' ? '' : deptName;
     if ((r.department || '') === newDept) return;
     setJobRoles(prev => (prev || []).map(x => x.id === roleId ? { ...x, department: newDept } : x));
@@ -364,11 +388,11 @@ export default function RolesAccess({ embedded = false }) {
 
   const roleCard = r => (
     <button key={r.id} data-role-card={r.id} onClick={() => setSelId(r.id)}
-      draggable
+      draggable={canEditRole(r)}
       onDragStart={e => { e.dataTransfer.setData('text/plain', r.id); e.dataTransfer.effectAllowed = 'move'; setDragRole(r.id); }}
       onDragEnd={() => { setDragRole(null); setDropDept(null); }}
-      title="Drag onto a department to move it there"
-      style={{ textAlign: 'left', background: 'var(--card)', border: `1.5px solid ${selId === r.id ? 'var(--ink)' : 'var(--line)'}`, borderRadius: 14, padding: '13px 15px', cursor: dragRole === r.id ? 'grabbing' : 'grab', fontFamily: 'Inter,sans-serif', boxShadow: selId === r.id ? 'var(--shadow-sm)' : 'none', opacity: dragRole === r.id ? 0.5 : 1, transition: 'border-color .18s ease, box-shadow .18s ease, opacity .18s ease' }}>
+      title={canEditRole(r) ? 'Drag onto a department to move it there' : undefined}
+      style={{ textAlign: 'left', background: 'var(--card)', border: `1.5px solid ${selId === r.id ? 'var(--ink)' : 'var(--line)'}`, borderRadius: 14, padding: '13px 15px', cursor: !canEditRole(r) ? 'pointer' : dragRole === r.id ? 'grabbing' : 'grab', fontFamily: 'Inter,sans-serif', boxShadow: selId === r.id ? 'var(--shadow-sm)' : 'none', opacity: dragRole === r.id ? 0.5 : 1, transition: 'border-color .18s ease, box-shadow .18s ease, opacity .18s ease' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
         <span style={{ fontWeight: 800, fontSize: 14, flex: 1 }}>{r.name}</span>
         <TierBadge tier={r.tier} />
@@ -530,10 +554,10 @@ export default function RolesAccess({ embedded = false }) {
             <div style={{ gridColumn: '1 / -1', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 12, flexWrap: 'wrap' }}>
               {embedded && (
                 <p style={{ margin: 0, flex: 1, minWidth: 240, fontSize: 13, color: 'var(--muted)', lineHeight: 1.5 }}>
-                  Roles people at any company can hold. Editing one changes it for everyone who has it. A company's own roles show with that company picked in Applies To.
+                  Roles people at any company can hold. {superReach ? 'Editing one changes it for everyone who has it.' : 'Only a Super Administrator can change one; you can give them to people.'} A company's own roles show with that company picked in Applies To.
                 </p>
               )}
-              <button className="primary-btn" data-tour="new-role" style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }} onClick={() => setEditing(null)}><Plus size={15} /> {embedded ? 'New Shared Role' : 'New Job Role'}</button>
+              {superReach && <button className="primary-btn" data-tour="new-role" style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }} onClick={() => setEditing(null)}><Plus size={15} /> {embedded ? 'New Shared Role' : 'New Job Role'}</button>}
             </div>
             <div data-tour="role-cards" style={{ display: 'flex', flexDirection: 'column', gap: 8, alignSelf: 'start' }}>
               {listedRoles.length === 0 ? <Empty text={embedded ? 'No shared roles yet.' : 'No job roles yet.'} /> : rolesByDept.map(([deptName, deptRoles]) => {
@@ -593,11 +617,13 @@ export default function RolesAccess({ embedded = false }) {
                         <TimerOff size={12} /> No Time Tracking</span>
                     )}
                     <TierBadge tier={selected.tier} />
+                    {canEditRole(selected) && (<>
                     <button className="secondary-btn" style={{ padding: '6px 10px' }} onClick={() => setEditing(selected)} title="Edit role"><Pencil size={13} /></button>
                     <button className="secondary-btn" data-tour="duplicate" style={{ padding: '6px 10px', display: 'inline-flex', alignItems: 'center', gap: 6 }}
                       onClick={() => openDuplicate(selected)}
                       title="Duplicate this role into a new one (e.g. for a supervisor tier)"><Copy size={13} /> Duplicate</button>
                     <button className="secondary-btn" style={{ padding: '6px 10px' }} onClick={() => onDelete(selected)} title="Delete role"><Trash2 size={13} /></button>
+                    </>)}
                   </div>
                   {selected.description && <p style={{ color: 'var(--muted)', fontSize: 13, margin: '8px 0 0', maxWidth: '60ch' }}>{selected.description}</p>}
                   {selected.teams?.id && !selected.bod_exempt && (
@@ -607,7 +633,7 @@ export default function RolesAccess({ embedded = false }) {
                     </div>
                   )}
                   {/* One section at a time (Neil, 11/04/2026: "if you keep on scrolling down ... you'll miss it"). */}
-                  {embedded && (
+                  {embedded && canEditRole(selected) && (
                     <div role="tablist" aria-label="Role sections" className="scroll-tabs"
                       style={{ display: 'flex', gap: 4, borderBottom: '1px solid var(--line)', margin: '14px 0 0' }}>
                       {[['access', 'Access & People'], ['jd', 'Documents']].map(([key, label]) => {
@@ -621,7 +647,7 @@ export default function RolesAccess({ embedded = false }) {
                       })}
                     </div>
                   )}
-                  {embedded && roleTab === 'jd' ? (
+                  {embedded && roleTab === 'jd' && canEditRole(selected) ? (
                     <div role="tabpanel">
                       <RoleHiringDocs key={selected.id} role={selected} roles={jobRoles || []} toastOk={toastOk} toastErr={toastErr}
                         onSaved={saved => setJobRoles(list => (list || []).map(x => (x.id === saved.id ? { ...x, ...saved } : x)))} />
@@ -644,9 +670,9 @@ export default function RolesAccess({ embedded = false }) {
                       </div>
                     );
                   })}
-                  {(selected.allowed_modules || []).length === 0 && <div style={{ color: 'var(--muted)', fontSize: 13, marginTop: 16 }}>No modules granted yet - press Edit to build the bundle.</div>}
+                  {(selected.allowed_modules || []).length === 0 && <div style={{ color: 'var(--muted)', fontSize: 13, marginTop: 16 }}>No modules granted yet{canEditRole(selected) ? ' - press Edit to build the bundle' : ''}.</div>}
                   <div style={sectLabel}>Time Sheet approver (default manager)</div>
-                  <ApproverPicker role={selected} people={people} nameOf={nameOf}
+                  <ApproverPicker role={selected} people={people} nameOf={nameOf} locked={!canEditRole(selected)}
                     onSaved={loadRoles} toastOk={toastOk} toastErr={toastErr} />
                   <div style={sectLabel}>People with this role · {filterOn
                     ? `${(selected.members || []).filter(inFilter).length} of ${selected.member_count}`
@@ -688,9 +714,9 @@ export default function RolesAccess({ embedded = false }) {
                   <button className="secondary-btn" data-tour="assign" style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }} onClick={() => setAssignFor(selected)}>
                     <UserPlus size={14} /> Assign a person
                   </button>
-                  <div style={{ marginTop: 14, background: 'hsla(var(--color-blue),0.08)', border: '1px solid hsla(var(--color-blue),0.2)', borderRadius: 10, padding: '10px 12px', fontSize: 13, color: 'var(--ink)' }}>
+                  {canEditRole(selected) && <div style={{ marginTop: 14, background: 'hsla(var(--color-blue),0.08)', border: '1px solid hsla(var(--color-blue),0.2)', borderRadius: 10, padding: '10px 12px', fontSize: 13, color: 'var(--ink)' }}>
                     Editing the bundle applies to all {selected.member_count} people who hold this role. Extra groups layer on top.
-                  </div>
+                  </div>}
                   </>)}
                 </>
               )}
@@ -718,9 +744,11 @@ export default function RolesAccess({ embedded = false }) {
                         ? <span style={{ fontSize: 11, fontWeight: 700, padding: '2px 8px', borderRadius: 20, background: 'hsla(var(--color-green),0.12)', color: 'hsl(var(--color-green))' }}>{companies.find(c => c.id === g.company_id)?.name || 'Company role'}</span>
                         : null}
                     <span style={{ fontSize: 11, color: 'var(--muted)', fontWeight: 600 }}>{(g.members || []).length} {(g.members || []).length === 1 ? 'person' : 'people'}</span>
+                    {canEditGroup(g) && (<>
                     <button className="secondary-btn" style={{ padding: '5px 9px' }} onClick={() => setEditGroup(g)} title="Edit group"><Pencil size={13} /></button>
                     <HoldButton size="sm" label="Delete" doneLabel="Deleted" ariaLabel={`Delete group ${g.name}`} onConfirm={() => onDeleteGroup(g)} onDone={() => loadGroups()}
                       fallbackMessage={`Delete group "${g.name}"?${g.member_count ? ` ${g.member_count} people are in it and will lose that access.` : ''}`} />
+                    </>)}
                   </div>
                   <div style={{ marginTop: 7, fontSize: 12, lineHeight: 1.5, color: 'var(--muted)' }}>{bundleSummary(g.allowed_modules)}</div>
                   {(g.members || []).filter(inFilter).length > 0 && (
@@ -736,7 +764,7 @@ export default function RolesAccess({ embedded = false }) {
                 </div>
               ))}
             </div>
-            <div style={{ padding: '12px 2px', fontSize: 12, color: 'var(--muted)' }}>Groups only ever add access on top of a job role. Add or remove people from the People tab.</div>
+            <div style={{ padding: '12px 2px', fontSize: 12, color: 'var(--muted)' }}>Groups only ever add access on top of a job role. Add or remove people from the People tab.{!superReach && ' A group with no company is for every company, so only a Super Administrator changes one.'}</div>
           </>
         )
       )}
@@ -1066,7 +1094,9 @@ function AuditMatrix({ jobRoles, groups, companyName, guide }) {
 // Default manager on the role: new members with no manager inherit it; "Apply to
 // all" backfills current members. Per-person Manager (People card) stays the
 // source of truth - this is a bulk tool, not a second truth.
-export function ApproverPicker({ role, people, nameOf, onSaved, toastOk, toastErr }) {
+// `locked`: a role the caller may not change - the default is only read, and can
+// still be applied to the people in it.
+export function ApproverPicker({ role, people, nameOf, onSaved, toastOk, toastErr, locked = false }) {
   const [val, setVal] = useState(role.default_manager_email || '');
   const [busy, setBusy] = useState('');
   useEffect(() => { setVal(role.default_manager_email || ''); }, [role.id, role.default_manager_email]);
@@ -1104,7 +1134,7 @@ export function ApproverPicker({ role, people, nameOf, onSaved, toastOk, toastEr
     <div data-tour="role-approver">
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
         <div style={{ minWidth: 210 }}>
-          <PersonSelect value={val || null} onChange={v => { if ((v || '') !== (val || '')) saveDefault(v || ''); }} disabled={busy === 'save'} people={pickable}
+          <PersonSelect value={val || null} onChange={v => { if ((v || '') !== (val || '')) saveDefault(v || ''); }} disabled={locked || busy === 'save'} people={pickable}
             placeholder="No Default Approver" noneLabel="No Default Approver" ariaLabel="Default approver"
             style={{ ...input, padding: '7px 10px', fontSize: 13, fontWeight: 400 }} />
         </div>
@@ -1175,32 +1205,26 @@ function BundleEditor({ bundle, setBundle, inheritSources = [], listMaxHeight = 
   // otherwise Check All would silently hand out Manager Dashboard to
   // everyone, which is exactly the accidental-over-grant this UI exists to
   // prevent.
-  const visibleIds = GRANTABLE.filter(m => m.id !== 'manager-dashboard').map(m => m.id);
-  // Given on purpose, one row at a time: Check All and "Set all checked to" leave it as it is.
-  const bulkIds = visibleIds.filter(id => id !== 'intacct-post');
+  const visibleIds = EDITOR_IDS;
+  const bulkIds = visibleIds.filter(id => !SUPER_ONLY_GRANTS.includes(id));
   const checkedCount = visibleIds.filter(id => bundle[id] || (id === 'dashboard' && bundle['manager-dashboard'])).length;
   return (
     <div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', margin: '0 0 8px' }}>
         <button type="button" className="secondary-btn" style={{ padding: '5px 10px', fontSize: 12 }}
-          onClick={() => setBundle(b => {
-            // Preserve an existing Manager Dashboard scope choice (it's not a
-            // visible row, so it must be carried over explicitly or Check All
-            // would silently drop it).
-            const n = Object.fromEntries(bulkIds.map(id => [id, b[id] || 'viewer']));
-            if (b['intacct-post']) n['intacct-post'] = b['intacct-post'];
-            if (b['manager-dashboard']) n['manager-dashboard'] = b['manager-dashboard'];
-            return n;
-          })}>Check All</button>
+          // Everything already granted stays as it is, the Manager Dashboard
+          // scope, a Super-only grant and one with no row here included.
+          onClick={() => setBundle(b => ({ ...b, ...Object.fromEntries(bulkIds.map(id => [id, b[id] || 'viewer'])) }))}>Check All</button>
         <button type="button" className="secondary-btn" style={{ padding: '5px 10px', fontSize: 12 }}
-          onClick={() => setBundle({})}>Clear All</button>
+          onClick={() => setBundle(hiddenGrants)}>Clear All</button>
         {inheritSources.length > 0 && (
           <select value={inheritFrom} aria-label="Inherit this bundle from an existing role"
             title="Start from another role's bundle, then tweak - replaces the current selection"
             onChange={e => {
               const src = inheritSources.find(r => r.id === e.target.value);
               setInheritFrom('');
-              if (src) setBundle(bundleOf(src.allowed_modules));
+              const shown = b => Object.fromEntries(Object.entries(b).filter(([id]) => !(id in hiddenGrants(b))));
+              if (src) setBundle(b => ({ ...shown(bundleOf(src.allowed_modules)), ...hiddenGrants(b) }));
             }}
             style={{ ...input, width: 'auto', padding: '5px 8px', fontSize: 12 }}>
             <option value="">Inherit from role…</option>
@@ -1208,7 +1232,7 @@ function BundleEditor({ bundle, setBundle, inheritSources = [], listMaxHeight = 
           </select>
         )}
         <span style={{ flex: 1 }} />
-        <select value={bulk} onChange={e => { const l = e.target.value; setBulk(''); if (l) setBundle(b => Object.fromEntries(Object.keys(b).map(id => [id, id === 'intacct-post' ? b[id] : l]))); }}
+        <select value={bulk} onChange={e => { const l = e.target.value; setBulk(''); if (l) setBundle(b => Object.fromEntries(Object.keys(b).map(id => [id, bulkIds.includes(id) || id === 'manager-dashboard' ? l : b[id]]))); }}
           disabled={!checkedCount} aria-label="Set every checked screen to one level"
           style={{ ...input, width: 'auto', padding: '5px 8px', fontSize: 12, opacity: checkedCount ? 1 : 0.5 }}>
           <option value="">Set all checked to…</option>
@@ -1393,7 +1417,7 @@ export function RoleEditor({ role, jobRoles = [], companyId = '', departments, o
             // baseline - whatever was checked (including a manual "Check All")
             // is replaced, so switching to Employee reliably means "the
             // Employee defaults," not "whatever this role happened to have."
-            if (next === 'employee') setBundle({ ...EMPLOYEE_DEFAULT_BUNDLE });
+            if (next === 'employee') setBundle(b => ({ ...EMPLOYEE_DEFAULT_BUNDLE, ...hiddenGrants(b) }));
           }} style={input}>
             {TIERS.map(t => <option key={t} value={t}>{ROLES[t].label}</option>)}
           </select>
@@ -1482,9 +1506,9 @@ export function RoleEditor({ role, jobRoles = [], companyId = '', departments, o
 // ── group editor (additive groups: name + module bundle, no tier) ─────────────
 // ── Company walls: the master arm switch (multi-company isolation) ────────────
 // Tiers (Neil, 11/02/2026): only a Super Administrator (level 5) sets the
-// walls, so the switch shows for them alone. An Administrator is confined to
-// their companies whether the walls are on or off - the switch only changes
-// Managers and below. Super Administrators = the owner tier PLUS members of a
+// walls, so the switch shows for them alone. It confines Administrators and
+// everyone below to their companies; off, they all see every company (Pranshu,
+// 11/11/2026, auth._own_company_scope). Super Administrators = the owner tier PLUS members of a
 // group flagged is_global_admin, counted once each.
 function superAdminCount(roleMap = {}, groups = []) {
   const set = new Set();
@@ -1505,8 +1529,8 @@ function CompanyWallsPanel({ toastOk, toastErr, roleMap, groups }) {
   async function toggle() {
     const on = !state.on;
     const msg = on
-      ? 'Turn the company walls ON? Every company becomes private for Managers and below - people, tasks and tickets only show within their own company. Administrators are confined to their companies either way; only Super Administrators see across.'
-      : 'Turn the company walls OFF? Managers and below go back to seeing across all companies. Administrators stay confined to their own companies.';
+      ? 'Turn the company walls ON? Every company becomes private for Administrators and everyone below - they only see their own company. Only Super Administrators see across.'
+      : 'Turn the company walls OFF? Administrators and everyone below go back to seeing across all companies.';
     if (!await dialog.confirm(msg, { title: on ? 'Arm company walls' : 'Disarm company walls', confirmText: on ? 'Arm walls' : 'Disarm' })) return;
     setBusy(true);
     try { await api.setCompanyWalls(on); toastOk(on ? 'Company walls armed.' : 'Company walls disarmed.'); load(); }
@@ -1522,9 +1546,8 @@ function CompanyWallsPanel({ toastOk, toastErr, roleMap, groups }) {
             : <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--muted)' }}>OFF</span>}
         </div>
         <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 3 }}>
-          {state.on ? 'Each company is private - Managers and below only see their own company.'
-            : 'Off - Managers and below see across all companies.'}
-          {' Administrators always stay inside their own companies.'}
+          {state.on ? 'Each company is private - Administrators and everyone below only see their own company.'
+            : 'Off - Administrators and everyone below see across all companies.'}
           {` · ${supers} super administrator${supers === 1 ? '' : 's'}`}
           {!canSet && ' · only a Super Administrator changes the walls'}
         </div>
@@ -1542,7 +1565,8 @@ function CompanyWallsPanel({ toastOk, toastErr, roleMap, groups }) {
 
 function GroupEditor({ group, jobRoles = [], onClose, onSaved, onErr, onOpenGuide }) {
   const { closeRef, close, finish, openInMatrix } = useGuideJump(onClose, onSaved, onOpenGuide);
-  const { myLevel } = useRole();
+  const { can, myLevel, isGlobalAdmin } = useRole();
+  const superReach = can('owner') || (myLevel || 0) >= 5 || !!isGlobalAdmin;   // an org-wide group is theirs alone (groups._guard_group_company)
   const canFlag = (myLevel || 0) >= 5;   // only a Super Administrator flags a group (Tiers, Neil 11/02/2026)
   const [name, setName] = useState(group?.name || '');
   const [bundle, setBundle] = useState(() => bundleOf(group?.allowed_modules));
@@ -1554,9 +1578,11 @@ function GroupEditor({ group, jobRoles = [], onClose, onSaved, onErr, onOpenGuid
   const initialBundle = useMemo(() => bundleOf(group?.allowed_modules), [group]);
   const dirty = name !== (group?.name || '') || JSON.stringify(bundle) !== JSON.stringify(initialBundle)
     || companyId !== (group?.company_id || '') || globalAdmin !== !!group?.is_global_admin;
+  const ready = !!name.trim() && (superReach || !!companyId);
 
   async function save() {
     if (!name.trim()) return onErr('Name is required.');
+    if (!ready) return onErr('Pick the company this group is for.');
     setBusy(true);
     const body = { name: name.trim(), allowed_modules: Object.entries(bundle).map(([id, level]) => ({ id, level })),
       company_id: globalAdmin ? '' : companyId, ...(canFlag ? { is_global_admin: globalAdmin } : {}) };
@@ -1567,7 +1593,7 @@ function GroupEditor({ group, jobRoles = [], onClose, onSaved, onErr, onOpenGuid
   }
 
   return (
-    <Modal onClose={close} closeRef={closeRef} title={group ? 'Edit group' : 'New group'} wide isDirty={dirty} onSave={name.trim() ? save : undefined}>
+    <Modal onClose={close} closeRef={closeRef} title={group ? 'Edit group' : 'New group'} wide isDirty={dirty} onSave={ready ? save : undefined}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
         <label style={fieldLabel}>Name
           <input value={name} onChange={e => setName(e.target.value)} placeholder="e.g. Accounting - Viewer" style={input} /></label>
@@ -1576,7 +1602,7 @@ function GroupEditor({ group, jobRoles = [], onClose, onSaved, onErr, onOpenGuid
         <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', alignItems: 'flex-end' }}>
           <label style={{ ...fieldLabel, flex: 1, minWidth: 220, opacity: globalAdmin ? 0.5 : 1 }}>Company (per-company role)
             <select value={companyId} onChange={e => setCompanyId(e.target.value)} disabled={globalAdmin} style={input}>
-              <option value="">Org-wide (no company)</option>
+              <option value="">{superReach ? 'Org-wide (no company)' : 'Pick a company'}</option>
               {companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select></label>
           {canFlag && (
@@ -1589,6 +1615,7 @@ function GroupEditor({ group, jobRoles = [], onClose, onSaved, onErr, onOpenGuid
         <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: -6 }}>
           {globalAdmin ? 'Members are unrestricted across all companies - the only role that sees past the walls.'
             : companyId ? 'Members are confined to this company once the walls are armed.'
+            : !superReach ? 'Only a Super Administrator can make a group for every company.'
             : 'Org-wide group - members are placed by their own company (or the Super Administrators group).'}
         </div>
         <div>

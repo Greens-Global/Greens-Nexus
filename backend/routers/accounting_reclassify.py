@@ -52,7 +52,7 @@ from auth import require_module_grant
 from database import SessionLocal
 from routers import accounting
 from routers.accounting import _limit
-from routers.accounting_ask import _GL, _ISO, _chart, _names, _r2, _reach, _text, caller
+from routers.accounting_ask import _GL, _ISO, _chart, _names, _r2, _reach, _text, caller, line_is_in
 from routers.accounting_ask_review import _PARTY, _check_location, _get_or_new
 
 router = APIRouter(prefix="/accounting/reclassify", tags=["Accounting"], dependencies=[Depends(require_module_grant("accounting", "full"))])
@@ -325,6 +325,12 @@ async def stage(body: StageBody, who: dict = Depends(caller)):
         raise HTTPException(status_code=400, detail="A line was picked twice.")
     for code in sorted({f["entity_code"] for f in picked}):
         await _limit(who, code, None)                 # 403 outside the caller's entity access
+    gate = asyncio.Semaphore(6)
+
+    async def theirs(f):                              # ... and the ledger has the line there
+        async with gate:
+            await line_is_in(who, f["entity_code"], f["entry_id"], f["line_id"], f["account_no"])
+    await asyncio.gather(*(theirs(f) for f in picked))
     acct, title, picks, memo = await _target(who, body.to)
     if "location" in picks:
         name = dict(picks["location"])
@@ -566,10 +572,11 @@ async def undo(batch_id: str, who: dict = Depends(caller)):
                                  department=now_line["department"]))
         acct = ln["account"] if b.to_account else ""
         picks = {}
-        if "department" in changes and ln.get("department"):
-            picks["department"] = {"id": ln["department"], "name": ""}
-        if "location" in changes and ln.get("entity"):
-            picks["location"] = {"id": ln["entity"], "name": ""}
+        for k, before in (("department", ln.get("department")), ("location", ln.get("entity"))):
+            if k in changes and before:
+                picks[k] = {"id": before, "name": ""}
+            elif k in changes:
+                empty.append(f"{ama_review.LINE_FIELDS[k][1]} on entry {ln['entryNo']}")
         memo = ""
         had = befores.get(ln["reviewId"], {})
         for k in others:

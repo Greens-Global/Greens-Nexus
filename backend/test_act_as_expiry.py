@@ -67,6 +67,7 @@ class ActAsExpiry(unittest.TestCase):
         self.db.commit()
         act_as._session_cache.clear()
         auth._role_cache.clear()
+        auth.invalidate_external_cache()
         self.client = TestClient(app)
 
     def tearDown(self):
@@ -100,6 +101,50 @@ class ActAsExpiry(unittest.TestCase):
         later = datetime.now(timezone.utc) + timedelta(minutes=61)
         with mock.patch.object(act_as, "_now", lambda: later):      # the answer is still in the 20 second cache
             self._refused(headers)
+
+    def _role(self, email, role):
+        self.db.query(models.NexusRole).filter(models.NexusRole.email == email).update({"role": role})
+        self.db.commit()
+        act_as._session_cache.clear()
+        auth._role_cache.clear()
+
+    # Both people are asked about again on every request (01/01/2027).
+    def test_a_target_promoted_half_way_ends_it(self):
+        headers = self.session(60)
+        self._role(EMP, "administrator")
+        self.assertEqual(self.client.get("/whoami", headers=headers).status_code, 200)    # still below the owner
+        self._role(EMP, "owner")
+        self._refused(headers)
+
+    def test_an_actor_demoted_half_way_ends_it(self):
+        headers = self.session(60)
+        self._role(ADMIN, "employee")
+        self._refused(headers)
+
+    def test_an_actor_who_left_is_refused(self):
+        headers = self.session(60)
+        self.assertEqual(self.client.get("/whoami", headers=headers).status_code, 200)
+        self.db.query(models.NexusEmployee).filter(models.NexusEmployee.work_email == ADMIN).update({"status": "offboarded"})
+        self.db.commit()
+        auth.invalidate_external_cache(ADMIN)       # what Offboard does; the Act As answer is still kept
+        self._refused(headers)
+
+    def test_ending_a_leavers_sessions_ends_their_act_as(self):
+        import bff_session
+        self.session(60)
+        bff_session.revoke_sessions(self.db, EMP)   # the one acted as: the actor's to end
+        self.db.expire_all()
+        self.assertFalse(self.db.get(models.ActAsSession, "s1").ended_at)
+        bff_session.revoke_sessions(self.db, ADMIN)
+        self.db.expire_all()
+        self.assertTrue(self.db.get(models.ActAsSession, "s1").ended_at)
+
+    def test_a_level_lifted_in_one_request_never_reaches_the_next(self):
+        self.session(60)
+        for _ in range(3):      # auth.module_owner_acts_as raises the request's own user
+            user = act_as.resolve_target("s1", ADMIN, self.db)
+            self.assertEqual(user["level"], 1)
+            user["level"] = 3
 
     def test_without_the_session_they_are_themselves(self):
         self.session(-1)

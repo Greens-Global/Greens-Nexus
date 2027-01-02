@@ -157,6 +157,7 @@ def build_preview(db: Session, month: str, mapping: dict, cards: dict[str, dict]
     label = _mmyyyy(month)
     out_people, unmapped_sites, unmapped_companies = [], {}, {}
     by_entry: dict[str, dict] = {}
+    left_out: list[dict] = []
 
     def entry_for(cid: str, cname: str, paying: dict) -> dict:
         key = cid or "__nocompany__"
@@ -173,6 +174,13 @@ def build_preview(db: Session, month: str, mapping: dict, cards: dict[str, dict]
         locs = [x for x in (card.get("byLocation") or []) if (x.get("workedMin") or 0) > 0]
         total_min = sum(int(x.get("workedMin") or 0) for x in locs)
         if wages == 0 and total_min == 0:
+            continue
+        # The entry holds US dollars and the Intacct file names no currency, so
+        # 60,000 rupees would post as $60,000 (review, 01/01/2027; production
+        # pays 17 people in rupees). Their pay stays out, and is named.
+        currency = card.get("currency") or p.get("currency") or "USD"
+        if currency != "USD":
+            left_out.append({"email": p["email"], "name": p["name"], "currency": currency, "wages": wages})
             continue
         cid = p.get("company") or ""
         paying = companies_map.get(cid) or {}
@@ -210,7 +218,7 @@ def build_preview(db: Session, month: str, mapping: dict, cards: dict[str, dict]
                                "source_entity": paying.get("entity") or "", "debit": None, "credit": wages,
                                "mapped": bool(paying.get("entity") and paying.get("account")),
                                "memo": f"{p['name']} - payroll allocation {label}"})
-        out_people.append({"email": p["email"], "name": p["name"], "payType": p.get("payType") or "hourly", "currency": card.get("currency") or p.get("currency") or "USD",
+        out_people.append({"email": p["email"], "name": p["name"], "payType": p.get("payType") or "hourly", "currency": currency,
                            "company": cid, "companyName": p.get("companyName") or "", "department": p.get("department") or "",
                            "wages": wages, "workedMin": total_min, "sites": shares})
 
@@ -228,7 +236,7 @@ def build_preview(db: Session, month: str, mapping: dict, cards: dict[str, dict]
     return {"month": month, "start": start, "end": end, "people": out_people, "entries": entries,
             "totals": {"wages": round(sum(p["wages"] for p in out_people), 2), "debits": debits, "credits": credits, "people": len(out_people), "unmappedLines": unmapped_lines},
             "unmapped": {"sites": [{"id": k, "name": v} for k, v in unmapped_sites.items()], "companies": [{"id": k, "name": v} for k, v in unmapped_companies.items()]},
-            "currencies": currencies, "mapping": mapping}
+            "currencies": currencies, "leftOut": left_out, "mapping": mapping}
 
 
 def _people_and_cards(db: Session, month: str) -> tuple[list[dict], dict[str, dict]]:

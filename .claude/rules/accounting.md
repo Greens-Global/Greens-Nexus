@@ -124,6 +124,18 @@ paths:
   `locations` only when there are several. Anything that only exists
   consolidated (the dashboard tabs, the accounting app) takes
   `require_unlimited`.
+- **What the code review of 01/01/2027 settled (Neil: "Fix all these issues in
+  one PR").** Accounting is checked against PRODUCTION (read only), never
+  made-up figures alone (Neil, 01/01/2027). The entity of a LINE is the ledger's:
+  the browser sends one, `accounting_ask.line_is_in` checks it for someone limited,
+  and a push holds a line that is in another entity (`_read_one`). Cash and
+  Profitability never add a parent and its sub-entity (`accounting._tops`). Only
+  the LEDGER's balance says a loan is paid off - the typed `balance` of a ledger
+  loan reads 0.00 on real ones. One principal account, one loan. Today is
+  `company_time.today()` / `pacificToday()`, never `date.today()`. A read that
+  failed is said, never shown as zeros or "none". An Excel total is a formula
+  only where its rows add up to it; hidden rows are one line, Accounts Not Shown.
+  The accounting app's sign-in list follows Launch's own rule.
 - **A loan's prepayment penalty and a line of credit (Neil, 12/28/2026,
   `backend/loan_prepayment.py`, `components/accounting/loanPrepay.js`).** The
   penalty is typed under Edit Loan only (never on the form that adds a loan)
@@ -153,7 +165,8 @@ paths:
 - **What the loans review of 12/31/2026 settled (Neil asked for it).**
   - A save shows from its OWN answer: the PUT returns `loan` (`typed_view`, the
     one wording the review uses too) and `ledger` (did it change what only the
-    ledger can say?). The ledger is read again only when `ledger` is true. A new
+    ledger can say?). The ledger is read again only when `ledger` is true, and a
+    read that began before a save has the save laid over it (`changes`). A new
     typed field goes in `typed_view`, never straight in the review's row.
   - After a loan is written, `_clear_tables_cache` drops the shared copy too
     (`acct_store.forget`); a loan is added through `_add_loan_sync`, once.
@@ -229,6 +242,8 @@ paths:
   people edit. Entity limits are applied BEFORE the read, so they are part of
   the question. A write from Nexus that changes a kept answer calls
   `acct_store.forget`. Refresh always reads live.
+  A prepared read that fails two syncs in a row is left alone until somebody asks
+  for it again (`GIVE_UP`, 01/02/2027).
   Refresh also reads INTACCT, and waits for it (Neil, 12/29/2026: "not sure why
   it's not refreshing when we click sync"): `SyncButton` reads its table at
   once, keeps turning while the sync runs (about 35 seconds) and reads the
@@ -240,3 +255,23 @@ paths:
   `ledger={false}`. The dashboard says "Not synced from Intacct since", on a line of its own, when the
   last sync failed or is over 90 minutes old. The browser keeps a person's
   last reports in memory only, per account and Act As session.
+- **What the dashboards' code review of 01/01/2027 settled (Neil: fix them all;
+  the same day for Construction and Investor Relations).**
+  - Every dashboard write needs Editor, on the server and on the screen; a viewer
+    reads, and nothing is seeded or rebuilt on their visit.
+  - The budget beside a figure is the SAME entities' budget (`scope` on the budget
+    read, from `fin_budgets`, the one Trackers > Budgets keeps). An answer that
+    names no scope is never shown under one entity. Entered unsigned, signed by
+    ONE rule (`signedBudget`).
+  - The dashboard opens on the last closed month; only an OLDER month a person
+    picked is kept (`openingRange`).
+  - A covenant is judged on the DSCR Financing > Loans works out
+    (`useLoanCoverage`, `GET /accounting/loans/review`), never on a typed one
+    nobody types. A check that could not run is said in Needs Attention.
+  - A day is Pacific here too: `pacificDate()` for the model's `today`, and the day
+    a task was ticked. A close is recorded on the day its LAST task was done.
+  - A balance sheet explanation belongs to the scope it was written under; a
+    suggestion is saved only once somebody takes it. Typed words are kept while
+    another tab is open (`keptState.js`, memory only, per person and Act As).
+  - Reference Data: a NEW row saves with its Save button; on a saved row one save
+    runs at a time and a fresh copy never takes a field being typed.

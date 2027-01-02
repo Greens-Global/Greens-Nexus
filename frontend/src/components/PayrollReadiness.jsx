@@ -223,7 +223,9 @@ export function ReadinessThresholds({ company: scoped, onSaved, onOverride, toas
   async function save(toDefault = false) {
     if (toDefault) setResetting(true); else setBusy(true);
     try {
-      const r = await api.payrollReadinessSaveSettings({ company, settings: vals, reset: toDefault });
+      // Only what changed: a box somebody else saved meanwhile stays theirs.
+      const settings = Object.fromEntries(Object.entries(vals || {}).filter(([k, v]) => String(v ?? '') !== String(saved?.[k] ?? '')));
+      const r = await api.payrollReadinessSaveSettings({ company, settings, reset: toDefault });
       setSaved(r.settings || vals);
       setMeta(m => ({ ...m, override: r.override }));
       toastOk?.(toDefault ? 'Thresholds reset to the default.' : 'Thresholds saved.');
@@ -243,7 +245,7 @@ export function ReadinessThresholds({ company: scoped, onSaved, onOverride, toas
   }
 
   const canEdit = !!meta?.canEdit;
-  if (loadErr) return <ErrorBanner message={loadErr} onRetry={() => load(company || '')} />;
+  if (loadErr) return <ErrorBanner message={loadErr} onRetry={() => load((locked ? scoped : company) || '')} />;
   if (!meta || !vals) return <LoadingState />;
   return (
     <div style={{ display: 'grid', gap: 14 }}>

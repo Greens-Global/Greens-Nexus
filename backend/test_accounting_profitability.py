@@ -207,6 +207,19 @@ class RouteTests(unittest.TestCase):
         bucket_reads = [c for p, c in self.calls if p.endswith("/buckets")]
         self.assertEqual(bucket_reads[0]["locations"], "15000,15000-1,15000-2")
 
+    def test_a_picked_sub_entity_is_inside_its_picked_parent(self):
+        _as(VIEWER)
+        d = self.client.get("/accounting/profitability?from=2026-01-01&to=2026-12-31&locations=15000,15000-1").json()
+        self.assertEqual([(x["code"], x["parent"]) for x in d["rows"]], [("15000", None), ("15000-1", "15000")])
+        self.assertEqual(d["totals"]["current"]["revenue"], 1050.0)
+
+    def test_only_what_is_owed_is_debt_service(self):
+        ledger = {"entity_code": "15000", "is_active": True, "balance_source": "ledger"}
+        loans = [{**ledger, "monthly_pi": 100, "kind": "given", "ledger_balance": 500}, {**ledger, "monthly_pi": 10, "ledger_balance": 0},
+                 {**ledger, "monthly_pi": 7, "ledger_balance": -3},
+                 {**ledger, "monthly_pi": 5, "balance": 0.0}]              # the typed column says 0 on a real 14,500,000 loan
+        self.assertEqual(debt_service_by_entity(loans, ENTITIES, ["15000"], 1)["15000"], 5.0)
+
     def test_limited_person(self):
         _as(LIMITED)
         self.assertEqual(self.client.get("/accounting/profitability?from=2026-01-01&to=2026-12-31&locations=56000").status_code, 403)

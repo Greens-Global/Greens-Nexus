@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../../api';
 import { closeState } from '../../../accounting/dashboard/model/close';
@@ -10,9 +10,11 @@ import { fluxRows } from '../../../accounting/dashboard/model/flux';
 import { perfTiles, variances, ytdVariance } from '../../../accounting/dashboard/model/perf';
 import { attentionItems } from '../../../accounting/dashboard/model/attention';
 import { inScope } from '../../../accounting/dashboard/model/scope';
-import { mEnd, monthsBetween } from '../../../accounting/dashboard/model/months';
+import { mEnd, monthsBetween, mStart } from '../../../accounting/dashboard/model/months';
 import { useDash } from './DashContext';
 import { applyLiabilityRecons } from './liabilityRecon';
+import { useKeptState } from './keptState';
+import { pacificDate, pacificToday } from '../../../lib/pacificToday';
 
 // Derived data hooks shared by widgets and tabs. Each combines the provider's
 // ledger with one of the shared tables and memoizes the pure-model result.
@@ -34,11 +36,36 @@ const useTableState = () => {
   return { isLoading: !!(tablesLoading || tablesDown), failed: !!tablesDown };
 };
 
+/**
+ * The coverage Financing > Loans works out for each loan (01/01/2027): the
+ * dashboard read only a DSCR typed by hand, which no loan has, so a loan under
+ * its covenant said nothing. Asked for only when a loan carries a minimum.
+ * { byId, loading, down }
+ */
+const NO_COVER = new Map();
+export function useLoanCoverage() {
+  const { period } = useDash();
+  const wanted = useTable('loans').some((l) => l.is_active !== false && l.kind !== 'given' && nn(l.covenant_min));
+  const from = mStart(period), to = mEnd(period);
+  const q = useQuery({ queryKey: ['acct-loan-coverage', from, to], queryFn: () => api.getLoansReviewSlow({ from, to }), staleTime: 5 * 60_000, enabled: wanted });
+  const byId = useMemo(() => (q.data?.loans ? new Map(q.data.loans.map((r) => [String(r.id), r])) : NO_COVER), [q.data]);
+  return { byId, loading: wanted && !!q.isLoading, down: wanted && !!q.error && !q.data };
+}
+
+/** The worked-out coverage where there is one; judged before it was rounded, as Loans judges it. */
+const coverOf = (r, row) => {
+  const typed = nn(r.dscr);
+  if (!row || row.dscr == null) return typed;
+  const min = nn(r.covenant_min);
+  return row.belowCovenant && min != null && row.dscr >= min ? min - 0.001 : Number(row.dscr);
+};
+
 export function useLoans() {
   const { ix, scope } = useDash();
   const st = useTableState();
   const raw = useTable('loans');
-  const all = useMemo(() => raw.map((r) => ({ ...r, balance: n(r.balance), rate_pct: n(r.rate_pct), monthly_pi: n(r.monthly_pi), dscr: nn(r.dscr), covenant_min: nn(r.covenant_min), is_active: r.is_active !== false, notes: r.notes || '' })), [raw]);
+  const { byId } = useLoanCoverage();
+  const all = useMemo(() => raw.map((r) => ({ ...r, balance: n(r.balance), rate_pct: n(r.rate_pct), monthly_pi: n(r.monthly_pi), dscr: coverOf(r, byId.get(String(r.id))), covenant_min: nn(r.covenant_min), is_active: r.is_active !== false, notes: r.notes || '' })), [raw, byId]);
   // `loans` is debt (debt service, runway, maturities, loan to value): a loan given out is an asset.
   return { loans: useMemo(() => loansInScope(all, ix, scope).filter((l) => l.kind !== 'given'), [all, ix, scope]), all, ...st };
 }
@@ -63,7 +90,7 @@ export function useIntercompany() {
 export function useDeadlines(limit = 6) {
   const st = useTableState();
   const raw = useTable('deadlines');
-  return { items: useMemo(() => upcomingDeadlines(raw.map((d) => ({ ...d, sort: n(d.sort), is_active: d.is_active !== false, schedule: Array.isArray(d.schedule) ? d.schedule : [] })), new Date(), limit), [raw, limit]), ...st };
+  return { items: useMemo(() => upcomingDeadlines(raw.map((d) => ({ ...d, sort: n(d.sort), is_active: d.is_active !== false, schedule: Array.isArray(d.schedule) ? d.schedule : [] })), pacificDate(), limit), [raw, limit]), ...st };
 }
 
 export function usePartners() {
@@ -75,12 +102,12 @@ export function usePartners() {
 }
 
 export function useValuation() {
-  const { noiT12ByType } = useDash();
+  const { noiT12ByType, noiT12Loading, noiT12Down } = useDash();
   const st = useTableState();
   const { loans } = useLoans();
   const raw = useTable('capRates');
   const debt = loans.reduce((t, l) => t + l.balance, 0);
-  return { v: useMemo(() => valuation(noiT12ByType, raw.map((c) => ({ asset_type: c.asset_type, cap_rate: n(c.cap_rate) })), debt), [noiT12ByType, raw, debt]), ...st };
+  return { v: useMemo(() => valuation(noiT12ByType, raw.map((c) => ({ asset_type: c.asset_type, cap_rate: n(c.cap_rate) })), debt), [noiT12ByType, raw, debt]), isLoading: st.isLoading || !!noiT12Loading, failed: st.failed || !!noiT12Down };
 }
 
 export function useCloseState() {
@@ -89,14 +116,14 @@ export function useCloseState() {
   const tasks = useTable('closeTasks');
   const done = useTable('closeCompletions');
   const history = useTable('closeHistory');
-  const state = useMemo(() => (tables ? closeState(tasks.map((t) => ({ ...t, day_offset: n(t.day_offset), sort: n(t.sort), is_active: t.is_active !== false })), done, period) : null), [tables, tasks, done, period]);
+  const state = useMemo(() => (tables ? closeState(tasks.map((t) => ({ ...t, day_offset: n(t.day_offset), sort: n(t.sort), is_active: t.is_active !== false })), done, period, pacificDate(), pacificToday) : null), [tables, tasks, done, period]);
   return { state, history: useMemo(() => history.map((h) => ({ period: h.period, closed_day: n(h.closed_day) })), [history]), ...st };
 }
 
 const markRow = (m) => ({ ...m, thru_date: m.thru_date ? String(m.thru_date).slice(0, 10) : null, stmt_balance: m.stmt_balance == null || m.stmt_balance === '' ? null : Number(m.stmt_balance) });
 
 export function useRecon() {
-  const { period, scope, ix, ledger, reconAccounts, reconAccountsLoading, reconAccountsDown, liabilityRecons } = useDash();
+  const { period, scope, ix, ledger, reconAccounts, reconAccountsLoading, reconAccountsDown, liabilityRecons, liabilityDown } = useDash();
   const st = useTableState();
   const banks = useTable('banks');
   const recons = useTable('recons');
@@ -120,7 +147,10 @@ export function useRecon() {
     return applyLiabilityRecons(list, { period, status: liabilityRecons, loans });
   }, [period, scope, ix, ledger, banks, recons, loans, holdingsRaw, marksRaw, latestRaw, reconAccounts, liabilityRecons]);
   const reconciled = rows.filter((r) => r.status === 'Reconciled').length;
-  return { rows, reconciled, remaining: rows.length - reconciled, behind: rows.filter((r) => r.status === 'Behind' || r.status === 'Difference').length, isLoading: st.isLoading || reconAccountsLoading, incomplete: !!reconAccountsDown, failed: st.failed };
+  return { rows, reconciled, remaining: rows.length - reconciled, behind: rows.filter((r) => r.status === 'Behind' || r.status === 'Difference').length, isLoading: st.isLoading || reconAccountsLoading, incomplete: !!(reconAccountsDown || liabilityDown),
+    // What a partly read list has to say for itself.
+    missing: reconAccountsDown ? 'The bank and card accounts could not be read, so they are not in this list.' : liabilityDown ? 'The loans reconciled in Nexus could not be read, so a reconciled loan may show as behind.' : '',
+    failed: st.failed };
 }
 
 export function useNotes() {
@@ -133,11 +163,11 @@ export function useNotes() {
 
 /**
  * A typed draft over a saved text, kept per period (11/12/2026): switching
- * months or a newer save arriving never overwrites what was typed. `stale`:
+ * months, opening another tab or a newer save arriving never overwrites what was typed. `stale`:
  * the saved text changed after the draft began (someone else saved).
  */
 export function usePeriodDraft(period, saved, savedAt) {
-  const [drafts, setDrafts] = useState({});
+  const [drafts, setDrafts] = useKeptState('commentary', {});
   const d = drafts[period];
   const base = saved ?? '';
   const at = savedAt ?? null;
@@ -166,14 +196,17 @@ export function useViews() {
 
 /** Month-by-month totals for the loaded window with the partner-entity cash split. */
 export function useTrend() {
-  const { ledger, ledgerNc, scope, ix } = useDash();
+  const { ledger, ledgerNc, scope, ix, ncPending } = useDash();
   return useMemo(() => {
     if (!ledger) return [];
     const totals = monthTotals(ledger);
     const nc = ledgerNc ? cashTrend(ledgerNc) : null;
+    // The partner entities' own ledger is not in (on its way, or it could not be read): the
+    // split is not known - never "all of it is controllable".
+    if (ncPending) return totals.map((t) => ({ ...t, ncCash: null, ctlCash: null }));
     const allNc = scope === 'NC' || (!['ALL', 'CTL', 'NC'].includes(scope) && ix.isPartner(scope));
     return totals.map((t, i) => { const ncCash = nc ? nc[i] : allNc ? t.cash : 0; return { ...t, ncCash, ctlCash: t.cash - ncCash }; });
-  }, [ledger, ledgerNc, scope, ix]);
+  }, [ledger, ledgerNc, scope, ix, ncPending]);
 }
 
 export function useCashPlan() {
@@ -220,14 +253,14 @@ export function useForecastMonthly() {
  * back by itself once its data is there. Nothing while the figures load.
  */
 export function useEmptyWidgets() {
-  const { loading, cashSplit } = useDash();
+  const { loading, cashSplit, budgetAheadDown } = useDash();
   const f = useForecastMonthly();
   const { v, isLoading } = useValuation();
   const { summary } = usePartners();
   if (loading || isLoading || !f) return {};
   const out = {};
   // No cash accounts in scope is a scope message, not a setup gap - the card keeps it.
-  if (cashSplit.onHandEntities.length && !f.hasBudget) out.cashForecast = `no budget posted from ${f.months[0].slice(5)}/${f.months[0].slice(0, 4)}`;
+  if (cashSplit.onHandEntities.length && !f.hasBudget && !budgetAheadDown) out.cashForecast = `no budget from ${f.months[0].slice(5)}/${f.months[0].slice(0, 4)}`;
   if (v.rows.length && v.rows.every((r) => r.capRate == null)) out.valuation = 'no cap rates';
   if (!summary.rows.length) out.partners = 'no investor classes';
   return out;
@@ -239,21 +272,31 @@ export function useFlux() {
 }
 
 export function usePerf() {
-  const { ledger, period, fromKey } = useDash();
-  return useMemo(() => (ledger ? { tiles: perfTiles(ledger, period, fromKey), variances: variances(ledger, period, fromKey), ytd: ytdVariance(ledger, period) } : null), [ledger, period, fromKey]);
+  const { ledger, period, fromKey, m } = useDash();
+  return useMemo(() => (ledger ? { tiles: perfTiles(ledger, period, fromKey), variances: variances(ledger, period, fromKey, m), ytd: ytdVariance(ledger, period) } : null), [ledger, period, fromKey, m]);
 }
 
 const NO_RECON = [];
 export function useAttention() {
-  const { period, lines } = useDash();
+  const { period, lines, cashLoading } = useDash();
   // Until the bank and card accounts are in, the list is the loans alone: "30 behind" that was really 89 (12/29/2026).
   const { rows, isLoading, incomplete } = useRecon();
   const recon = isLoading || incomplete ? NO_RECON : rows;
   const reconDown = !isLoading && incomplete;
   const { state: close } = useCloseState();
-  const { rows: ic } = useIntercompany();
+  const { rows: ic, failed: icDown } = useIntercompany();
+  const { down: coverDown } = useLoanCoverage();
   const { loans } = useLoans();
   const { feed } = useFeed();
   const { months, fixed } = useRunway();
-  return useMemo(() => attentionItems({ period, recon, reconDown, close, ic, loans, lines, feed, runway: fixed > 0 ? months : null }), [period, recon, reconDown, close, ic, loans, lines, feed, months, fixed]);
+  const { isLoading: heldLoading } = useHoldings();
+  // No runway is judged until the cash and the investments are both in: before that it reads as nothing left.
+  const runway = fixed > 0 && !cashLoading && !heldLoading ? months : null;
+  return useMemo(() => {
+    const items = attentionItems({ period, recon, reconDown, close, ic, loans, lines, feed, runway });
+    // A check that could not run is said, in its own words, after what was found.
+    if (icDown) items.push({ severity: 1, text: 'Intercompany balances could not be checked', target: 'ic' });
+    if (coverDown) items.push({ severity: 1, text: 'Loan covenants could not be checked', target: 'debt' });
+    return items;
+  }, [period, recon, reconDown, close, ic, icDown, coverDown, loans, lines, feed, runway]);
 }

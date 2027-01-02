@@ -1124,6 +1124,25 @@ describe('LoansTab, one loan edited (Neil, 12/30/2026)', () => {
     expect((await screen.findByLabelText('Rate %')).value).toBe('7.125');
   });
 
+  it('a read that began before a save never puts the old term back (01/01/2027)', async () => {
+    kept.hit = { data: review, savedAt: '2026-10-06T15:00:00Z' };
+    let land;
+    api.getLoansReview.mockImplementationOnce(() => new Promise((ok) => { land = () => ok(review); }));
+    api.updateLoan.mockImplementationOnce(async () => ({ ok: true, ledger: false, loan: { ratePct: 7.125 } }));
+    render(<LoansTab canEdit />);
+    const sheet = await openSheet();                                     // the kept copy, while the ledger is read
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Edit' }));
+    const form = await screen.findByRole('dialog', { name: 'Edit Loan' });
+    fireEvent.change(within(form).getByLabelText('Rate %'), { target: { value: '7.125' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(sheet.querySelector('.acct-loan-lead').textContent).toContain('at 7.125% fixed'));
+    kept.saved.length = 0;
+    await act(async () => { land(); });
+    await waitFor(() => expect(kept.saved.length).toBe(1));              // the read is in
+    expect(kept.saved[0].data.loans[0].ratePct).toBe(7.125);
+    expect(sheet.querySelector('.acct-loan-lead').textContent).toContain('at 7.125% fixed');
+  });
+
   it('a read that fails after a save keeps the figures and says why', async () => {
     render(<LoansTab canEdit />);
     const sheet = await openSheet();

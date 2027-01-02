@@ -86,6 +86,8 @@ paths:
   Operations > Tenants And Facility Access), by role or by person, that names
   the facilities (since 12/27/2026 the rule limits all of Operations, see
   above) and turns Tenant Details on - no rule, no tenant details.
+  Details show only at the facilities of the rules that turn them on
+  (`ops_access.details_reach`, 01/01/2027), never at another rule's.
   A tenant's NAME is fine for everyone in Operations (Neil, 12/06/2026: "A
   name is fine for all in operations") - the unit map, the tenant search, the
   rent roll and the ledger name tenants with Tenant Details off; the rule

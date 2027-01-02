@@ -145,7 +145,11 @@ export default function AllocationsTab({ canEdit = false }) {
             {preview.totals.people} people · wages <strong><Amount value={preview.totals.wages} /></strong> · debits <strong><Amount value={preview.totals.debits} /></strong> · credits <strong><Amount value={preview.totals.credits} /></strong>
           </BarSummary>
         )}
-        {preview?.currencies?.length > 1 && <Warn>{`Mixed Currencies: ${preview.currencies.join(', ')}`}</Warn>}
+        {preview?.leftOut?.length > 0 && (
+          <span style={{ fontSize: 13, color: 'var(--text-secondary)' }} title={preview.leftOut.map((p) => `${p.name} (${p.currency})`).join(', ')}>
+            {preview.leftOut.length} paid in {[...new Set(preview.leftOut.map((p) => p.currency))].join(', ')} {preview.leftOut.length === 1 ? 'is' : 'are'} not in this entry
+          </span>
+        )}
         {preview && unmapped > 0 && <Warn>{`${unmapped} Unmapped`}</Warn>}
         <div className="acct-bar-end">
           <BarMore level={4}>

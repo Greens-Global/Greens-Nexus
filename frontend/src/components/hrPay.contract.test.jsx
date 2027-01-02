@@ -78,7 +78,7 @@ describe('HR and pay Settings panels keep the one save pattern', () => {
       const { container, group } = renderInGroup(<MinWageForm toastOk={() => {}} toastErr={() => {}} />);
       expect(await screen.findByText('Only a Super Administrator can change this.')).toBeInTheDocument();
       expect(saveRows(container)).toBe(0);
-      expect(screen.getByLabelText('Minimum Wage').readOnly).toBe(true);
+      expect(screen.queryByLabelText('Minimum Wage')).toBeNull();
       expect(typedFields(container)).toHaveLength(0);
       expect(group.dirty).toBe(false);
     } finally {

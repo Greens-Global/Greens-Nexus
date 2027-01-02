@@ -18,10 +18,15 @@ const FIELDS = [['target_pct', 'Target %'], ['period', 'Paid'], ['threshold_scor
 
 function HistoryModal({ plan, role, onClose }) {
   const [rows, setRows] = useState(null);
-  useEffect(() => { api.perfBonusPlanHistory(plan.id).then((r) => setRows(Array.isArray(r) ? r : [])).catch(() => setRows([])); }, [plan.id]);
+  const [failed, setFailed] = useState(false);
+  const load = useCallback(() => {
+    setFailed(false);
+    api.perfBonusPlanHistory(plan.id).then((r) => setRows(Array.isArray(r) ? r : [])).catch(() => setFailed(true));
+  }, [plan.id]);
+  useEffect(() => { Promise.resolve().then(load); }, [load]);
   return (
     <Modal title={`${role.name} Bonus Plan History`} onClose={onClose} footer={<button type="button" className="secondary-btn" onClick={onClose}>Close</button>}>
-      {!rows ? <LoadingState /> : (
+      {failed ? <ErrorBanner message="Couldn't load this plan's history right now." onRetry={load} /> : !rows ? <LoadingState /> : (
         <div role="table" aria-label="Plan history" className="nx-fill" style={{ display: 'grid', alignContent: 'start', overflow: 'auto' }}>
           <div role="row" style={{ display: 'grid', gridTemplateColumns: `minmax(0,1.6fr) repeat(${FIELDS.length}, minmax(0,1fr))`, gap: 8, padding: '4px 8px', fontSize: 12, fontWeight: 600, color: 'var(--muted)' }}>
             <span>Saved</span>{FIELDS.map(([k, l]) => <span key={k}>{l}</span>)}

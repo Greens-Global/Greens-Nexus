@@ -29,6 +29,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
+import company_time
 import models
 from auth import require_module_grant
 from database import SessionLocal
@@ -118,7 +119,7 @@ async def list_months(year: Optional[int] = None, entities: Optional[str] = None
     lines the caller may read (and the entities picked)."""
     reach = await _reach(scope)
     picked = await _picked(scope, entities)
-    y = int(year or datetime.now().year)
+    y = int(year or company_time.today().year)
 
     def work():
         db = SessionLocal()

@@ -147,15 +147,11 @@ def config(db: Session, company_id: str) -> dict:
 def save(db: Session, company_id: str, cfg: dict, by: str) -> dict:
     """Replace one company's config. Raises ValueError on a rule to fix.
     Commits; returns the saved config."""
+    import scoped_settings
     cfg = clean(cfg, strict=True)
-    stored = _stored(db)
-    stored[company_id or ""] = cfg
-    row = db.query(NexusSetting).filter(NexusSetting.key == SETTING_KEY).first()
-    if not row:
-        row = NexusSetting(key=SETTING_KEY)
-        db.add(row)
-    row.value = json.dumps(stored, sort_keys=True)
-    row.updated_by = by
+    # Every company's rules are one row: only this company's are replaced, in
+    # what is stored now (two companies saved at once lost one - 01/01/2027).
+    scoped_settings.merge_save(db, SETTING_KEY, lambda stored: {**stored, company_id or "": cfg}, by)
     db.commit()
     return cfg
 

@@ -177,7 +177,8 @@ paths:
   `_guard_patch_people`, `test_ticket_edit_rules.py`): a real status, type and
   priority, our storage for images, an assignee on the People list, never an
   assignee picked by the requester, and stars only from the requester, on
-  somebody else's finished work. `resolved_at` is the server's.
+  somebody else's finished work. `resolved_at` is the server's, and closing
+  a resolved ticket never moves it.
   **A reply needs only being on the ticket**; everything else needs the desk,
   the requester or the assignee. **An internal note from someone who may not
   write one is a 403, never a public reply.**

@@ -23,6 +23,8 @@ import { Switch } from '../components/settings/SettingsUI';
 import { FS } from '../lib/typeScale';
 import { PersonSelect } from '../tasks/components';
 import HoldButton, { HOLD_RECORD_MS } from '../ui/HoldButton';
+import LoadingButton from '../ui/LoadingButton';
+import { useGroupDirty } from '../lib/groupDirty';
 import './ops.css';
 
 const note = { margin: 0, fontSize: FS.body, color: 'var(--muted)', lineHeight: 1.6 };
@@ -30,6 +32,7 @@ const lower = (v) => String(v || '').trim().toLowerCase();
 const subjectKey = (r) => `${r.subjectType}:${lower(r.subjectId)}`;
 
 function facilityWords(ids, facilities) {
+  if (!ids) return 'Pick Facilities';
   if (!ids.length) return 'Every Facility';
   const names = ids.map((id) => facilities.find((f) => f.id === id)?.name || id);
   return names.length > 3 ? `${names.slice(0, 2).join(', ')} and ${names.length - 2} more` : names.join(', ');
@@ -37,12 +40,17 @@ function facilityWords(ids, facilities) {
 
 // "Every Facility" or the picked ones. An empty list MEANS every facility, so
 // the last picked facility cannot be unticked - that would quietly widen the
-// rule to all of them; Every Facility is its own choice.
-function FacilityChoice({ name, ids, facilities, disabled, onChange }) {
+// rule to all of them; Every Facility is its own choice. `ids` null = nothing
+// picked yet (the new rule's form, where the last one may be unticked again).
+function FacilityChoice({ name, ids, facilities, disabled, onChange, draft = false }) {
   const [open, setOpen] = useState(false);
   const btn = useRef(null);
-  const every = ids.length === 0;
-  const flip = (id) => onChange(ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]);
+  const picked = ids || [];
+  const every = !!ids && ids.length === 0;
+  const flip = (id) => {
+    const next = picked.includes(id) ? picked.filter((x) => x !== id) : [...picked, id];
+    onChange(next.length ? next : null);
+  };
   return (
     <div className="ops-ms" style={{ maxWidth: 'none', minWidth: 0 }}>
       <button type="button" ref={btn} className="ops-ms-btn" aria-haspopup="true" aria-expanded={open} disabled={disabled}
@@ -58,8 +66,8 @@ function FacilityChoice({ name, ids, facilities, disabled, onChange }) {
           Every Facility
         </label>
         {facilities.map((f) => {
-          const on = ids.includes(f.id);
-          const last = on && ids.length === 1;
+          const on = picked.includes(f.id);
+          const last = on && picked.length === 1 && !draft;
           return (
             <label key={f.id} className="ops-ms-opt" data-off={last || undefined}
               title={last ? 'Keep at least one facility, or pick Every Facility.' : undefined}>
@@ -76,8 +84,7 @@ function FacilityChoice({ name, ids, facilities, disabled, onChange }) {
 export default function OpsAccessSettings({ toastOk, toastErr }) {
   const [state, setState] = useState({ status: 'loading', data: null });
   const [busy, setBusy] = useState(() => new Set());   // rule ids with a save on its way
-  const [adding, setAdding] = useState('');            // '' | 'person' | 'group'
-  const [creating, setCreating] = useState(false);
+  const [form, setForm] = useState(null);              // the new rule: { kind, id, name, facilityIds: null | [] | [...] }
   const [problem, setProblem] = useState('');
   const [people, setPeople] = useState({ status: 'loading', rows: [] });
 
@@ -135,19 +142,26 @@ export default function OpsAccessSettings({ toastOk, toastErr }) {
     } finally { mark(rule.id, false); }
   };
 
-  // A new rule starts with Tenant Details off: adding someone gives nothing
-  // until the switch is turned on.
-  const create = async (subjectType, subjectId, name) => {
-    setAdding(''); setProblem(''); setCreating(true);
+  // A new rule is saved only once its facilities are picked: a rule holds from
+  // the moment it is added, and one with no list would open every facility.
+  // It starts with Tenant Details off.
+  const ready = !!form?.id && !!form.facilityIds;
+  const create = async () => {
+    if (!ready) return false;
+    setProblem('');
     try {
-      const out = await api.saveOpsAccess({ subjectType, subjectId, facilityIds: [], tenantDetails: false });
+      const out = await api.saveOpsAccess({ subjectType: form.kind, subjectId: form.id, facilityIds: form.facilityIds, tenantDetails: false });
       if (!absorb(out)) await load();
-      toastOk?.(`Rule added for ${name}`);
+      setForm(null);
+      toastOk?.(`Rule added for ${form.name}`);
+      return true;
     } catch (err) {
       console.error('Operations access: could not add the rule', err);
       fail(err);
-    } finally { setCreating(false); }
+      return false;
+    }
   };
+  useGroupDirty(!!form && !!(form.id || form.facilityIds), create);
 
   if (state.status === 'loading') return <div role="status" aria-busy="true" aria-label="Loading the access rules"><SkeletonBlocks count={3} height={44} borderRadius={10} /></div>;
   if (state.status === 'denied') {
@@ -172,9 +186,9 @@ export default function OpsAccessSettings({ toastOk, toastErr }) {
     <div className="ops-root" data-testid="ops-access-settings" style={{ gap: 14 }}>
       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '10px 18px', flexWrap: 'wrap' }}>
         <p style={{ ...note, flex: '1 1 320px', maxWidth: '68ch' }}>
-          Administrators and Super Administrators see every facility and tenant details. For everyone else, a rule that names facilities limits all of Operations to them: the figures, reports, emailed reports, rates and rent changes. Tenant details show only when a rule turns them on.
+          Administrators and Super Administrators see every facility and tenant details. For everyone else, a rule that names facilities limits all of Operations to them: the figures, reports, emailed reports, rates and rent changes. Tenant details show only at the facilities of a rule that turns them on.
         </p>
-        <NewButton menuLabel="New rule" busy={creating ? 'Adding...' : ''} onPick={(k) => { setProblem(''); setAdding(k); }} items={[
+        <NewButton menuLabel="New rule" onPick={(k) => { setProblem(''); setForm({ kind: k, id: '', name: '', facilityIds: null }); }} items={[
           { key: 'person', label: 'Person...', hint: 'One person from Nexus People', Icon: User },
           { key: 'group', label: 'Role...', hint: 'An Access Group or a job role', Icon: Users },
         ]} />
@@ -182,23 +196,23 @@ export default function OpsAccessSettings({ toastOk, toastErr }) {
 
       {problem && <p role="alert" style={{ ...note, color: 'var(--bad-fg)' }}>Not saved - {problem}</p>}
 
-      {adding && (
+      {form && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }} data-testid="ops-access-new">
           <div style={{ flex: '0 1 320px', minWidth: 220 }}>
-            {adding === 'person' && people.status === 'ready' && (
-              <PersonSelect value="" people={freePeople} allowNone={false} placeholder="Pick a person" ariaLabel="Person for the new rule" autoFocus
-                onChange={(email) => { if (email) create('person', email, personOf.get(email)?.name || email); }} />
+            {form.kind === 'person' && people.status === 'ready' && (
+              <PersonSelect value={form.id || ''} people={freePeople} allowNone={false} placeholder="Pick a person" ariaLabel="Person for the new rule" autoFocus
+                onChange={(email) => { if (email) setForm((f) => ({ ...f, id: email, name: personOf.get(email)?.name || email })); }} />
             )}
-            {adding === 'person' && people.status === 'loading' && <SkeletonBlocks count={1} height={36} borderRadius={8} />}
-            {adding === 'person' && people.status === 'error' && (
+            {form.kind === 'person' && people.status === 'loading' && <SkeletonBlocks count={1} height={36} borderRadius={8} />}
+            {form.kind === 'person' && people.status === 'error' && (
               <p role="alert" style={{ ...note, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                 <span>Couldn&apos;t load the people list.</span>
                 <button type="button" className="secondary-btn" onClick={() => { setPeople({ status: 'loading', rows: [] }); loadPeople(); }}>Try Again</button>
               </p>
             )}
-            {adding === 'group' && (groupSets.length ? (
-              <select className="form-select" aria-label="Role for the new rule" defaultValue="" autoFocus
-                onChange={(e) => { const g = groups.find((x) => String(x.id) === e.target.value); if (g) create('group', g.id, g.name); }}>
+            {form.kind === 'group' && (groupSets.length ? (
+              <select className="form-select" aria-label="Role for the new rule" value={form.id} autoFocus
+                onChange={(e) => { const g = groups.find((x) => String(x.id) === e.target.value); if (g) setForm((f) => ({ ...f, id: g.id, name: g.name })); }}>
                 <option value="" disabled>Pick a role</option>
                 {groupSets.map(([label, list]) => (
                   <optgroup key={label} label={label}>{list.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</optgroup>
@@ -206,7 +220,12 @@ export default function OpsAccessSettings({ toastOk, toastErr }) {
               </select>
             ) : <p style={note}>Every Access Group and job role already has a rule.</p>)}
           </div>
-          <button type="button" className="secondary-btn" onClick={() => setAdding('')}>Cancel</button>
+          <div style={{ flex: '0 1 260px', minWidth: 200 }}>
+            <FacilityChoice name="the new rule" ids={form.facilityIds} facilities={facilities} draft
+              onChange={(facilityIds) => setForm((f) => ({ ...f, facilityIds }))} />
+          </div>
+          <LoadingButton onClick={create} disabled={!ready}>Add</LoadingButton>
+          <button type="button" className="secondary-btn" onClick={() => setForm(null)}>Cancel</button>
         </div>
       )}
 

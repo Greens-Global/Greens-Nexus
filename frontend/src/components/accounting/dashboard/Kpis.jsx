@@ -57,7 +57,7 @@ export function KpiCashWidget() {
   // entity) the controllable figure is zero by definition - show the partner
   // entities' own cash instead.
   const { ncOnly, onHand, onHandEntities } = cashSplit;
-  const series = trend.map((t) => (ncOnly ? t.ncCash : t.ctlCash));
+  const series = trend.map((t) => (ncOnly ? t.ncCash : t.ctlCash)).filter((v) => v != null);
   const prev = series.length > 1 ? series[series.length - 2] : null;
   const k = onHandEntities.length;
   const note = ncOnly ? `${k} partner ${k === 1 ? 'entity' : 'entities'} · non-controllable`
@@ -143,9 +143,10 @@ export function KpiInvestWidget() {
 export function KpiReconWidget() {
   const { period } = useDash();
   const nav = useDashNav();
-  const { rows, reconciled, remaining, behind, isLoading, failed } = useRecon();
+  const { rows, reconciled, remaining, behind, isLoading, incomplete, failed } = useRecon();
   const [explain, panel] = useLazyExplain();
-  if (isLoading) return <LoadingBox height={80} failed={failed} />;
+  // Part of the list is not a count of it.
+  if (isLoading || incomplete) return <LoadingBox height={80} failed={failed || incomplete} />;
   // "Reconciliations: 3/5 completed | 2 remaining" (Priyanka, Sep 24).
   const thru = formatDate(mEnd(period));
   // The accounts behind open Close > Reconciliations showing just those (reconFocus.js).
@@ -157,10 +158,10 @@ export function KpiReconWidget() {
 }
 
 export function KpiRunwayWidget() {
-  const { m, loading, cashLoading, cashDown } = useDash();
+  const { m, loading, cashLoading, cashDown, tablesLoading, tablesDown } = useDash();
   const { fixed, liquid, months } = useRunway();
   const [explain, panel] = useLazyExplain();
-  if (loading || cashLoading) return <LoadingBox height={80} failed={cashDown} />;
+  if (loading || cashLoading || tablesLoading || tablesDown) return <LoadingBox height={80} failed={cashDown || tablesDown} />;
   const gap = months - RUNWAY_TARGET_MONTHS;
   const runway = () => explain((c) => runwayExplain(c));
   const note = <>{`target ${RUNWAY_TARGET_MONTHS} months · `}<Opens label="Liquid" onOpen={() => explain((c) => liquidExplain(c))}>{`${m(liquid, { compact: true })} liquid`}</Opens>{' vs '}<Opens label="Fixed a month" onOpen={runway}>{`${m(fixed, { compact: true })}/mo fixed`}</Opens></>;

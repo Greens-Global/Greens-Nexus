@@ -484,6 +484,41 @@ describe('AdminConsole', () => {
     await waitFor(() => expect(screen.getByRole('switch', { name: 'Punch Rounding' })).not.toBeChecked());
   });
 
+  // The Settings review, 01/01/2027.
+  it('Pay Rules: the switches wait while the minutes save, so neither answers over the other', async () => {
+    payRules({ rounding: { enabled: true } });
+    let land;
+    apiOverrides.timeAutoLunchSet = vi.fn((body) => new Promise((r) => { land = () => r({ ...body }); }));
+    render(<AdminConsole activeSub="pay:timeclock-policy" onSubChange={() => {}} />);
+    fireEvent.change(await screen.findByLabelText('Deduct', {}, { timeout: 5000 }), { target: { value: '45' } });
+    fireEvent.click(within(screen.getByRole('region', { name: 'Pay Rules' })).getByRole('button', { name: /^Save$/ }));
+    await waitFor(() => expect(screen.getByRole('switch', { name: 'Punch Rounding' })).toBeDisabled());
+    await act(async () => { land(); });
+    await waitFor(() => expect(screen.getByRole('switch', { name: 'Punch Rounding' })).toBeEnabled());
+  });
+
+  it('Sender overrides: a failed load says so with Retry and never offers Add over an unseen list', async () => {
+    let fail = true;
+    apiOverrides.getSignatureSenderOverrides = vi.fn(() => (fail ? Promise.reject(new Error('The overrides did not load.'))
+      : Promise.resolve({ templates: [], senderOverrides: [{ id: 'o1', label: 'Sales', emails: ['sales@example.com'] }, { id: 'o2', label: 'Leasing', emails: ['leasing@example.com'] }] })));
+    apiOverrides.patchSignatureSenderOverrides = vi.fn(() => Promise.resolve({ templates: [], senderOverrides: [{ id: 'o2', label: 'Leasing', emails: ['leasing@example.com'] }] }));
+    render(<AdminConsole activeSub="branding:email-signature" onSubChange={() => {}} />);
+    const line = await screen.findByText('The overrides did not load.', {}, { timeout: 5000 });
+    expect(screen.queryByText('Add Override')).toBeNull();
+    fail = false;
+    fireEvent.click(within(line.parentElement).getByRole('button', { name: 'Retry' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove Sales' }));
+    fireEvent.click(within(screen.getByRole('region', { name: 'Email Signature' })).getByRole('button', { name: /^Save$/ }));
+    // Only the removal is sent: an override this page never saw is not touched.
+    await waitFor(() => expect(apiOverrides.patchSignatureSenderOverrides).toHaveBeenCalledWith({ changed: [], removed: ['o1'] }));
+  });
+
+  it('a company\'s Locations say a failed load, never an empty list', async () => {
+    apiOverrides.getWorkSites = () => Promise.reject(new Error('The locations did not load.'));
+    render(<AdminConsole activeSub="locations:company-sites@c1" onSubChange={() => {}} />);
+    expect(await screen.findByText('The locations did not load.', {}, { timeout: 5000 })).toBeInTheDocument();
+  });
+
   // The race CI caught (11/13/2026): a click the moment the switch appears -
   // before React's passive effects ran - found no saved rules and saved
   // nothing. A MutationObserver clicks as soon as the switch is in the DOM.

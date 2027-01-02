@@ -68,6 +68,14 @@ class MathTests(unittest.TestCase):
         self.assertEqual(_split(10.0, [0, 0]), [0.0, 0.0])
         self.assertEqual(_split(0.0, []), [])
 
+    def test_rupees_are_never_added_to_dollars(self):
+        # Production pays 17 people in rupees (01/01/2027): 60,000 of them is not $60,000.
+        people = [*PEOPLE, {**PEOPLE[1], "email": "in@x.com", "name": "India Person"}]
+        cards = {**CARDS, "in@x.com": {"totals": {"totalPay": 60000.0}, "byLocation": [], "currency": "INR"}}
+        pv, usual = build_preview(None, "2026-09", MAPPING, cards, people), build_preview(None, "2026-09", MAPPING, CARDS, PEOPLE)
+        self.assertEqual((pv["totals"], pv["entries"], pv["currencies"]), (usual["totals"], usual["entries"], ["USD"]))
+        self.assertEqual(pv["leftOut"], [{"email": "in@x.com", "name": "India Person", "currency": "INR", "wages": 60000.0}])
+
     def test_preview_allocates_by_hours_and_balances(self):
         pv = build_preview(None, "2026-09", MAPPING, CARDS, PEOPLE)
         self.assertEqual((pv["start"], pv["end"]), ("2026-09-01", "2026-09-30"))

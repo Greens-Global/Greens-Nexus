@@ -5,12 +5,13 @@
                                grant, viewer)
   GET /marketing/groups        every group, the places a group can hold and
                                the People departments (Administrators)
-  PUT /marketing/groups        save the whole list (Administrators)
+  PUT /marketing/groups        save the groups changed or removed (Administrators)
 
 Only an Administrator edits the groups: a group decides who sees which
 listings, so whoever is limited by one must not be the one widening it.
 """
 import uuid
+from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
@@ -70,6 +71,10 @@ class GroupIn(BaseModel):
 
 class GroupsIn(BaseModel):
     groups: list[GroupIn]
+    # What the person did since the list was loaded: the ids they edited and
+    # the ids they removed. A group in neither stays as it is stored now.
+    changed: Optional[list[str]] = None
+    deleted: Optional[list[str]] = None
 
 
 def _clean(values, limit: int = 500) -> list:
@@ -84,33 +89,43 @@ def _clean(values, limit: int = 500) -> list:
 
 @router.put("", dependencies=[Depends(require_administrator)])
 def save_groups(body: GroupsIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
-    if len(body.groups) > MAX_GROUPS:
+    G = models.MarketingLocationGroup
+    current = {g.id: g for g in db.query(G).order_by(G.id).with_for_update().all()}
+    gone = set(body.deleted or [])
+    # A group this screen never saw (somebody added it meanwhile) is in neither
+    # list, and is kept. A screen from before 01/2027 sends no lists: all it
+    # holds is saved, and what it left out is kept and comes back in the answer.
+    edits = [g for g in body.groups if not g.id or body.changed is None or g.id in body.changed]
+    if body.changed is not None:
+        lost = [g for g in edits if g.id and g.id not in current]
+        if lost:
+            raise HTTPException(409, f'Someone else removed "{(lost[0].name or "").strip()}" meanwhile. '
+                                     "Discard your changes and open this page again.")
+    named = {g.id for g in edits if g.id}
+    final = [(g.name or "").strip() for g in edits] + [row.name or "" for gid, row in current.items()
+                                                       if gid not in named and gid not in gone]
+    if len(final) > MAX_GROUPS:
         raise HTTPException(422, f"Keep it to {MAX_GROUPS} groups.")
     names = set()
-    for g in body.groups:
-        name = (g.name or "").strip()
+    for name in final:
         if not name:
             raise HTTPException(422, "Every group needs a name.")
         if name.casefold() in names:
             raise HTTPException(422, f'Two groups are called "{name}".')
         names.add(name.casefold())
-    G = models.MarketingLocationGroup
-    current = {g.id: g for g in db.query(G).all()}
-    keep = set()
     now, actor = now_iso(), (user.get("email") or "").lower()
-    for i, g in enumerate(body.groups):
+    last = max((row.sort_order or 0 for row in current.values()), default=-1)
+    for g in edits:
         row = current.get(g.id) if g.id else None
         if row is None:
-            row = G(id=str(uuid.uuid4()))
+            last += 1
+            row = G(id=str(uuid.uuid4()), sort_order=last)
             db.add(row)
         row.name = g.name.strip()[:120]
         row.places = _clean(g.places)
         row.departments = _clean(g.departments, 100)
-        row.sort_order = i
         row.updated_by, row.updated_at = actor, now
-        keep.add(row.id)
-    for gid, row in current.items():
-        if gid not in keep:
-            db.delete(row)
+    for gid in gone & set(current):
+        db.delete(current[gid])
     db.commit()
     return list_groups(db)

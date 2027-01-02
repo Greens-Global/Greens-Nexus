@@ -114,38 +114,48 @@ def _hhmm_ok(v) -> bool:
 
 def get_config(db: Session) -> dict:
     row = db.query(models.NexusSetting).filter(models.NexusSetting.key == SETTINGS_KEY).first()
+    try:
+        saved = json.loads(row.value) if row and row.value else {}
+    except (TypeError, ValueError):
+        saved = {}
+    return _config_of(saved if isinstance(saved, dict) else {})
+
+
+def _config_of(saved: dict) -> dict:
+    """What is stored, over the defaults and in range."""
     cfg = json.loads(json.dumps(DEFAULTS))
-    if row and row.value:
-        try:
-            saved = json.loads(row.value)
-        except (TypeError, ValueError):
-            saved = {}
-        if isinstance(saved, dict):
-            for k, v in saved.items():
-                if k not in DEFAULTS:
-                    continue
-                if k == "companies":
-                    cfg[k] = {str(c): bool(on) for c, on in (v or {}).items()} if isinstance(v, dict) else {}
-                elif k in _RANGES:
-                    try:
-                        lo, hi = _RANGES[k]
-                        cfg[k] = max(lo, min(hi, float(v)))
-                    except (TypeError, ValueError):
-                        pass
-                elif k in ("quietStart", "quietEnd"):
-                    if _hhmm_ok(v):
-                        cfg[k] = str(v)
-                else:
-                    cfg[k] = bool(v)
+    for k, v in saved.items():
+        if k not in DEFAULTS:
+            continue
+        if k == "companies":
+            cfg[k] = {str(c): bool(on) for c, on in (v or {}).items()} if isinstance(v, dict) else {}
+        elif k in _RANGES:
+            try:
+                lo, hi = _RANGES[k]
+                cfg[k] = max(lo, min(hi, float(v)))
+            except (TypeError, ValueError):
+                pass
+        elif k in ("quietStart", "quietEnd"):
+            if _hhmm_ok(v):
+                cfg[k] = str(v)
+        else:
+            cfg[k] = bool(v)
     for k in ("majorChance", "headsUpChance", "stormChance"):
         cfg[k] = int(cfg[k])
     return cfg
 
 
 def save_config(db: Session, patch: dict, by: str) -> dict:
-    """Merge `patch` (camelCase keys as in DEFAULTS) into the saved config.
-    Values are clamped to sane ranges; bad times are refused."""
-    cfg = get_config(db)
+    """Merge `patch` (camelCase keys as in DEFAULTS) into the saved config as
+    it is now, under the row lock. Values are clamped to sane ranges; bad
+    times are refused."""
+    import scoped_settings
+    scoped_settings.merge_save(db, SETTINGS_KEY, lambda stored: _patched(_config_of(stored), patch), by)
+    db.commit()
+    return get_config(db)
+
+
+def _patched(cfg: dict, patch: dict) -> dict:
     for k, v in (patch or {}).items():
         if k not in DEFAULTS or v is None:
             continue
@@ -170,14 +180,6 @@ def save_config(db: Session, patch: dict, by: str) -> dict:
         raise ValueError("The heads-up chance must not be above the major chance.")
     for k in ("majorChance", "headsUpChance", "stormChance"):
         cfg[k] = int(cfg[k])
-    row = db.query(models.NexusSetting).filter(models.NexusSetting.key == SETTINGS_KEY).first()
-    if not row:
-        row = models.NexusSetting(key=SETTINGS_KEY)
-        db.add(row)
-    row.value = json.dumps(cfg)
-    row.updated_by = by
-    row.updated_at = datetime.now(timezone.utc).isoformat()
-    db.commit()
     return cfg
 
 

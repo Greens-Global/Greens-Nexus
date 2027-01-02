@@ -7,6 +7,7 @@ import { lastClosedKey, mEnd, monthLong, mShort, mStart, monthsBetween, shiftKey
 import { FX_INR_DEFAULT, money } from '../../../accounting/dashboard/model/money';
 import { indexEntities, scopeCurrency } from '../../../accounting/dashboard/model/scope';
 import { SCENARIOS } from '../../../accounting/dashboard/model/cash-plan';
+import { pacificDate } from '../../../lib/pacificToday';
 
 // One provider for the Accounting dashboard tabs (Overview / Cash /
 // Performance / Close). It holds the global filters - scope (consolidated,
@@ -65,18 +66,28 @@ export function isLedgerBehind(sync, now = Date.now()) {
   return sync.last_sync_ok === false || now - new Date(sync.last_success_at).getTime() > 90 * 60_000;
 }
 
-export function DashProvider({ children }) {
+/**
+ * The months to open on: the last closed month, unless an OLDER one was picked
+ * by hand. The screen used to save whatever month it was showing, so one visit
+ * in November kept it on October for good (01/01/2027); `period` / `from` from
+ * then are not read.
+ */
+export function openingRange(saved, lastClosed) {
+  const to = validMonth(saved?.picked?.to);
+  const from = validMonth(saved?.picked?.from);
+  if (!to || to > lastClosed || saved.picked.newest === true) return { from: from && saved?.picked?.newest === true && to === lastClosed && from <= to ? from : lastClosed, to: lastClosed };
+  return { from: from && from <= to ? from : to, to };
+}
+
+/** `canEdit`: an editor on the Accounting grant. Anyone else reads; nothing here writes for them. */
+export function DashProvider({ children, canEdit = false }) {
   const qc = useQueryClient();
   const saved = useMemo(() => readLS(), []);
-  const lastClosed = lastClosedKey();
+  const lastClosed = lastClosedKey(pacificDate());
   const [scopeRaw, setScopeState] = useState(saved.scope || 'ALL');
   // The selected run of months: `to` is the anchor month every monthly figure
   // (close, cash plan) uses; `from` equals `to` for a single month.
-  const [range, setRangeState] = useState(() => {
-    const to = validMonth(saved.period) && saved.period <= lastClosed ? saved.period : lastClosed;
-    const from = validMonth(saved.from) && saved.from <= to ? saved.from : to;
-    return { from, to };
-  });
+  const [range, setRangeState] = useState(() => openingRange(saved, lastClosed));
   const period = range.to;
   const fromKey = range.from;
   // Moving the end month keeps the range's length (a quarter stays a quarter).
@@ -91,7 +102,7 @@ export function DashProvider({ children }) {
   const setBook = useCallback((b) => { setBookState(b); writeLS({ book: b }); }, []);
   const setScenario = useCallback((s) => { setScenarioState(s); writeLS({ scenario: s }); }, []);
   const setView = useCallback((v) => { setViewState(v); writeLS({ view: v }); }, []);
-  useEffect(() => { writeLS({ period, from: fromKey }); }, [period, fromKey]);
+  useEffect(() => { writeLS({ picked: { from: fromKey, to: period, newest: period === lastClosed }, period: undefined, from: undefined }); }, [period, fromKey, lastClosed]);
 
   // Load from a year before the range starts (and from January of the prior
   // year at the latest): trailing 12 for the end month, the same months last
@@ -128,9 +139,12 @@ export function DashProvider({ children }) {
   });
   const monthlyQ = useQuery({ queryKey: [KEY, 'monthly', scope, from, to, book], queryFn: () => api.getAccountingDashLedger(scope, from, to, book, fr()).then(normalizeMonthly), staleTime: 60_000 });
   const monthlyNcQ = useQuery({ queryKey: [KEY, 'monthly', 'NC', from, to, book], queryFn: () => api.getAccountingDashLedger('NC', from, to, book, fr()).then(normalizeMonthly), staleTime: 60_000, enabled: wantNc });
-  const budgetRows = (d) => rowsOf(d).map((r) => ({ account_id: r.account_id, month: r.month, amount: n(r.amount) }));
-  const budgetQ = useQuery({ queryKey: [KEY, 'budget', from, to, book], queryFn: () => api.getAccountingDashBudget(from, to, book, fr()).then(budgetRows), staleTime: 5 * 60_000 });
-  const budgetAheadQ = useQuery({ queryKey: [KEY, 'budget', aheadFrom, aheadTo, book], queryFn: () => api.getAccountingDashBudget(aheadFrom, aheadTo, book, fr()).then(budgetRows), staleTime: 5 * 60_000 });
+  // The budget of the SAME entities as the actuals beside it (01/01/2027). An
+  // answer that names no scope is every entity's budget: under one entity it
+  // is not that entity's, so it is not shown against its figures.
+  const budgetRows = (d) => (scope !== 'ALL' && d?.scope !== scope ? NO_ROWS : rowsOf(d).map((r) => ({ account_id: r.account_id, month: r.month, amount: n(r.amount) })));
+  const budgetQ = useQuery({ queryKey: [KEY, 'budget', scope, from, to, book], queryFn: () => api.getAccountingDashBudget(scope, from, to, book, fr()).then(budgetRows), staleTime: 30_000 });
+  const budgetAheadQ = useQuery({ queryKey: [KEY, 'budget', scope, aheadFrom, aheadTo, book], queryFn: () => api.getAccountingDashBudget(scope, aheadFrom, aheadTo, book, fr()).then(budgetRows), staleTime: 30_000 });
   const cashEntitiesQ = useQuery({ queryKey: [KEY, 'cash-entities', scope, to, book], queryFn: () => api.getAccountingDashCashEntities(scope, to, book, fr()).then((d) => rowsOf(d).map((r) => ({ ...r, balance: n(r.balance), is_partner: !!r.is_partner }))), staleTime: 60_000 });
   // Bank and card GL accounts per entity with their period-end balance: the reconciliation list (Charmi, Sep 23).
   const reconAccountsQ = useQuery({ queryKey: [KEY, 'recon-accounts', scope, to, book], queryFn: () => api.getAccountingDashReconAccounts(scope, to, book, fr()).then((d) => rowsOf(d).map((r) => ({ ...r, kind: r.kind === 'card' ? 'card' : 'bank', is_partner: !!r.is_partner, balance: n(r.balance), entity: r.entity ?? '', entity_name: r.entity_name ?? '' }))), staleTime: 60_000 });
@@ -139,18 +153,19 @@ export function DashProvider({ children }) {
   const tablesQ = useQuery({ queryKey: [KEY, 'tables', period], queryFn: () => api.getAccountingDashTables(period, fr()), staleTime: 10_000, refetchInterval: 60_000 });
   // Mortgages, loans and credit lines reconciled in Nexus (10/27, item 09): per
   // loan, this month's record and the last reconciled month. Nexus's own table,
-  // not the accounting app's - a failed read leaves the list as it was.
-  const liabilityQ = useQuery({ queryKey: [KEY, 'liability-recons', period], queryFn: () => api.getLiabilityRecons(period).then((d) => d?.loans || {}).catch(() => ({})), staleTime: 30_000 });
+  // not the accounting app's. A failed read is said (01/01/2027): an empty one read as
+  // "none reconciled".
+  const liabilityQ = useQuery({ queryKey: [KEY, 'liability-recons', period], queryFn: () => api.getLiabilityRecons(period).then((d) => d?.loans || {}), staleTime: 30_000 });
 
   // First run for the company: seed the close plan, calendar, cap rates and role views once.
   const seeded = useRef(false);
   useEffect(() => {
     const t = tablesQ.data;
-    if (seeded.current || !t) return;
+    if (!canEdit || seeded.current || !t) return;
     if ((t.closeTasks ?? []).length && (t.views ?? []).length) return;
     seeded.current = true;
     api.accountingDashAction('seed').then(() => qc.invalidateQueries({ queryKey: [KEY, 'tables'] })).catch(() => {});
-  }, [tablesQ.data, qc]);
+  }, [tablesQ.data, qc, canEdit]);
 
   const ledger = useMemo(() => (monthlyQ.data ? buildLedger(monthlyQ.data, budgetQ.data ?? []) : null), [monthlyQ.data, budgetQ.data]);
   const ledgerNc = useMemo(() => (wantNc && monthlyNcQ.data ? buildLedger(monthlyNcQ.data, []) : null), [wantNc, monthlyNcQ.data]);
@@ -202,7 +217,9 @@ export function DashProvider({ children }) {
   const refetchAll = useCallback(async () => {
     freshRef.current = true;
     try { await qc.invalidateQueries({ queryKey: [KEY] }); } finally { freshRef.current = false; }
-    setUpdatedAt(new Date());
+    qc.invalidateQueries({ queryKey: ['acct-loan-coverage'] });   // slow (a minute on a cold ledger): the button does not wait for it
+    // "Updated 2:41 PM" only when every figure on the screen was read.
+    if (!qc.getQueryCache().findAll({ queryKey: [KEY], type: 'active' }).some((q) => q.state.status === 'error')) setUpdatedAt(new Date());
   }, [qc]);
   const fetching = useIsFetching({ queryKey: [KEY] }) > 0;
   // When the accounting app last pulled the ledger from Intacct, if it says.
@@ -243,7 +260,16 @@ export function DashProvider({ children }) {
   const noiDown = failed(noiMonthQ);
   const noiLoading = noiMonthQ.isLoading || noiDown;
   const tablesDown = failed(tablesQ);
-  const error = monthlyQ.error || entitiesQ.error || tablesQ.error || cashEntitiesQ.error || noiMonthQ.error || null;
+  const noiT12Down = failed(noiT12Q);
+  const noiT12Loading = noiT12Q.isLoading || noiT12Down;
+  // A budget that could not be read is never "no budget".
+  const budgetDown = failed(budgetQ);
+  const budgetAheadDown = failed(budgetAheadQ);
+  const ncDown = wantNc && failed(monthlyNcQ);
+  const ncPending = wantNc && !monthlyNcQ.data;
+  const liabilityDown = failed(liabilityQ);
+  const error = monthlyQ.error || entitiesQ.error || tablesQ.error || cashEntitiesQ.error || noiMonthQ.error
+    || budgetQ.error || budgetAheadQ.error || noiT12Q.error || (wantNc ? monthlyNcQ.error : null) || reconAccountsQ.error || liabilityQ.error || null;
   const monthly = monthlyQ.data;
   const value = useMemo(() => ({
     scope, hasPartners, period, fromKey, isRange, periodLabel, book, scenarioId, view, setScope, setPeriod, setRange, setBook, setScenario, setView, lastClosed, periodOptions,
@@ -252,7 +278,8 @@ export function DashProvider({ children }) {
     reconAccounts, reconAccountsLoading, reconAccountsDown,
     liabilityRecons,
     tables, tablesLoading, tablesDown,
-    cashLoading, cashDown, noiLoading, noiDown,
+    cashLoading, cashDown, noiLoading, noiDown, noiT12Loading, noiT12Down,
+    budgetDown, budgetAheadDown, ncDown, ncPending, liabilityDown,
     down,
     loading,
     error,
@@ -260,7 +287,7 @@ export function DashProvider({ children }) {
     refetchAll, fetching, updatedAt, ledgerSyncedAt, ledgerBehind, invalidate, act,
   }), [scope, hasPartners, period, fromKey, isRange, periodLabel, book, scenarioId, view, setScope, setPeriod, setRange, setBook, setScenario, setView, lastClosed, periodOptions,
     ix, entities, currency, m, monthly, ledger, ledgerNc, lines, budgetAhead, cashEntities, cashSplit, noiRows, noiT12ByType, noiT12Rows,
-    reconAccounts, reconAccountsLoading, reconAccountsDown, liabilityRecons, tables, tablesLoading, tablesDown, cashLoading, cashDown, noiLoading, noiDown, down, loading, error, refetch,
+    reconAccounts, reconAccountsLoading, reconAccountsDown, liabilityRecons, tables, tablesLoading, tablesDown, cashLoading, cashDown, noiLoading, noiDown, noiT12Loading, noiT12Down, budgetDown, budgetAheadDown, ncDown, ncPending, liabilityDown, down, loading, error, refetch,
     refetchAll, fetching, updatedAt, ledgerSyncedAt, ledgerBehind, invalidate, act]);
   return (
     <Ctx.Provider value={value}>

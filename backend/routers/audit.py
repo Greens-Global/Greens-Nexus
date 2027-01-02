@@ -28,10 +28,16 @@ def list_audit_logs(
         q = q.filter(models.AuditLog.resource_type == resource_type)
     # A confidential (HR) ticket the caller could not open stays out here too
     # (routers/audit_events.hidden_ticket_records).
-    from routers.audit_events import hidden_ticket_records
+    from routers.audit_events import _can_see_pfs, _module_pred, hidden_ticket_records, walled_actors
     hidden = hidden_ticket_records(db, user)
+    from sqlalchemy import func, not_
+    # The same wall and the same PFS rule as /audit/events (01/01/2027).
+    actors = walled_actors(db, user)
+    if actors is not None:
+        q = q.filter(func.lower(func.coalesce(models.AuditLog.user_email, "")).in_(sorted(actors) or ["\x00"]))
+    if not _can_see_pfs(user, db):
+        q = q.filter(not_(_module_pred(db, "pfs")))
     if hidden:
-        from sqlalchemy import func, not_
         q = q.filter(not_(func.coalesce(models.AuditLog.resource_id, "").in_(sorted(hidden))))
     total = q.count()
     rows = q.offset(offset).limit(limit).all()

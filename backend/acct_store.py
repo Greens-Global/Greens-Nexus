@@ -20,6 +20,11 @@ of the server's workers used to forget it after 5 minutes and work it out again
   answers are prepared everyone keeps reading the last ones, then the version
   changes. Before, it changed first, and whoever opened Accounting in that
   half minute waited for every read.
+- A READ THAT KEEPS FAILING IS LEFT ALONE (01/02/2027). One report past the
+  ledger's time limit was asked again, in its eight pieces, after every sync:
+  sixteen eight-second failures an hour beside everyone else's reads. Failed
+  for GIVE_UP syncs in a row, it is prepared no more until somebody asks for
+  it again.
 - A read that is one of a hundred behind one screen (the Income Roll's
   payments, which keep a copy of their own) is `quiet`: it is not remembered,
   or it would push the reports people wait for off the list.
@@ -72,6 +77,7 @@ SHARED_SOFT = 10.0              # the team's own tables: read again behind the a
 SHARED_KEEP = 600.0
 USED_SECONDS = 3 * 24 * 3600    # a read nobody asked for in three days is not prepared
 IDLE_SECONDS = 12 * 3600        # nobody in Accounting for half a day: prepare nothing
+GIVE_UP = 2                     # failed this many syncs in a row: no longer prepared
 
 _seen: tuple[float, dict] = (0.0, {})
 _noted: dict[str, float] = {}
@@ -405,9 +411,10 @@ def took(path: str, params: dict, ms: float) -> None:
 
 
 def _used() -> dict[str, list]:
-    """{question: [when last asked, how long it takes in ms]}, the log folded
-    into the kept list. (A list kept before 12/29/2026 has the time only.)"""
-    used = {k: [int(v[0]), int(v[1])] if isinstance(v, list) else [int(v), 0] for k, v in _read_json(USED_FILE).items()}
+    """{question: [when last asked, how long it takes in ms, syncs it has failed
+    in a row]}, the log folded into the kept list in the order it was written.
+    (An older list has the time only, or no failures.)"""
+    used = {k: ([int(x) for x in v] + [0, 0])[:3] if isinstance(v, list) else [int(v), 0, 0] for k, v in _read_json(USED_FILE).items()}
     taken = _p("used.taken")
     try:
         os.replace(_p("used.log"), taken)
@@ -415,9 +422,12 @@ def _used() -> dict[str, list]:
             for row in f:
                 at, _, line = row.rstrip("\n").partition("\t")
                 if at.isdigit() and line:
-                    used.setdefault(line, [0, 0])[0] = max(used.get(line, [0, 0])[0], int(at))
+                    was = used.setdefault(line, [0, 0, 0])
+                    was[0], was[2] = max(was[0], int(at)), 0       # asked again: worth another try
                 elif at.startswith("ms") and at[2:].isdigit() and line in used:
-                    used[line][1] = int(at[2:])
+                    used[line][1:] = [int(at[2:]), 0]
+                elif at == "failed" and line in used:
+                    used[line][2] += 1
     except OSError:
         pass
     now = time.time()
@@ -435,7 +445,7 @@ def to_warm(used: dict[str, list], days: list[date]) -> list[tuple[str, dict]]:
     if not used or time.time() - max(v[0] for v in used.values()) > IDLE_SECONDS:
         return []
     out, seen = [], set()
-    last = sorted(used, key=lambda k: used[k][0], reverse=True)[:WARM_MAX]
+    last = sorted((k for k, v in used.items() if sum(v[2:]) < GIVE_UP), key=lambda k: used[k][0], reverse=True)[:WARM_MAX]
     for line in sorted(last, key=lambda k: used[k][1] or 1000, reverse=True):
         path, template = json.loads(line)
         for d in days:
@@ -452,6 +462,7 @@ async def warm(read) -> int:
     `read(path, params)` keeps its own answer."""
     todo = to_warm(await asyncio.to_thread(_used), _days())
     gate, done, until = asyncio.Semaphore(WARM_AT_ONCE), 0, time.monotonic() + WARM_SECONDS
+    failed: set[str] = set()        # counted once a sync, though one question may be read for two days
 
     async def one(path, params):
         nonlocal done
@@ -462,8 +473,11 @@ async def warm(read) -> int:
                 await read(path, params)
                 done += 1
             except Exception as e:  # noqa: BLE001 - it is simply read when asked for
+                failed.add(_line(path, params))
                 log.info("accounting read not prepared: %s", e)
     await asyncio.gather(*[one(*x) for x in todo])
+    for line in failed:
+        await asyncio.to_thread(_log_used, "failed", line)
     return done
 
 

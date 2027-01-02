@@ -144,7 +144,7 @@ export function readTransactions(rows, map, { flip = false } = {}) {
   const out = [];
   let skipped = 0;
   const at = (r, i) => (i >= 0 ? r[i] ?? '' : '');
-  for (const r of rows) {
+  for (const [row, r] of rows.entries()) {
     const date = parseDate(at(r, map.date));
     let amount;
     if (map.mode === 'split') {
@@ -154,6 +154,7 @@ export function readTransactions(rows, map, { flip = false } = {}) {
     } else amount = parseAmount(at(r, map.amount));
     if (!date || amount === null || Math.abs(amount) < 0.005) { skipped += 1; continue; }
     out.push({
+      row,               // its place in the FILE: what was picked on it stays on it when the columns change
       date,
       description: String(at(r, map.description) || '').trim(),
       memo: String(at(r, map.memo) || '').trim(),
@@ -240,8 +241,9 @@ export function classifyLines(transactions, rules = [], picks = {}) {
   const ordered = [...(rules || [])].sort((a, b) => (a.priority ?? 100) - (b.priority ?? 100));
   return (transactions || []).map((t, i) => {
     const rule = ordered.find((r) => ruleMatches(r, t)) || null;
-    const pick = picks[i] || {};
-    const line = { ...t, index: i, rule, how: '' };
+    const row = t.row ?? i;
+    const pick = picks[row] || {};
+    const line = { ...t, row, index: i, rule, how: '' };
     RULE_FIELDS.forEach((k) => { line[k] = (k in pick ? pick[k] : rule?.[k]) || ''; });
     if (Object.keys(pick).length) line.how = 'hand';
     else if (rule) line.how = 'rule';

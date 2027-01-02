@@ -60,7 +60,7 @@ function useColumns() {
 }
 
 export default function OverviewTab({ canEdit: mayEdit }) {
-  const { view, setView, act, loading, down } = useDash();
+  const { view, setView, act, loading, down, error, cashLoading, reconAccountsLoading } = useDash();
   const { views: savedViews, isLoading, failed: viewsFailed } = useViews();
   // The shared views could not be read (11/12/2026): show the role views' defaults, change nothing -
   // a write now would overwrite the real views with the defaults.
@@ -92,11 +92,11 @@ export default function OverviewTab({ canEdit: mayEdit }) {
   // A role view missing from the shared table is put back, once, when opened.
   const rebuilt = useRef(new Set());
   useEffect(() => {
-    if (isLoading || viewsFailed || !current?.missing || rebuilt.current.has(current.id)) return;
+    if (!canEdit || isLoading || !current?.missing || rebuilt.current.has(current.id)) return;
     rebuilt.current.add(current.id);
     const { id, name, role, widgets: w, sort } = current;
     act('view-save', { view: { id, name, role, widgets: w, sort } }).catch(() => { rebuilt.current.delete(id); });
-  }, [current, isLoading, viewsFailed, act]);
+  }, [current, isLoading, canEdit, act]);
 
   const persist = async (next) => {
     if (!current) return;
@@ -239,7 +239,7 @@ export default function OverviewTab({ canEdit: mayEdit }) {
           {/* Books not reached: the notice above says so - never "Nothing needs attention". */}
           {down || viewsFailed ? null : loading || isLoading ? (
             <div style={{ width: 320, maxWidth: '100%' }}><SkeletonBlocks count={1} height={20} borderRadius={999} /></div>
-          ) : attention.length === 0 ? (
+          ) : attention.length === 0 && (error || cashLoading || reconAccountsLoading) ? null : attention.length === 0 ? (
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--ok-fg, #15803d)' }}><CheckCircle2 size={14} /> Nothing needs attention</span>
           ) : (
             <>

@@ -28,7 +28,7 @@ const SECTIONS = [
 ];
 
 export default function CashTab() {
-  const { m, cashSplit, scenarioId, setScenario, loading, cashLoading, cashDown, ledger, period } = useDash();
+  const { m, cashSplit, scenarioId, setScenario, loading, cashLoading, cashDown, tablesLoading, tablesDown, ledger, period } = useDash();
   const { loans } = useLoans();
   const { mv } = useHoldings();
   const { fixed, months: run } = useRunway();
@@ -61,7 +61,8 @@ export default function CashTab() {
           {Object.values(SCENARIOS).map((s) => <button key={s.id} type="button" style={{ ...pill(scenarioId === s.id), padding: '4px 10px', fontSize: 12 }} onClick={() => setScenario(s.id)} title={s.note}>{s.name}</button>)}
         </div>
       } />
-      {loading || cashLoading || !plan ? <LoadingBox height={84} failed={cashDown} /> : (
+      {/* Investments, net debt and the runway read the loans and holdings: without them they are not "$0" and "-". */}
+      {loading || cashLoading || tablesLoading || tablesDown || !plan ? <LoadingBox height={84} failed={cashDown || tablesDown} /> : (
         <div className="cards-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 12 }}>
           <Tile label="Cash on Hand" value={<ExplainFigure label="Cash on hand" onOpen={() => explain((c) => cashOnHandExplain(c))}>{m(cashSplit.onHand, { compact: true })}</ExplainFigure>} sub={cashSplit.ncOnly ? `non-controllable · ${cashSplit.onHandEntities.length} partner ${cashSplit.onHandEntities.length === 1 ? 'entity' : 'entities'}` : cashSplit.nc ? `+ ${m(cashSplit.nc, { compact: true })} non-controllable` : 'controllable'} />
           <Tile label="Investments" value={<ExplainFigure label="Investments" onOpen={() => explain((c) => investmentsExplain(c))}>{m(mv, { compact: true })}</ExplainFigure>} sub="stocks and bonds" />
@@ -74,9 +75,9 @@ export default function CashTab() {
 
       {section === 'position' ? (
         <Panel title="Total Cash - 12 Months Actual, 6 Months Forecast"right={<Chip>{S.name}: {S.note}</Chip>}>
-          {loading || !plan ? <LoadingBox /> : chart.length < 2 ? <EmptyBox title="Not enough history for a forecast" /> : (
+          {loading || tablesLoading || tablesDown || !plan ? <LoadingBox failed={tablesDown} /> : chart.length < 2 ? <EmptyBox title="Not enough history for a forecast" /> : (
             <>
-              <AreaTrend data={chart} height={230} zero={false} onPick={(i) => explain((c) => (i < c.plan.hist.length ? cashAtExplain(c, c.plan.hist[i].k) : forecastTotalExplain(c, i - c.plan.hist.length, 'end')))} series={[
+              <AreaTrend fmt={m} data={chart} height={230} zero={false} onPick={(i) => explain((c) => (i < c.plan.hist.length ? cashAtExplain(c, c.plan.hist[i].k) : forecastTotalExplain(c, i - c.plan.hist.length, 'end')))} series={[
                 { key: 'up', label: 'Upside', color: '#8a9a9f', dashed: true },
                 { key: 'down', label: 'Downside', color: '#8a9a9f', dashed: true },
                 { key: 'actual', label: 'Actual month-end cash', color: 'var(--wk-brand-ink, #2b45e1)' },
@@ -95,14 +96,14 @@ export default function CashTab() {
 
       {section === 'plan' ? (
         <Panel title="Cash Plan by Category"sub={`Six months actual · six months ${S.name.toLowerCase()} forecast (shaded)`} bodyStyle={{ padding: 0, overflowX: 'auto' }}>
-          {loading || !plan ? <LoadingBox /> : <PlanTable hist={plan.hist.slice(-6)} fc={plan.fc} explain={explain} />}
+          {loading || tablesLoading || tablesDown || !plan ? <LoadingBox failed={tablesDown} /> : <PlanTable hist={plan.hist.slice(-6)} fc={plan.fc} explain={explain} />}
         </Panel>
       ) : null}
 
       {section === 'forecast' ? (
         <div style={grid}>
           <div style={half}><WidgetPanel id="cashForecast" /></div>
-          <Panel title={`Forecast Accuracy - ${last ? monthLong(last.k) : ''}`} style={halfWide}>{loading || !plan || !last ? <LoadingBox /> : <Accuracy last={last} fcLast={plan.fcLast} explain={explain} />}</Panel>
+          <Panel title={`Forecast Accuracy - ${last ? monthLong(last.k) : ''}`} style={halfWide}>{loading || tablesLoading || tablesDown || !plan || !last ? <LoadingBox failed={tablesDown} /> : <Accuracy last={last} fcLast={plan.fcLast} explain={explain} />}</Panel>
           <div style={halfWide}><WidgetPanel id="maturity" style={{ height: '100%' }} /></div>
         </div>
       ) : null}

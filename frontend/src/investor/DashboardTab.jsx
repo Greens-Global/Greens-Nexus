@@ -6,17 +6,18 @@ import { EmptyState, ErrorState, LoadingState, StatusText, useIrLoad } from './l
 import { Spinner } from '../components/AsyncState';
 import { dialog } from '../ui/dialog';
 import { HOLD_MAJOR_MS } from '../ui/HoldButton';
+import { pacificToday } from '../lib/pacificToday';
 
 // GP-side portfolio overview: raise / call / distribute KPIs plus what needs
 // attention next (upcoming calls, recent distributions, latest updates).
 export default function DashboardTab({ onOpenTab }) {
   const { data, loading, error, reload } = useIrLoad(() => api.getIrDashboard(), []);
   // Live from Intacct over the linked deals; nothing shows without Accounting access.
-  const { data: live } = useIrLoad(() => api.getIrFundsBooks().catch(() => null), []);
+  const { data: live, error: liveError, loading: liveLoading, reload: reloadLive } = useIrLoad(() => api.getIrFundsBooks(), []);
   const [seeding, setSeeding] = useState(false);
   const [seedErr, setSeedErr] = useState('');
 
-  if (loading) return <LoadingState />;
+  if (loading && !data) return <LoadingState />;
   if (error) return <ErrorState message={error} onRetry={reload} />;
   const d = data || {};
 
@@ -35,19 +36,19 @@ export default function DashboardTab({ onOpenTab }) {
   if (!d.fundCount) {
     return (
       <EmptyState icon={Landmark} title="No Deals Yet"
-        sub="Create your first deal from the Deals tab, or load a sample portfolio to explore every screen in this module.">
+        sub={d.canManageSample ? 'Create your first deal from the Deals tab, or load a sample portfolio to explore every screen in this module.' : 'Deals show here once the first one is added on the Deals tab.'}>
         {seedErr && <div style={{ color: 'hsl(var(--color-red))', fontSize: 13, marginBottom: 10 }}>{seedErr}</div>}
         <div style={{ display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap' }}>
           <button className="primary-btn" onClick={() => onOpenTab('investor-funds')} style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
             <Download size={14} /> Import From Intacct
           </button>
-          <button className="secondary-btn" disabled={seeding} onClick={seed} style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+          {d.canManageSample && <button className="secondary-btn" disabled={seeding} onClick={seed} style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
             {seeding ? <Spinner size={14} /> : <Sprout size={14} />} Load Sample Portfolio
-          </button>
+          </button>}
         </div>
-        <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 10 }}>
+        {d.canManageSample && <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 10 }}>
           Demo / sample data for local review - deals, investors, commitments, capital calls, and distributions.
-        </div>
+        </div>}
       </EmptyState>
     );
   }
@@ -59,7 +60,7 @@ export default function DashboardTab({ onOpenTab }) {
     { title: 'Remove Sample Data?', hold: true, holdMs: HOLD_MAJOR_MS, confirmText: 'Remove Sample Data', doneText: 'Removed',
       onConfirm: async () => { await api.removeIrSampleData(); await reload(); } });
 
-  const calledPct = d.totalCommitted > 0 ? `${((d.totalCalled / d.totalCommitted) * 100).toFixed(0)}% of committed` : '-';
+  const calledPct = d.calledPct != null ? `${Math.round(d.calledPct)}% of committed` : '-';
   const byStatus = d.fundsByStatus || {};
   const kpis = [
     ['card-blue',   'Total Committed',     formatCurrency(d.totalCommitted),   `Across ${d.fundCount} deal${d.fundCount === 1 ? '' : 's'}`],
@@ -72,17 +73,19 @@ export default function DashboardTab({ onOpenTab }) {
     ['card-blue',   'Avg MOIC',            formatMultiple(d.avgMoic),          'Multiple on invested capital'],
   ];
 
-  const liveRows = live?.allowed ? Object.values(live.deals || {}).filter(x => !x.error) : [];
-  const liveKpis = liveRows.length ? {
-    count: liveRows.length,
-    partnerCapital: liveRows.reduce((t, x) => t + (x.partnerCapital || 0), 0),
-    bookEquity: liveRows.reduce((t, x) => t + (x.bookEquity || 0), 0),
-    cash: liveRows.reduce((t, x) => t + (x.cash || 0), 0),
-  } : null;
+  // Added up on the server, over the top entities only: a deal inside another deal's entity is in it already.
+  const linked = live?.allowed ? Object.keys(live.deals || {}).length : 0;
+  const totals = linked ? live.totals : null;
+  const liveKpis = totals?.deals ? totals : null;
+  const missing = totals?.missing || [];
+  const liveProblem = liveError ? 'The live figures from Intacct could not be loaded.'
+    : !linked ? ''
+    : !totals ? 'The live figures could not be added up, because the accounting app did not say which entity holds which.'
+    : missing.length ? `${missing.length} of ${linked} linked deals could not be read and ${missing.length === 1 ? 'is' : 'are'} not in these totals: ${missing.join(', ')}.` : '';
   const calls = d.upcomingCapitalCalls || [];
   const dists = d.recentDistributions || [];
   const updates = d.recentUpdates || [];
-  const today = new Date().toISOString().slice(0, 10);
+  const today = d.today || pacificToday();
 
   const listRow = (key, onClick, left, right) => (
     <div key={key} onClick={onClick} role="button" tabIndex={0}
@@ -100,15 +103,21 @@ export default function DashboardTab({ onOpenTab }) {
       {d.sampleFunds > 0 && (
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', padding: '10px 14px', border: '1px solid var(--line)', borderRadius: 10, fontSize: 13, color: 'var(--ink)' }}>
           <span>{d.sampleFunds} sample deal{d.sampleFunds === 1 ? ' is' : 's are'} still here. Remove the sample data before importing real deals from Intacct.</span>
-          <button type="button" className="secondary-btn" onClick={removeSample} style={{ fontSize: 12, padding: '5px 12px', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          {d.canManageSample && <button type="button" className="secondary-btn" onClick={removeSample} style={{ fontSize: 12, padding: '5px 12px', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
             <Trash2 size={13} /> Remove Sample Data
-          </button>
+          </button>}
+        </div>
+      )}
+      {liveProblem && (
+        <div role="status" style={{ fontSize: 13, color: 'var(--warn-fg)' }}>
+          {liveProblem}{' '}
+          <button type="button" onClick={reloadLive} disabled={liveLoading} style={{ border: 'none', background: 'none', padding: 0, font: 'inherit', fontWeight: 600, color: 'var(--wk-brand-ink, #2b45e1)', cursor: 'pointer' }}>{liveLoading ? 'Reading...' : 'Retry'}</button>
         </div>
       )}
       {liveKpis && (
         <div>
           <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.04em', color: 'var(--muted)', marginBottom: 8 }}>
-            Live From Intacct - {liveKpis.count} linked deal{liveKpis.count === 1 ? '' : 's'}, as of {formatDate(live.asOf)}
+            Live From Intacct - {liveKpis.deals} linked deal{liveKpis.deals === 1 ? '' : 's'}, as of {formatDate(live.asOf)}{liveKpis.within ? ` - ${liveKpis.within} held inside another, counted once` : ''}
           </div>
           <div className="kpi-grid">
             {[['Partner Capital', liveKpis.partnerCapital, 'Members\' capital accounts'], ['Book Equity', liveKpis.bookEquity, 'Assets less liabilities'], ['Cash', liveKpis.cash, 'Bank accounts']].map(([label, value, sub]) => (
@@ -171,7 +180,7 @@ export default function DashboardTab({ onOpenTab }) {
           <div className="dash-card-head">
             <div>
               <div className="dash-card-title" style={{ display: 'flex', alignItems: 'center', gap: 7 }}><ArrowUpFromLine size={15} /> Recent Distributions</div>
-              <div className="dash-card-sub">Latest capital returned to investors</div>
+              <div className="dash-card-sub">Latest capital returned, or on its way, to investors</div>
             </div>
           </div>
           {dists.length === 0
@@ -182,8 +191,8 @@ export default function DashboardTab({ onOpenTab }) {
                 <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 1 }}>{x.fundName} · {formatDate(x.distributionDate)}</div>
               </div>,
               <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                <div style={{ fontSize: 13, fontWeight: 600, color: 'hsl(var(--color-green))', fontVariantNumeric: 'tabular-nums' }}>{formatCurrency(x.totalAmount)}</div>
-                <StatusText status="paid" label="Distributed" size={11.5} />
+                <div style={{ fontSize: 13, fontWeight: 600, color: x.status === 'paid' ? 'hsl(var(--color-green))' : 'var(--ink)', fontVariantNumeric: 'tabular-nums' }}>{formatCurrency(x.totalAmount)}</div>
+                <StatusText status={x.status === 'paid' ? 'paid' : 'issued'} label={x.status === 'paid' ? 'Distributed' : x.paidAmount > 0 ? `Issued, ${formatCurrency(x.paidAmount)} paid` : 'Issued, Not Paid Yet'} size={11.5} />
               </div>))}
         </div>
       </div>

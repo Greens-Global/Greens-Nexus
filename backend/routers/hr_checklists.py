@@ -842,16 +842,21 @@ def _seen_projects(db: Session, user: dict, entity_id: str):
             | ({auto.id} if auto else set()))
 
 
+def _may_place_in(db: Session, project, entity_id: str, scope, seen) -> bool:
+    """May this caller put a company's checklists in this project? One of a
+    company HR covers, that Tasks would show them."""
+    from routers.task_util import row_company
+    return ((seen is None or project.id in seen)
+            and (scope is None or row_company(db, project) in ("", entity_id, *scope)))
+
+
 def _place_out(db: Session, entity_id: str, user: dict, scope=None) -> dict:
     import models
-    from routers.task_util import row_company
     seen = _seen_projects(db, user, entity_id)
     # Any project of a company HR covers - the group's HR project usually
     # belongs to the parent company, not the one hiring.
     projects = [p for p in db.query(models.TaskProject).filter(models.TaskProject.archived.isnot(True))
-                .order_by(models.TaskProject.name).all()
-                if (seen is None or p.id in seen)
-                and (scope is None or row_company(db, p) in ("", entity_id, *scope))]
+                .order_by(models.TaskProject.name).all() if _may_place_in(db, p, entity_id, scope, seen)]
     secs = {}
     if projects:
         for s in (db.query(models.TaskSection).filter(models.TaskSection.project_id.in_([p.id for p in projects]))
@@ -904,7 +909,8 @@ def save_task_place(body: PlaceIn, entity_id: str = "", user: dict = Depends(req
     if not entity_id:
         raise HTTPException(400, "Pick a company")
     entity_id = _entity_for_settings(db, entity_id, user)
-    clean, seen = {}, _seen_projects(db, user, entity_id)
+    clean, seen, scope = {}, _seen_projects(db, user, entity_id), hr_scope(user, db)
+    was = hc._setting_json(db, hc.PLACE_KEY + entity_id) or {}
     for k, v in (body.place or {}).items():
         if k not in hc.PLACE_KINDS:
             raise HTTPException(400, f"{k} is not a checklist kind")
@@ -912,8 +918,10 @@ def save_task_place(body: PlaceIn, entity_id: str = "", user: dict = Depends(req
         pid, sec = str(v.get("projectId") or "").strip(), str(v.get("sectionId") or "").strip()
         if not pid:
             continue
-        if (seen is not None and pid not in seen
-                or db.query(models.TaskProject.id).filter(models.TaskProject.id == pid).first() is None):
+        project = db.query(models.TaskProject).filter(models.TaskProject.id == pid).first()
+        # One outside their companies reads as not there; one already picked may be sent back.
+        if project is None or not (pid == (was.get(k) or {}).get("projectId")
+                                   or _may_place_in(db, project, entity_id, scope, seen)):
             raise HTTPException(400, "That project does not exist")
         if sec and db.query(models.TaskSection.id).filter(models.TaskSection.id == sec,
                                                           models.TaskSection.project_id == pid).first() is None:

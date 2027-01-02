@@ -13,6 +13,7 @@ vi.mock('../../../api', () => ({
     getAccountingDashEntities: vi.fn(async () => ({ rows: state.entities })),
     getAccountingDashLedger: vi.fn(async (_s, from, to) => ({ from, to, accounts: [], rows: [], open: [] })),
     getAccountingDashBudget: vi.fn(async () => ({ rows: [] })),
+    getLiabilityRecons: vi.fn(async () => ({ loans: {} })),
     getAccountingDashCashEntities: vi.fn(async () => ({ rows: [] })),
     getAccountingDashReconAccounts: vi.fn(async () => ({ rows: [] })),
     getAccountingDashNoi: vi.fn(async () => ({ rows: [] })),

@@ -44,6 +44,8 @@ from sqlalchemy.orm import Session
 from database import get_db
 from auth import get_current_user, require_administrator
 import models
+import scoped_settings
+import settings_walls
 from models import PolicyAcknowledgment
 
 router = APIRouter(prefix="/policy", tags=["policy"],
@@ -114,14 +116,10 @@ DEFAULT_POLICY = {
 
 def _load(db: Session) -> dict:
     row = db.query(models.NexusSetting).filter(models.NexusSetting.key == SETTINGS_KEY).first()
-    raw = {}
-    if row and row.value:
-        try:
-            raw = json.loads(row.value)
-        except (TypeError, ValueError):
-            raw = {}
-    if not isinstance(raw, dict):
-        raw = {}
+    return _parsed(scoped_settings._loads(row.value) if row else {})
+
+
+def _parsed(raw: dict) -> dict:
     pub = raw.get("published") if isinstance(raw.get("published"), dict) else {}
     published = {**DEFAULT_POLICY, **{k: v for k, v in pub.items() if k in DEFAULT_POLICY and v}}
     draft = raw.get("draft") if isinstance(raw.get("draft"), dict) else None
@@ -157,14 +155,11 @@ def current_version(db: Session) -> str:
     return get_config(db)["published"]["version"]
 
 
-def _save(db: Session, cfg: dict, user: dict) -> None:
-    row = db.query(models.NexusSetting).filter(models.NexusSetting.key == SETTINGS_KEY).first()
-    if not row:
-        row = models.NexusSetting(key=SETTINGS_KEY)
-        db.add(row)
-    row.value = json.dumps(cfg)
-    row.updated_by = user["email"]
-    row.updated_at = datetime.now(timezone.utc).isoformat()
+def _save(db: Session, user: dict, change) -> dict:
+    """Store `change(what is stored now)` under the row lock: a draft saved
+    while another person publishes keeps what they published."""
+    return scoped_settings.merge_save(db, SETTINGS_KEY, lambda stored: {**_parsed(stored), **change(_parsed(stored))},
+                                      user["email"])
 
 
 def _next_version(current: str, today: str) -> str:
@@ -270,18 +265,24 @@ def my_acknowledgments(user: dict = Depends(get_current_user), db: Session = Dep
     return [{"version": r.version, "acceptedAt": r.accepted_at} for r in rows]
 
 
-# ── administrators (Settings > Branding & Policies > Sign-In Policy) ─────
+# ── administrators read, a Super Administrator writes (Settings > Branding & Policies > Sign-In Policy) ─────
 
 @router.get("/config")
 def admin_get_config(user: dict = Depends(require_administrator), db: Session = Depends(get_db)):
-    cfg = get_config(db)
+    return _admin_config(db, user, get_config(db))
+
+
+def _admin_config(db: Session, user: dict, cfg: dict) -> dict:
+    """What the panel shows - the same after a save as on load. Every write is
+    a Super Administrator's (Neil, 01/01/2027): every company accepts this one
+    policy. Other Administrators read it (`canEdit` false)."""
     # outOfDate / default: the Settings panel's "Out of Date" notice and its
     # "Start a Draft From the New Default" (the saved text is never touched).
     return {"published": cfg["published"], "draft": cfg["draft"], "outOfDate": out_of_date(cfg),
             "default": {"title": DEFAULT_POLICY["title"], "body": DEFAULT_POLICY["body"],
                         "version": POLICY_VERSION},
             # Shown to administrators only: the default text is a draft for counsel review.
-            "counselReview": True}
+            "counselReview": True, "canEdit": settings_walls.is_super_admin(db, user)}
 
 
 @router.put("/draft")
@@ -290,25 +291,24 @@ def admin_save_draft(body: PolicyTextIn, user: dict = Depends(require_administra
     """Save work in progress. The published text and version do not change,
     so nobody is re-prompted."""
     import cache
+    settings_walls.require_super_admin_for_org(db, user, "Changing the sign-in policy")
     title, text = _clean_text(body)
-    cfg = _load(db)
-    cfg["draft"] = {"title": title, "body": text,
-                    "savedAt": datetime.now(timezone.utc).isoformat(), "savedBy": user["email"]}
-    _save(db, cfg, user)
+    draft = {"title": title, "body": text,
+             "savedAt": datetime.now(timezone.utc).isoformat(), "savedBy": user["email"]}
+    cfg = _save(db, user, lambda _stored: {"draft": draft})
     db.commit()
     cache.settings_config.invalidate()
-    return {"published": cfg["published"], "draft": cfg["draft"]}
+    return _admin_config(db, user, cfg)
 
 
 @router.delete("/draft")
 def admin_discard_draft(user: dict = Depends(require_administrator), db: Session = Depends(get_db)):
     import cache
-    cfg = _load(db)
-    cfg["draft"] = None
-    _save(db, cfg, user)
+    settings_walls.require_super_admin_for_org(db, user, "Changing the sign-in policy")
+    cfg = _save(db, user, lambda _stored: {"draft": None})
     db.commit()
     cache.settings_config.invalidate()
-    return {"published": cfg["published"], "draft": None}
+    return _admin_config(db, user, cfg)
 
 
 @router.post("/publish")
@@ -318,20 +318,23 @@ def admin_publish(body: PolicyTextIn, user: dict = Depends(require_administrator
     everyone (including people who accepted the old one) is asked again at
     their next sign-in. Clears the draft."""
     import cache
+    settings_walls.require_super_admin_for_org(db, user, "Publishing the sign-in policy")
     title, text = _clean_text(body)
-    cfg = _load(db)
-    old = cfg["published"]["version"]
     now = datetime.now(timezone.utc)
-    version = _next_version(old, now.date().isoformat())
-    cfg["published"] = {"title": title, "body": text, "version": version,
-                        "publishedAt": now.isoformat(), "publishedBy": user["email"]}
-    cfg["draft"] = None
-    _save(db, cfg, user)
+    was = {}
+
+    def publish(stored: dict) -> dict:
+        was["version"] = stored["published"]["version"]
+        return {"draft": None, "published": {
+            "title": title, "body": text, "version": _next_version(was["version"], now.date().isoformat()),
+            "publishedAt": now.isoformat(), "publishedBy": user["email"]}}
+    cfg = _save(db, user, publish)
+    old, version = was["version"], cfg["published"]["version"]
     _audit(db, user, f"Published sign-in policy version {version}",
            {"previousVersion": old, "version": version, "title": title})
     db.commit()
     cache.settings_config.invalidate()
-    return {"published": cfg["published"], "draft": None}
+    return _admin_config(db, user, cfg)
 
 
 def _report(db: Session, scope=None) -> dict:

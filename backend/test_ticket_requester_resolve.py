@@ -151,6 +151,18 @@ class RequesterResolveTests(unittest.TestCase):
         self.assertEqual(out["status"], "resolved")
         self.assertEqual(out["resolutionNote"], "Resolved by the requester.")
 
+    def test_closing_with_a_reply_keeps_the_day_it_was_resolved(self):
+        monday = "2026-12-28T17:00:00+00:00"
+        t = self._ticket("resolved", assignee=ASSIGNEE["email"])
+        t.resolved_at = monday
+        self.db.commit()
+        out = self._update(REQUESTER, status="closed", csat_rating=5, comment="<p>Thanks!</p>")
+        self.assertEqual((out["status"], out["resolvedAt"]), ("closed", monday))
+        # Words sent with the resolve itself are still not a reply after it.
+        self._ticket("in_progress", assignee=ASSIGNEE["email"], tid="t2")
+        out = self._update(ASSIGNEE, tid="t2", status="resolved", resolution="fixed", resolution_note="Done", comment="<p>Done</p>")
+        self.assertEqual(out["resolvedAt"], self._comments("t2")[0].created_at)
+
     # ── latest comment on the list ──────────────────────────────────────────
     def test_latest_comment_never_leaks_an_internal_note_to_the_requester(self):
         self._ticket("open")

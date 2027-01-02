@@ -150,14 +150,15 @@ def closed_entities(day: str, locations, parents: dict, opens: Optional[dict]) -
 def period(day: str, locations, closed_through: str, parents: dict, opens: Optional[dict]) -> dict:
     """{state: closed | open | unknown, text}: what is known about the period
     an entry is dated in. `open` is said only when every entity on the entry
-    answered (or the date set in AMA Settings covers it) - never assumed."""
+    answered - never assumed. The date in AMA Settings says what is closed; a day
+    after it is not thereby open (review, 01/01/2027)."""
     if closed_through and day and day <= closed_through:
         return {"state": "closed", "text": f"The books are closed through {us_day(closed_through)}."}
     shut = closed_entities(day, locations, parents, opens)
     if shut:
         return {"state": "closed", "text": " ".join(f"The books for entity {e} are closed before {us_day(d)}." for e, d in shut)}
     ents = {ama_review.entity_of(loc, parents) for loc in locations if loc}
-    if day and ((ents and "" not in ents and all(e in (opens or {}) for e in ents)) or closed_through):
+    if day and ents and "" not in ents and all(e in (opens or {}) for e in ents):
         return {"state": "open", "text": ""}
     return {"state": "unknown", "text": "Intacct did not say whether this period is closed."}
 
@@ -511,6 +512,12 @@ def checks(batch: dict, draft: dict, *, closed_through: str, kinds: dict, parent
         if any(r["kind"] == "removed" for r in ch["lines"]):
             no("card-remove", "Intacct does not take a line off a card charge. Change the line instead.",
                [r["id"] for r in ch["lines"] if r["kind"] == "removed"])
+        # As Ask My Accountant refuses it (ama_review.card_update): the update
+        # goes out without the allocation, and the charge could land whole on one place.
+        split = {f"r{ln['recordNo']}" for ln in batch["charge"].get("lines") or [] if str((ln.get("write") or {}).get("ALLOCATION") or "").strip()}
+        held_split = [r["id"] for r in ch["lines"] if r["id"] in split]
+        if held_split:
+            no("card-split", "This card line is split by an Intacct allocation, which Nexus cannot change. Make this change in Intacct.", held_split)
         if any(h["key"] != "description" for h in ch["header"]):
             no("card-head", "A card charge keeps the bank's date and number. Only its description can change.")
     else:

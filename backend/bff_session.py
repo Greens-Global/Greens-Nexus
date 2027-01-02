@@ -22,6 +22,7 @@ import urllib.parse
 from datetime import datetime, timezone
 
 import httpx
+from sqlalchemy import func
 
 import secret_box
 from auth import TENANT_ID, CLIENT_ID   # SAME app registration as the SPA/Bearer flow
@@ -230,8 +231,13 @@ def create_passwordless_session(db, email: str) -> tuple[str, str]:
 def revoke_sessions(db, email: str) -> int:
     """Kill EVERY server session this email holds - deactivating/removing an
     external must log them out everywhere, not just wait for the policy cache.
+    Their running Act As sessions end with them (01/01/2027).
     Returns how many sessions were dropped."""
-    from models import ServerSession
+    from models import ActAsSession, ServerSession
+    (db.query(ActAsSession)
+     .filter(ActAsSession.real_email == (email or "").lower(), func.coalesce(ActAsSession.ended_at, "") == "")
+     .update({ActAsSession.ended_at: datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")},
+             synchronize_session=False))
     n = (db.query(ServerSession)
          .filter(ServerSession.user_email == (email or "").lower())
          .delete(synchronize_session=False))

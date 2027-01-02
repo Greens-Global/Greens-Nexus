@@ -77,9 +77,13 @@ function sheetXml(table) {
   if (table.totals) {
     const last = r - 1;
     lines.push(`<row r="${r}">${table.columns.map((c, i) => {
-      // Totals are live sums over the lines above, like the statements' workbooks.
-      if (c.num && last >= first) return `<c r="${colName(i)}${r}" s="5"><f>SUBTOTAL(9,${colName(i)}${first}:${colName(i)}${last})</f></c>`;
-      return cell(i, r, table.totals[i], c.num ? 5 : 1, c.num);
+      // A total is a live sum only where the lines above do add up to it. What the
+      // screen worked out another way (what is owed, without loans given out) is
+      // written as it is, and a column with no total - a running balance - has none.
+      const given = table.totals[i];
+      const sum = table.rows.reduce((t, row) => t + (typeof row[i] === 'number' && Number.isFinite(row[i]) ? row[i] : 0), 0);
+      if (c.num && last >= first && typeof given === 'number' && Math.abs(sum - given) < 0.005) return `<c r="${colName(i)}${r}" s="5"><f>SUBTOTAL(9,${colName(i)}${first}:${colName(i)}${last})</f><v>${given}</v></c>`;
+      return cell(i, r, given, c.num ? 5 : 1, c.num);
     }).join('')}</row>`);
   }
   const widths = table.columns.map((c, i) => {

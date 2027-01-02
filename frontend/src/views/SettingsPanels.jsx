@@ -10,10 +10,9 @@ import { useGroupDirty } from '../lib/groupDirty';
 import { useDraft } from '../lib/useDraft';
 import SaveRow from '../components/SaveRow';
 import { NumberBox, SettingRow } from '../components/settings/SettingsUI';
-import { Check } from 'lucide-react';
 import { api } from '../api';
 import { useRole } from '../contexts/RoleContext';
-import { ErrorBanner, SkeletonBlocks, Spinner } from '../components/AsyncState';
+import { ErrorBanner, SkeletonBlocks } from '../components/AsyncState';
 import { SERVICE_AREAS } from '../tickets/ticketMeta';
 import UnitClasses from '../operations/UnitClasses';
 import { RatingsList } from '../components/TimeInsights';
@@ -23,10 +22,9 @@ const LBL = { fontSize: 12, fontWeight: 600, color: 'var(--muted)', display: 'bl
 
 // ── Tickets > Property Rules ─────────────────────────────────────────────────
 // Which tickets must name a property: by service area (a fixed list,
-// tickets/ticketMeta.js) and by help topic (typed, matched by name). Ticket
-// supervisors and administrators save (routers/ticket_property.py).
+// tickets/ticketMeta.js) and by help topic (typed, matched by name). Every
+// company shares them: a Super Administrator's (`needs`, routers/ticket_property.py).
 export function TicketPropertyRulesPanel({ toastOk, toastErr }) {
-  const { can } = useRole();
   const [rules, setRules] = useState(null);
   const [err, setErr] = useState('');
   const [areas, setAreas] = useState([]);
@@ -43,7 +41,8 @@ export function TicketPropertyRulesPanel({ toastOk, toastErr }) {
   const toggle = (key) => setAreas((a) => (a.includes(key) ? a.filter((k) => k !== key) : [...a, key]));
   const dirty = !!rules && (JSON.stringify([...areas].sort()) !== JSON.stringify([...(rules.requiredServiceAreas || [])].sort())
     || topics.split(',').map((t) => t.trim()).filter(Boolean).join(', ') !== (rules.requiredTopics || []).join(', '));
-  useGroupDirty(dirty);
+  useGroupDirty(dirty, save);
+  const reset = () => { setAreas(rules.requiredServiceAreas || []); setTopics((rules.requiredTopics || []).join(', ')); };
 
   async function save() {
     setBusy(true);
@@ -51,17 +50,13 @@ export function TicketPropertyRulesPanel({ toastOk, toastErr }) {
       const r = await api.saveTicketPropertyRules({ requiredServiceAreas: areas, requiredTopics: topics.split(',').map((t) => t.trim()).filter(Boolean) });
       setRules(r); setAreas(r.requiredServiceAreas || []); setTopics((r.requiredTopics || []).join(', '));
       toastOk?.('Property rules saved.');
-    } catch (e) { toastErr?.(e?.message || 'Could not save the property rules.'); }
-    setBusy(false);
+      return true;
+    } catch (e) { toastErr?.(e?.message || 'Could not save the property rules.'); return false; }
+    finally { setBusy(false); }
   }
 
   if (err) return <ErrorBanner message={err} onRetry={load} />;
   if (!rules) return <SkeletonBlocks count={2} height={44} borderRadius={10} />;
-  // Administrators and ticket supervisors save; the server says no to anyone
-  // else (the desk roles are its to know), so everyone below administrator
-  // sees the controls and the note.
-  const readOnly = false;
-  const note = !can('administrator');
   return (
     <div style={{ display: 'grid', gap: 14 }}>
       <p style={{ margin: 0, fontSize: 13, color: 'var(--muted)', lineHeight: 1.5 }}>
@@ -71,23 +66,18 @@ export function TicketPropertyRulesPanel({ toastOk, toastErr }) {
         <span style={LBL}>Service Areas That Need a Property</span>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: '6px 14px' }}>
           {SERVICE_AREAS.map((a) => (
-            <label key={a.key} style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 13, cursor: readOnly ? 'default' : 'pointer' }}>
-              <input type="checkbox" checked={areas.includes(a.key)} disabled={readOnly || busy} onChange={() => toggle(a.key)} /> {a.label}
+            <label key={a.key} style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 13, cursor: 'pointer' }}>
+              <input type="checkbox" checked={areas.includes(a.key)} disabled={busy} onChange={() => toggle(a.key)} /> {a.label}
             </label>
           ))}
         </div>
       </div>
       <div>
         <label style={LBL} htmlFor="ticket-property-topics">Help Topics That Need a Property</label>
-        <input id="ticket-property-topics" className="form-input" value={topics} disabled={readOnly || busy} onChange={(e) => setTopics(e.target.value)}
+        <input id="ticket-property-topics" className="form-input" value={topics} disabled={busy} onChange={(e) => setTopics(e.target.value)}
           placeholder="e.g. Gate Access, Unit Repair - comma-separated, matched by name" style={{ width: '100%', fontSize: 13 }} />
       </div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-        <button type="button" className="primary-btn" onClick={save} disabled={readOnly || busy || !dirty} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-          {busy ? <Spinner size={14} /> : <Check size={14} />} Save
-        </button>
-        {note && <span style={{ fontSize: 12, color: 'var(--muted)' }}>Only a ticket supervisor or an administrator can change these.</span>}
-      </div>
+      <SaveRow dirty={dirty} busy={busy} onSave={save} onDiscard={reset} style={{ marginTop: 0 }} />
     </div>
   );
 }
@@ -123,10 +113,10 @@ export function RefiSpreadPanel() {
   const { draft, setDraft, dirty, reset } = useDraft(saved);
   const bad = draft === '' || draft == null || !(Number(draft) >= 0 && Number(draft) <= 10);
   const save = async () => {
-    if (bad) return;
+    if (bad) return false;
     setBusy(true); setErr('');
-    try { const r = await api.saveRefiSpread(Number(draft)); setSaved(Number(r.refiSpreadPct).toFixed(2)); }
-    catch (e) { setErr(e?.message || 'Could not save the spread.'); }
+    try { const r = await api.saveRefiSpread(Number(draft)); setSaved(Number(r.refiSpreadPct).toFixed(2)); return true; }
+    catch (e) { setErr(e?.message || 'Could not save the spread.'); return false; }
     finally { setBusy(false); }
   };
   useGroupDirty(dirty, save);

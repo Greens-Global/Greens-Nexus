@@ -274,9 +274,12 @@ def person_out(db: Session, emp) -> dict:
 # ── HR reach ─────────────────────────────────────────────────────────────────
 
 def _contact_companies(db: Session, email: str) -> set:
+    """The companies `email` is an HR contact of - the field may hold several,
+    comma separated (hr_access.hr_contacts): whole entries, never a substring."""
     e = _low(email)
-    return {r.id for r in db.query(models.HrEntity.id)
-            .filter(func.lower(models.HrEntity.hr_contact_email) == e).all()} if e else set()
+    rows = (db.query(models.HrEntity.id, models.HrEntity.hr_contact_email)
+            .filter(func.lower(models.HrEntity.hr_contact_email).contains(e, autoescape=True)).all()) if e else []
+    return {cid for cid, raw in rows if e in [_low(x) for x in (raw or "").split(",")]}
 
 
 def hr_reach(db: Session, user: dict):

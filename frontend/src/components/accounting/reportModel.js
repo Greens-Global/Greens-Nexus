@@ -239,6 +239,8 @@ export const isHistoricalEntity = (e) => isHistorical(e?.name) || /^H\d/i.test(e
 
 export const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 export const parse = (s) => new Date(`${s}T00:00:00`);
+// Whole calendar days, never blocks of 24 hours: the day the clocks change has 23 or 25.
+const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
 export const money = (n) => {
   const v = Number(n) || 0;
   const s = Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -298,7 +300,7 @@ export function stepRange(preset, from, to, dir) {
     return [iso(new Date(f.getFullYear(), f.getMonth() + dir * months, 1)), iso(endOfMonth(t.getFullYear(), t.getMonth() + dir * months))];
   }
   const days = Math.max(1, Math.round((t - f) / 86_400_000) + 1);
-  return [iso(new Date(f.getTime() + dir * days * 86_400_000)), iso(new Date(t.getTime() + dir * days * 86_400_000))];
+  return [iso(addDays(f, dir * days)), iso(addDays(t, dir * days))];
 }
 
 // The arrows beside an as-of date: the month-end before, the month-end after.
@@ -323,8 +325,7 @@ export function priorPeriod(from, to) {
     return [iso(new Date(f.getFullYear(), f.getMonth() - months, 1)), iso(endOfMonth(f.getFullYear(), f.getMonth() - 1))];
   }
   const days = Math.max(1, Math.round((t - f) / 86_400_000) + 1);
-  const pt = new Date(f.getTime() - 86_400_000);
-  return [iso(new Date(pt.getTime() - (days - 1) * 86_400_000)), iso(pt)];
+  return [iso(addDays(f, -days)), iso(addDays(f, -1))];
 }
 /**
  * Whether a period is a year to date: the Year-to-Date period itself, or
@@ -805,7 +806,10 @@ async function readBudget(api, config, actualSections = []) {
   }
   let any = false;
   for (let y = Number(config.from.slice(0, 4)); y <= Number(config.to.slice(0, 4)); y += 1) {
-    const d = await api.getAccountingBudget(location, y).catch(() => null);
+    const d = await api.getAccountingBudget(location, y).catch((e) => {
+      if ([404, 501].includes(e?.status)) return null;      // this accounting app keeps no budgets
+      throw new Error(`The budget could not be read${e?.message ? ` - ${e.message}` : ''}. Press Refresh to try again.`);
+    });
     if (!d || d.source === 'none') continue;
     (d.rows || []).forEach((r) => (r.months || []).forEach((v, m) => {
       const start = `${y}-${String(m + 1).padStart(2, '0')}-01`;
@@ -2422,6 +2426,19 @@ export function numberFilterHit(value, f) {
     }
   }
 }
+
+// ── The period an adjustment was typed for (review, 01/01/2027) ──────────────
+// A package moves with the calendar and its add-backs do not: last quarter's
+// gate came off this quarter's repairs too. Each keeps the period it was typed
+// for, and stands while the statement still covers it: the same first day and no
+// earlier end (Year to Date grows), or an as-of date in the same month.
+export const adjustmentPeriod = (config) => (reportDef(config.report).period === 'asof' ? { asof: config.asof } : { from: config.from, to: config.to });
+export function adjustmentHolds(period, config) {
+  const now = adjustmentPeriod(config);
+  if (!period) return false;
+  return now.asof ? String(period.asof || '').slice(0, 7) === now.asof.slice(0, 7) : period.from === now.from && !!period.to && period.to <= now.to;
+}
+export const adjustmentPeriodText = (p) => (!p ? 'an earlier period' : p.asof ? `as of ${formatDate(p.asof)}` : `${formatDate(p.from)} - ${formatDate(p.to)}`);
 
 // ── Adjustments on a statement (packages) ────────────────────────────────────
 // Add-backs and comments per line before a package goes out (Neil, call of

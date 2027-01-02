@@ -37,7 +37,8 @@ export function ManageTypesModal({ types, counts = {}, onClose, onChanged, toast
   }
   // Every delete is held on its row (Hold to confirm, Neil, Oct 30 2026 - P4:
   // even zero-count types shouldn't vanish on a stray click). Types still in
-  // use keep their text but stop being pickable. Undo adds it back (at the end).
+  // use keep their text but stop being pickable. Undo brings it back as it was,
+  // its Borrowable switch and longest loan included (the server keeps them).
   async function remove(name) {
     setBusy(true);
     try { const updated = await api.deleteItemType(name); setList(updated); onChanged?.(updated); }

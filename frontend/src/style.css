@@ -8906,9 +8906,9 @@ label.nx-set-row-main { cursor: pointer; }
 .nx-set-group-body { border: 1px solid var(--line); border-radius: 12px; background: var(--card); padding: 18px; transition: box-shadow var(--transition-fast), border-color var(--transition-fast); }
 .nx-set-group-body.is-flush { padding: 0; overflow: hidden; }
 .nx-set-group.is-highlight .nx-set-group-body { border-color: var(--wk-brand); box-shadow: 0 0 0 3px var(--wk-brand-tint); }
-.nx-set-badge { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--muted); white-space: nowrap; padding: 3px 9px; border-radius: 999px; background: var(--paper); border: 1px solid var(--line); }
-.nx-set-badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: .7; }
-.nx-set-badge.is-own { color: hsl(var(--color-orange)); background: hsla(var(--color-orange), .08); border-color: hsla(var(--color-orange), .35); }
+/* Where a value comes from, in plain words - no pill, no dot (Neil, 01/01/2027:
+   a pill only where a dropdown or a better filter would not make sense). */
+.nx-set-badge { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--muted); white-space: nowrap; }
 .nx-set-diff { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; color: var(--muted); padding: 10px 14px; border-radius: 10px; background: var(--card); border: 1px solid var(--line); margin: -4px 0 24px; }
 .nx-set-diff.is-own { border-color: var(--wk-live-line); background: color-mix(in srgb, var(--wk-live) 3%, var(--card)); }
 .nx-set-diff button { background: none; border: none; padding: 0; cursor: pointer; font: inherit; font-weight: 600; color: var(--wk-live-ink); }
