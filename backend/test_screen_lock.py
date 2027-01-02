@@ -154,7 +154,7 @@ class TheLock(Base):
 
     def test_the_right_pin_opens_it(self):
         c = self.locked()
-        self.assertEqual(c.post("/screen-lock/unlock", json={"pin": "4829"}).json(), {"ok": True})
+        self.assertEqual(c.post("/screen-lock/unlock", json={"pin": "4829"}).json(), {"ok": True, "who": ME})
         self.assertEqual(c.get("/roles/me").status_code, 200)
 
     def test_a_pin_is_never_right_on_a_browser_that_is_not_locked(self):
@@ -187,11 +187,61 @@ class TheLock(Base):
         self.assertEqual(r.json()["detail"]["code"], "screen_lock_out")
         bells = self.db.query(models.NexusNotification).filter_by(recipient=ME).all()
         self.assertEqual([b.title for b in bells], ["Someone Tried to Unlock Your Nexus"])
-        self.assertIn("Irvine, CA", bells[0].body)
+        self.assertIn("Windows 10/11 - Chrome", bells[0].body)
+        self.assertNotIn("Irvine, CA", bells[0].body)       # where it signed in, maybe weeks ago, is not where it is
         self.assertNotIn(c.sid, bells[0].body + bells[0].ref_id)
         self.assertEqual(len(self.sent), 1)
         self.assertIn("5 wrong PINs", self.sent[0][2])
         self.assertEqual(c.get("/screen-lock").json()["waiting"], 0)     # the alert is not "a new notification"
+
+    def _tries(self, n):
+        self.db.merge(models.NexusSetting(key="security_config", value=json.dumps({"screenLockTries": n})))
+        self.db.commit()
+        cache.settings_config.invalidate()
+
+    def test_a_limit_changed_meanwhile_changes_nothing_for_who_is_locked(self):
+        c = self.locked()
+        for _ in range(3):
+            c.post("/screen-lock/unlock", json={"pin": "1357"})
+        self._tries(3)                                       # lowered: the right PIN still opens it
+        self.assertEqual(c.post("/screen-lock/unlock", json={"pin": "4829"}).status_code, 200)
+        c.post("/screen-lock/lock")
+        for _ in range(3):
+            c.post("/screen-lock/unlock", json={"pin": "1357"})
+        self._tries(10)                                      # raised: shut is shut
+        self.assertEqual(c.post("/screen-lock/unlock", json={"pin": "4829"}).status_code, 400)
+
+    def _gone(self, c, hours, ready=True):
+        row = self.row(c)
+        row.last_seen = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
+        row.lock_ready = int(ready)
+        self.db.commit()
+
+    def test_with_no_page_open_the_next_request_finds_it_locked(self):
+        self.pin()
+        c = self.browser()
+        c.post("/screen-lock/ready")
+        self.assertEqual(self.row(c).lock_ready, 1)
+        self._gone(c, 9)
+        self.assertEqual(c.get("/files/view?u=x").status_code, 423)
+        at = datetime.fromisoformat(self.row(c).locked_at)
+        self.assertAlmostEqual((datetime.now(timezone.utc) - at).total_seconds() / 3600, 8, delta=0.1)   # an hour after they left
+
+    def test_but_never_a_device_its_page_did_not_call_a_computer(self):
+        self.pin()
+        for ua, ready in ((MAC, False), (IPHONE, True), (IPAD, True)):       # an iPad can call itself a Mac
+            c = self.browser(ua)
+            c.post("/screen-lock/ready") if ready else None
+            self._gone(c, 9, ready=bool(self.row(c).lock_ready))
+            self.assertEqual(c.get("/roles/me").status_code, 200, ua)
+
+    def test_gone_less_than_the_hour_or_without_a_pin_is_open(self):
+        c = self.browser()
+        self._gone(c, 9)
+        self.assertEqual(c.get("/roles/me").status_code, 200)
+        self.pin()
+        self._gone(c, 0.9)
+        self.assertEqual(c.get("/roles/me").status_code, 200)
 
     def test_off_in_settings_means_off(self):
         self.pin()
@@ -278,6 +328,15 @@ class SigningInAgain(Base):
         return {"id_token": "h." + base64.urlsafe_b64encode(json.dumps(claims).encode()).decode().rstrip("=") + ".s",
                 "access_token": "a", "refresh_token": "r", "expires_in": 3600}
 
+    def _second(self, c, done, **token):
+        """Sent back to type the password: the address we give, then the callback."""
+        self.assertIn("/api/auth/login?again=1", done.headers["location"])
+        self.assertNotIn("%40", done.headers["location"])                # nobody's address in a web address
+        r = c.get("/auth/login", params={"again": 1})
+        saved = json.loads(secret_box.decrypt(r.cookies.get(bff.LOGIN_COOKIE).strip('"')))
+        with mock.patch.object(bff, "exchange_code", return_value=self._token(**token)):
+            return r.headers["location"], c.get("/auth/callback", params={"code": "x", "state": saved["s"]})
+
     def _round(self, c, **token):
         """Login then callback, with the cookies a browser would carry."""
         r = c.get("/auth/login")
@@ -297,13 +356,62 @@ class SigningInAgain(Base):
         self.assertIn("auth_error", done.headers["location"])
         self.assertTrue(self.row(c).locked_at)
 
+    def _old(self):
+        return time.time() - 7200
+
     def test_signing_out_of_the_lock_does_not_walk_past_it(self):
         c = self.locked()
         c.get("/auth/logout")
-        self.assertIsNone(self.row(c))
-        where, done = self._round(c, auth_time=time.time() - 7200)
+        where, done = self._round(c, auth_time=self._old())
+        where, done = self._second(c, done, auth_time=self._old())
         self.assertIn("prompt=login", where)
         self.assertIn("auth_error", done.headers["location"])
+
+    def test_nor_do_cleared_cookies_or_another_browser_on_a_computer(self):
+        self.locked()
+        other = TestClient(main.app, base_url="https://nexus.test", headers={"User-Agent": MAC}, follow_redirects=False)
+        _, done = self._round(other, auth_time=self._old())
+        _, done = self._second(other, done, auth_time=time.time())
+        self.assertIn("nexus.test/", done.headers["location"])
+        self.assertIn(bff.SESSION_COOKIE, done.cookies)
+
+    def test_nor_does_somebody_else_signing_in_first(self):
+        c = self.locked()
+        _, done = self._round(c, email=OTHER, auth_time=time.time())
+        self.assertIn(bff.SESSION_COOKIE, done.cookies)                   # they may use the computer
+        _, done = self._round(c, auth_time=self._old())                   # and the first person's name is one click
+        self.assertNotIn(bff.SESSION_COOKIE, done.cookies)
+        self._second(c, done, auth_time=self._old())
+
+    def test_nor_does_signing_that_computer_out_from_a_phone(self):
+        c = self.locked()
+        phone = self.browser(IPHONE)
+        self.assertEqual(len(phone.get("/me/sessions").json()["sessions"]), 2)
+        phone.post("/me/sessions/others")
+        self.assertEqual(c.get("/roles/me").status_code, 401)
+        self.assertEqual(len(phone.get("/me/sessions").json()["sessions"]), 1)
+        where, done = self._round(c, auth_time=self._old())
+        self.assertIn("prompt=login", where)
+        self.assertNotIn(bff.SESSION_COOKIE, done.cookies)
+
+    def test_a_phone_signs_in_as_ever_while_the_desk_is_locked(self):
+        self.locked()
+        for ua in (IPHONE, IPAD, ANDROID, ANDROID_TABLET):
+            phone = TestClient(main.app, base_url="https://nexus.test", headers={"User-Agent": ua}, follow_redirects=False)
+            where, done = self._round(phone, auth_time=self._old())
+            self.assertIn("prompt=select_account", where)
+            self.assertIn(bff.SESSION_COOKIE, done.cookies, ua)
+
+    def test_a_token_without_the_time_is_asked_once_and_let_in(self):
+        c = self.locked()
+        _, done = self._round(c)
+        self.assertIn(bff.SESSION_COOKIE, done.cookies)
+
+    def test_login_still_goes_to_microsoft_when_the_database_does_not_answer(self):
+        c = self.browser()
+        with mock.patch.object(screen_lock, "locked_session", side_effect=RuntimeError("down")):
+            r = c.get("/auth/login")
+        self.assertEqual(r.status_code, 302)
 
     def test_the_new_sign_in_replaces_the_locked_one_and_may_pick_a_new_pin(self):
         c = self.locked()

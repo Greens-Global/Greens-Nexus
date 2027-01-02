@@ -271,7 +271,7 @@ def get_session(db, sid: str):
     if not sid:
         return None
     row = db.query(ServerSession).filter(ServerSession.id == sid).first()
-    if not row:
+    if not row or not row.csrf_token:    # no CSRF token: signed out while locked, only the fact is kept (screen_lock.end_session)
         return None
     if _idle_expired(row, db):
         db.delete(row)
@@ -321,6 +321,8 @@ def get_session(db, sid: str):
     except Exception:
         stale = True
     if stale:
+        import screen_lock
+        screen_lock.lock_if_gone(db, row)     # before "seen now" hides how long nobody was here
         row.last_seen = _iso()
         db.commit()
     return row
@@ -370,7 +372,7 @@ def graph_token_for_email(db, email: str, scopes: str = GRAPH_CHAT_SCOPES) -> st
     if not configured() or not email:
         return ""
     rows = (db.query(ServerSession)
-            .filter(ServerSession.user_email == email.lower())
+            .filter(ServerSession.user_email == email.lower(), ServerSession.csrf_token != "")
             .order_by(ServerSession.last_seen.desc()).limit(3).all())
     for row in rows:
         try:
@@ -401,5 +403,6 @@ def delete_session(db, sid: str) -> None:
         return
     row = db.query(ServerSession).filter(ServerSession.id == sid).first()
     if row:
-        db.delete(row)
+        import screen_lock
+        screen_lock.end_session(db, row)
         db.commit()

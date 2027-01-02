@@ -11,7 +11,7 @@ describe('requests under the lock', () => {
   it('nothing waits where there is no lock screen (a phone, a public page)', async () => {
     holdRequests();
     expect(waits('/tasks')).toBe(false);
-    expect(await isLockAnswer(answer(423, 'screen_locked'))).toBe(false);
+    expect(await isLockAnswer(answer(423, 'screen_locked'), '/tasks')).toBe(false);
   });
   it('wait, except what the lock itself needs', () => {
     armGate(); holdRequests();
@@ -25,7 +25,7 @@ describe('requests under the lock', () => {
     const send = vi.fn(async () => ({ n: 1 }));
     const gets = [1, 2, 3].map(() => afterOpen('/tasks', send));
     const save = vi.fn(async () => 'ok');
-    const puts = [1, 2].map(() => afterOpen(null, save));
+    const puts = [1, 2].map(() => afterOpen('/tasks/7', save, { read: false }));
     await Promise.resolve();
     expect(send).not.toHaveBeenCalled();
     releaseRequests();
@@ -36,10 +36,32 @@ describe('requests under the lock', () => {
     expect(got[1]).toEqual({ n: 1 });
     expect(got[1]).not.toBe(got[0]);
   });
+  it('a night of beats leaves one behind, the latest, and the rest goes a few at a time, saves first', async () => {
+    vi.useFakeTimers();
+    armGate(); holdRequests();
+    const order = [];
+    for (let i = 0; i < 20; i++) afterOpen(`/list/${i}`, async () => order.push(`read${i}`));
+    let beat = 0;
+    const beats = Array.from({ length: 4000 }, (_, i) => afterOpen('/notes/1/presence', async () => { beat += 1; return i; }, { read: false }));
+    afterOpen('/notes/1', async () => order.push('save'), { read: false });
+    releaseRequests();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(beat).toBe(1);
+    expect(await beats[0]).toBe(3999);
+    expect(order[0]).toBe('save');
+    expect(order.length).toBeLessThan(7);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(order.length).toBe(21);
+    vi.useRealTimers();
+  });
+  it("a refusal of the lock's own routes is an answer, never sent again", async () => {
+    armGate();
+    expect(await isLockAnswer(answer(423, 'screen_locked'), '/screen-lock/code')).toBe(false);
+  });
   it("knows the lock's own 423 from another one", async () => {
     armGate();
-    expect(await isLockAnswer(answer(423, 'screen_locked'))).toBe(true);
-    expect(await isLockAnswer(answer(423, 'pfs_locked'))).toBe(false);
+    expect(await isLockAnswer(answer(423, 'screen_locked'), '/tasks')).toBe(true);
+    expect(await isLockAnswer(answer(423, 'pfs_locked'), '/tasks')).toBe(false);
   });
   it('the open paths and the easy PINs are the same on the server', () => {
     const py = readFileSync(resolve(process.cwd(), '../backend/screen_lock.py'), 'utf8');

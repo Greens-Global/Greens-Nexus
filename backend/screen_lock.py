@@ -18,10 +18,15 @@ How it holds: the lock is on the SESSION (server_sessions.locked_at), one
 browser's sign-in. While it is set auth._email_from_session refuses every
 request of that browser with a 423, so a refresh, a new tab or a typed address
 meets the lock too. Every other device of the person is another session and is
-untouched. A new sign-in is a new session, never locked - and one started from
-a locked browser must ask for the Microsoft password again (auth_bff.login),
-signed out of Nexus first or not: the lock leaves a mark (COOKIE) that only
-the PIN or that sign-in takes away.
+untouched. With no page open to notice the hour, the next request does
+(`lock_if_gone`).
+
+Nobody walks past it by signing in: Microsoft remembers the last person, so a
+"new" sign-in could be one click. While the person has a locked computer, a
+sign-in as them from ANY computer must be a password typed after that lock
+(`must_type`, auth_bff.callback) - cookies cleared, somebody else signed in
+meanwhile, or another browser. A locked session that is signed out is kept,
+emptied (`end_session`), to remember it. Phones and tablets are never asked.
 
 Everything here belongs to the person SIGNED IN (the session's own email),
 never to the person they are acting as.
@@ -41,7 +46,6 @@ import ua_summary
 from models import AuditLog, NexusNotification, NexusScreenPin, ServerSession, VaultOtpSession
 
 CODE = "screen_locked"
-COOKIE = "nx_locked"        # set with the lock, gone with it: the next sign-in on this browser asks for the password
 PIN_DIGITS = 4
 OTP_PURPOSE = "screen_pin"
 VERIFIED_SEC = 600          # a checked code, or a fresh sign-in, lets a PIN be set for this long
@@ -171,6 +175,7 @@ def set_pin(db, sess, pin: str) -> None:
     # One code sets one PIN.
     db.query(VaultOtpSession).filter(VaultOtpSession.email == sess.user_email,
                                      VaultOtpSession.purpose == OTP_PURPOSE).delete(synchronize_session=False)
+    sess.lock_ready = 1               # only a computer has the PIN screen
     _audit(db, sess, "screen_pin_changed" if changed else "screen_pin_set")
     db.commit()
 
@@ -190,6 +195,20 @@ def minutes_for(db, row) -> int:
     return min(top, own) if own else top
 
 
+def ready(db, sess, user_agent: str) -> None:
+    """The page said this browser is a computer (an iPad can look like a Mac
+    from here): from now on the hour is kept here too, with no page open."""
+    if is_computer(user_agent) and not sess.lock_ready:
+        sess.lock_ready = 1
+        db.commit()
+
+
+def _shut(db, sess, at: str) -> None:
+    """The number of tries is fixed here: a limit changed in Settings while
+    somebody is locked neither takes the right PIN away nor gives one back."""
+    sess.locked_at, sess.lock_tries, sess.lock_left = at, 0, int(_setting("screenLockTries", db))
+
+
 def lock(db, sess, user_agent: str) -> None:
     if sess.locked_at:
         return
@@ -199,59 +218,102 @@ def lock(db, sess, user_agent: str) -> None:
         raise HTTPException(409, {"code": "not_a_computer", "message": "Only a computer locks."})
     if pin_row(db, sess.user_email) is None:
         raise HTTPException(409, {"code": "no_pin", "message": "Set a PIN first."})
-    sess.locked_at, sess.lock_tries = _iso(), 0
+    _shut(db, sess, _iso())
+    sess.lock_ready = 1
     db.commit()
 
 
-def unlock(db, sess, pin: str) -> dict:
+def lock_if_gone(db, sess) -> None:
+    """Nothing was asked for the whole time: nobody was here (bff_session.
+    get_session, before it writes "seen now"). Runs only when the last request
+    is over 5 minutes old, so ordinary use pays nothing. The caller commits."""
+    if not getattr(sess, "lock_ready", 0) or sess.locked_at:
+        return
+    seen = _parse(sess.last_seen)
+    if seen is None or not _setting("screenLock", db):
+        return
+    row = pin_row(db, sess.user_email)
+    due = seen + timedelta(minutes=minutes_for(db, row))
+    if row is not None and datetime.now(timezone.utc) >= due:
+        _shut(db, sess, _iso(due))
+
+
+def unlock(db, sess, pin: str, *, ip: str = "", user_agent: str = "") -> dict:
     """Opens the session, or says how many tries are left. Each try is counted
     BEFORE it is checked, in one conditional write, so guesses sent together
     cannot share a count."""
+    not_locked = HTTPException(409, {"code": "not_locked", "message": "Nexus is not locked."})
+    out = HTTPException(400, {"code": "screen_lock_out", "triesLeft": 0, "message": "Too many tries."})
     if not sess.locked_at:
         # Never "right": a page that covered itself before the server knew would
         # open on any four digits. It locks, then asks again (lib/screenLock.js).
-        raise HTTPException(409, {"code": "not_locked", "message": "Nexus is not locked."})
-    most = int(_setting("screenLockTries", db))
-    took = (db.query(ServerSession)
-            .filter(ServerSession.id == sess.id, ServerSession.locked_at != "", ServerSession.lock_tries < most)
-            .update({ServerSession.lock_tries: ServerSession.lock_tries + 1}, synchronize_session=False))
+        raise not_locked
+    mine = db.query(ServerSession).filter(ServerSession.id == sess.id, ServerSession.locked_at != "")
+    took = mine.filter(ServerSession.lock_left > 0).update(
+        {ServerSession.lock_left: ServerSession.lock_left - 1, ServerSession.lock_tries: ServerSession.lock_tries + 1},
+        synchronize_session=False)
     db.commit()
     db.refresh(sess)
     if not took:
-        if not sess.locked_at:            # another tab of this browser opened it
-            raise HTTPException(409, {"code": "not_locked", "message": "Nexus is not locked."})
-        raise HTTPException(400, {"code": "screen_lock_out", "triesLeft": 0, "message": "Too many tries."})
+        raise out if sess.locked_at else not_locked       # opened meanwhile in another tab
     row = pin_row(db, sess.user_email)
     if row is not None and _matches(pin, row.pin_enc):
-        sess.locked_at, sess.lock_tries = "", 0
+        sess.locked_at, sess.lock_tries, sess.lock_left = "", 0, 0
         db.commit()
-        return {"ok": True}
-    left = max(0, most - int(sess.lock_tries or 0))
-    if left == 0:
+        return {"ok": True, "who": sess.user_email}
+    left = int(sess.lock_left or 0)
+    if left > 0:
+        raise HTTPException(400, {"code": "screen_pin_wrong", "triesLeft": left, "message": "That PIN didn't match."})
+    # The last one. Two wrong PINs at once can both see it: one of them tells the person.
+    if mine.filter(ServerSession.lock_left == 0).update({ServerSession.lock_left: -1}, synchronize_session=False):
         _audit(db, sess, "screen_lock_out")
         db.commit()
-        alert(db, sess, most)
-        raise HTTPException(400, {"code": "screen_lock_out", "triesLeft": 0, "message": "Too many tries."})
-    raise HTTPException(400, {"code": "screen_pin_wrong", "triesLeft": left, "message": "That PIN didn't match."})
+        alert(db, sess, int(sess.lock_tries or 0), ip, user_agent)
+    raise out
 
 
-# ── a sign-in made from a browser that had a session ────────────────────────
+# ── signing in and out around it ────────────────────────────────────────────
 
 def locked_session(db, sid: str):
     row = db.query(ServerSession).filter(ServerSession.id == sid).first() if sid else None
     return row if row is not None and (row.locked_at or "") else None
 
 
-def replaced_by(db, old_sid: str, new_sid: str) -> None:
-    """A locked browser signed in again: its locked session ends, and the same
-    person may pick a new PIN without a code - they just proved who they are."""
+def must_type(db, email: str, auth_time: float, user_agent: str) -> bool:
+    """Is a sign-in on this computer older than a lock of this person's? Then
+    it is Microsoft remembering them, not them."""
+    if not is_computer(user_agent):
+        return False
+    at = db.query(func.max(ServerSession.locked_at)).filter(
+        ServerSession.user_email == (email or "").lower(), ServerSession.locked_at != "").scalar()
+    when = _parse(at) if at else None
+    return bool(when) and auth_time < when.timestamp() - 120       # the two clocks may disagree a little
+
+
+def end_session(db, row) -> None:
+    """Signing a browser out. A locked one leaves the fact of the lock behind,
+    with nothing in it that signs anybody in (bff_session.get_session refuses a
+    session with no CSRF token); the daily sweep clears it with the idle ones."""
+    if row.locked_at:
+        row.access_token_enc = row.refresh_token_enc = row.id_token_enc = secret_box.encrypt("")
+        row.csrf_token = ""
+    else:
+        db.delete(row)
+
+
+def signed_in(db, old_sid: str, new_sid: str) -> None:
+    """A browser that was locked has a new sign-in, proven after the lock. The
+    same person may pick a new PIN without a code; somebody else changes
+    nothing about the lock that was there."""
     old = locked_session(db, old_sid)
     if old is None or old_sid == new_sid:
         return
     new = db.query(ServerSession).filter(ServerSession.id == new_sid).first()
     if new is not None and new.user_email == old.user_email:
         new.pin_reset_at, new.lock_tries = _iso(), int(old.lock_tries or 0)   # the tries: said once, where the new PIN is picked
-    db.delete(old)
+        db.delete(old)
+    else:
+        end_session(db, old)
     db.commit()
 
 
@@ -299,15 +361,18 @@ def waiting(db, sess) -> int:
 
 
 def state(db, sess, user_agent: str = "") -> dict:
-    """Everything the lock screen and My Profile need, and nothing else."""
-    row = pin_row(db, sess.user_email)
-    most = int(_setting("screenLockTries", db))
+    """Everything the lock screen and My Profile need, and nothing else. A
+    phone's or a tablet's answer is one word, and costs no read."""
     locked = bool(sess.locked_at)
+    if not locked and not is_computer(user_agent):
+        return {"on": False, "locked": False}
+    row = pin_row(db, sess.user_email)
     top = int(_setting("screenLockMin", db))
     out = {"on": bool(_setting("screenLock", db)) and is_computer(user_agent), "locked": locked, "pinSet": row is not None,
-           "minutes": minutes_for(db, row), "ownMinutes": (row.minutes if row else None), "maxMinutes": top,
-           "choices": [m for m in CHOICES_MIN if m < top],
-           "triesLeft": (max(0, most - int(sess.lock_tries or 0)) if row is not None else 0) if locked else most}
+           "who": sess.user_email,          # a page left open must not take another person's PIN (lib/screenLock.js)
+           "ready": bool(sess.lock_ready), "minutes": minutes_for(db, row), "ownMinutes": (row.minutes if row else None),
+           "maxMinutes": top, "choices": [m for m in CHOICES_MIN if m < top],
+           "triesLeft": max(0, int(sess.lock_left or 0)) if locked and row is not None else 0}
     if not locked:
         # Just back from the lock by signing in: offer a new PIN, and say what happened.
         out["resetPin"] = ({"wrongTries": int(sess.lock_tries or 0)} if _within(sess.pin_reset_at, VERIFIED_SEC) else None)
@@ -331,16 +396,17 @@ def _alert_ref(sess) -> str:
     return "screenlock:" + hashlib.sha256((sess.id or "").encode()).hexdigest()[:24]
 
 
-def alert(db, sess, tries: int) -> None:
+def alert(db, sess, tries: int, ip: str = "", user_agent: str = "") -> None:
     """One bell (the phone push follows it, push.py) and one email. A failure
     here never changes what the lock answers: it is already shut."""
     try:
+        import ip_location
         import sign_in_watch as sw
         from notify_company import notification_company
         to = sess.user_email
         zone = sw.person_zone(db, to)
-        rows = [("When", sw.when_text(_iso(), zone)), ("Location", sess.location or ""),
-                ("Device", sess.ua_summary or "Unrecognized device"), ("IP Address", sess.ip or "")]
+        rows = [("When", sw.when_text(_iso(), zone)), ("Location", ip_location.lookup(ip)),      # where it is now, not where it signed in
+                ("Device", ua_summary.summarize(user_agent) or sess.ua_summary or "Unrecognized device"), ("IP Address", ip)]
         where = " - ".join(v for k, v in rows if v and k != "IP Address")
         db.add(NexusNotification(
             id=str(uuid.uuid4()), type="custom_alert", recipient=to, title=TITLE,

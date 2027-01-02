@@ -349,7 +349,7 @@ async function req(path, options = {}, attempt = 1, tokenRefreshed = false) {
 
 async function send(path, options, attempt, tokenRefreshed) {
   // Locked (lib/lockGate.js): it waits for the PIN instead of failing.
-  if (waits(path)) return afterOpen(_isGet(options) ? path : null, () => send(path, options, attempt, tokenRefreshed));
+  if (waits(path)) return afterOpen(path, () => send(path, options, attempt, tokenRefreshed), { read: _isGet(options) });
   if (attempt === 1 && !tokenRefreshed && (!options.method || options.method === 'GET') && asksFresh(path)) path = freshPath(path);
   const authHeader = await getAuthHeader(tokenRefreshed);
   const timeoutMs = options.timeoutMs ?? FETCH_TIMEOUT_MS;
@@ -397,7 +397,7 @@ async function send(path, options, attempt, tokenRefreshed) {
     throw _networkError(err);
   }
   _emitApiRequest(path, options, res.status, _startedAt, _apiBodyWanted(path, res) ? res.clone() : null);
-  if (await isLockAnswer(res)) { lockedByServer(); return send(path, options, attempt, tokenRefreshed); }   // refused before it ran: safe to send again
+  if (await isLockAnswer(res, path)) { lockedByServer(); return send(path, options, attempt, tokenRefreshed); }   // refused before it ran: safe to send again
 
   // Only the sign-in check's own 401 is a dead sign-in (lib/session401.js). A
   // route's 401 - "Insufficient permissions", Egnyte refusing its token - is an
@@ -489,7 +489,7 @@ function cachedGet(path, ttlMs = 60_000) {
 // than JSON - returns the blob plus the filename the server suggested via
 // Content-Disposition, so the caller can trigger a download.
 async function reqBlob(path, options = {}, attempt = 1, tokenRefreshed = false) {
-  if (waits(path)) return afterOpen(null, () => reqBlob(path, options, attempt, tokenRefreshed));
+  if (waits(path)) return afterOpen(path, () => reqBlob(path, options, attempt, tokenRefreshed), { read: false });
   const authHeader = await getAuthHeader(tokenRefreshed);
   const timeoutMs = options.timeoutMs ?? FETCH_TIMEOUT_MS;
   const askedAs = _actAsSessionId;
@@ -515,7 +515,7 @@ async function reqBlob(path, options = {}, attempt = 1, tokenRefreshed = false) 
     }
     throw _networkError(err);
   }
-  if (await isLockAnswer(res)) { lockedByServer(); return reqBlob(path, options, attempt, tokenRefreshed); }
+  if (await isLockAnswer(res, path)) { lockedByServer(); return reqBlob(path, options, attempt, tokenRefreshed); }
   const dead = await sessionDead401(res);   // as in req(): a route's own 401 is not a dead sign-in
   if (dead && BFF_MODE) {
     // Same as req(): absorb a transient 401 with one retry before a full-page re-login.
@@ -4684,6 +4684,7 @@ api.getItemTypesNow = () => req('/items/types');
 const lockReq = (path, method, body) => req(`/screen-lock${path}`, { asSelf: true, ...(method ? { method, body: JSON.stringify(body || {}) } : {}) });
 api.screenLock = () => lockReq('');
 api.screenLockNow = () => lockReq('/lock', 'POST');
+api.screenLockReady = () => lockReq('/ready', 'POST');
 api.screenUnlock = (pin) => lockReq('/unlock', 'POST', { pin });
 api.screenPinTargets = () => lockReq('/code');
 api.screenPinCode = (channel) => lockReq('/code', 'POST', { channel });

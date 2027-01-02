@@ -5052,10 +5052,13 @@ class ServerSession(Base):
     ua_summary        = Column(String, default="")
     location          = Column(String, default="")
     # The screen lock (Neil, 01/01/2027, screen_lock.py): when this browser
-    # locked ('' = open), wrong PINs since, and when a sign-in from the locked
-    # screen let the person pick a new PIN.
+    # locked ('' = open), wrong PINs since and how many are left (-1 = shut, the
+    # person told), whether its page said it is a computer, and when a sign-in
+    # from the locked screen let the person pick a new PIN.
     locked_at         = Column(String, default="")
     lock_tries        = Column(Integer, default=0)
+    lock_left         = Column(Integer, default=0)
+    lock_ready        = Column(Integer, default=0)
     pin_reset_at      = Column(String, default="")
 
 

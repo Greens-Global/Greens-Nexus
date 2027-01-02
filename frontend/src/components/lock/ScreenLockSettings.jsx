@@ -7,7 +7,7 @@ import { SettingCard, SettingRow } from '../settings/SettingsUI';
 
 const words = (m) => (m % 60 === 0 ? `${m / 60} hour${m === 60 ? '' : 's'}` : `${m} minutes`);
 
-export default function ScreenLockSettings({ onSetPin }) {
+export default function ScreenLockSettings() {
   const { usable, server } = useScreenLock();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -28,7 +28,7 @@ export default function ScreenLockSettings({ onSetPin }) {
       </p>
       <SettingCard>
         <SettingRow title="PIN" desc={server.pinSet ? '4 digits, the same on every computer you use. We send you a code before it changes.' : '4 digits, the same on every computer you use.'}
-          control={<button type="button" className="secondary-btn" style={{ fontSize: 13 }} onClick={() => { onSetPin?.(); openPinSetup('change'); }}>{server.pinSet ? 'Change PIN' : 'Set a PIN'}</button>} />
+          control={<button type="button" className="secondary-btn" style={{ fontSize: 13 }} onClick={() => openPinSetup('change')}>{server.pinSet ? 'Change PIN' : 'Set a PIN'}</button>} />
         {server.pinSet && (
           <SettingRow title="Lock After" desc={`Your company allows up to ${words(server.maxMinutes)}.`}
             control={(

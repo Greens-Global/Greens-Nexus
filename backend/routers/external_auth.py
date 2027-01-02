@@ -416,7 +416,6 @@ def _session_response(db, email: str, payload: dict, request: Request = None) ->
     resp = JSONResponse(content=payload)
     _set_cookie(resp, bff.SESSION_COOKIE, sid, http_only=True, max_age=_SESSION_MAX_AGE)
     _set_cookie(resp, bff.CSRF_COOKIE, csrf, http_only=False, max_age=_SESSION_MAX_AGE)
-    resp.delete_cookie("nx_locked", path="/")      # screen_lock.COOKIE: the code they typed is the proof
     return resp
 
 
@@ -693,7 +692,13 @@ def request_code(body: RequestCodeIn, request: Request):
     try:
         emp = _active_external(db, email)
         if emp and not _locked_out(db, email) and not _rate_limited(db, email, ip):
-            force_email = (body.channel or "").lower() == "email"
+            # On their own locked computer the mailbox is likely open too: the
+            # code goes to the phone they verified (screen_lock.py).
+            import screen_lock
+            locked = screen_lock.locked_session(db, request.cookies.get(bff.SESSION_COOKIE, ""))
+            on_phone = (locked is not None and locked.user_email == email
+                        and bool((getattr(emp, "phone_verified_at", "") or "").strip()))
+            force_email = (body.channel or "").lower() == "email" and not on_phone
             _deliver_code(db, emp, "login", ip, force_email=force_email)
         signed_in_as, conflict = _session_conflict(request, db, email)
         return {"ok": True, "message": GENERIC_MSG,

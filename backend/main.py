@@ -1543,6 +1543,8 @@ def _run_migrations():
             # The screen lock (Neil, 01/01/2027, screen_lock.py). models.ServerSession.
             "ALTER TABLE server_sessions ADD COLUMN locked_at VARCHAR DEFAULT ''",
             "ALTER TABLE server_sessions ADD COLUMN lock_tries INTEGER DEFAULT 0",
+            "ALTER TABLE server_sessions ADD COLUMN lock_left INTEGER DEFAULT 0",
+            "ALTER TABLE server_sessions ADD COLUMN lock_ready INTEGER DEFAULT 0",
             "ALTER TABLE server_sessions ADD COLUMN pin_reset_at VARCHAR DEFAULT ''",
             # The weather follows the jobsite (Neil, 10/30/2026) - see the Postgres list.
             "ALTER TABLE scheduled_shifts ADD COLUMN jobsite VARCHAR DEFAULT ''",
@@ -3978,6 +3980,8 @@ def _run_migrations():
         # The screen lock (Neil, 01/01/2027, screen_lock.py). models.ServerSession / NexusScreenPin.
         "ALTER TABLE server_sessions ADD COLUMN IF NOT EXISTS locked_at VARCHAR DEFAULT ''",
         "ALTER TABLE server_sessions ADD COLUMN IF NOT EXISTS lock_tries INTEGER DEFAULT 0",
+        "ALTER TABLE server_sessions ADD COLUMN IF NOT EXISTS lock_left INTEGER DEFAULT 0",
+        "ALTER TABLE server_sessions ADD COLUMN IF NOT EXISTS lock_ready INTEGER DEFAULT 0",
         "ALTER TABLE server_sessions ADD COLUMN IF NOT EXISTS pin_reset_at VARCHAR DEFAULT ''",
         "ALTER TABLE nexus_screen_pins ENABLE ROW LEVEL SECURITY",
         # The weather follows the jobsite (Neil, call of 10/30/2026): a shift

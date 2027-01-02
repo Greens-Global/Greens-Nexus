@@ -11,7 +11,7 @@ import { formatTime } from '../../lib/datetime';
 import { prefersReducedMotion } from '../../lib/motion';
 import { rememberedPhoto } from '../../lib/peoplePhotos';
 import { PIN_DIGITS, tooEasy } from '../../lib/screenPin';
-import { useScreenLock, tryPin, openUp, closePinSetup } from '../../lib/screenLock';
+import { useScreenLock, tryPin, openUp, closePinSetup, setLockServer } from '../../lib/screenLock';
 import './screenLock.css';
 
 const COLORS = { 4: ['#2fd08c', '#27b7b0', '#3f8ff0', '#5b7bff'], 6: ['#2fd08c', '#27b7b0', '#3f8ff0', '#4f7dff', '#2fa0d8', '#2cc79a'] };
@@ -19,19 +19,27 @@ const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const CODE_DIGITS = 6;
 const LAND_MS = 265;
+// Dots drawn by the page, not a password field: no browser offers to save a PIN
+// or to fill in a stored password. (A browser without them keeps the field.)
+const DOTS = typeof CSS !== 'undefined' && !!CSS.supports?.('-webkit-text-security', 'disc');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const length = (m) => (m >= 60 ? `${m / 60} hour${m === 60 ? '' : 's'}` : `${m} minutes`);
 const hm = (m) => (m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`);
 const NO_SIGNAL = 'No connection. Try again in a moment.';
 
 // Nothing behind the lock hears the keyboard: a shortcut must not open a search
-// or save a form under it. First in line, before any screen adds its own.
+// or save a form under it. Put in by mount.jsx on a computer, before the app is
+// drawn, so it is first in line.
 let quiet = false;
-if (typeof window !== 'undefined') ['keydown', 'keyup', 'keypress'].forEach((t) => window.addEventListener(t, (e) => {
-  if (!quiet) return;
-  e.stopImmediatePropagation();
-  if (t === 'keydown' && e.key === 'Escape') window.dispatchEvent(new CustomEvent('nexus:lock-escape'));
-}, true));
+export function guardKeys() {
+  ['keydown', 'keyup', 'keypress'].forEach((t) => window.addEventListener(t, (e) => {
+    if (!quiet) return;
+    e.stopImmediatePropagation();
+    // A digit typed anywhere on the lock goes in the box, a click beside it or not.
+    if (t === 'keydown' && /^\d$/.test(e.key) && e.target?.tagName !== 'INPUT') document.querySelector('.nxlk-pin')?.focus({ preventScroll: true });
+    if (t === 'keydown' && e.key === 'Escape') window.dispatchEvent(new CustomEvent('nexus:lock-escape'));
+  }, true));
+}
 
 /** The page is out of reach while this is up: not drawn, not clickable, not in
  *  the Tab order, and the browser tab does not say what is open behind it. */
@@ -41,7 +49,10 @@ function useSealedPage(up) {
     const html = document.documentElement;
     const mine = document.getElementById('nx-screen-lock');
     const shut = new Set();
-    const seal = () => [...document.body.children].forEach((el) => { if (el !== mine && !el.inert) { el.inert = true; shut.add(el); } });
+    const was = document.activeElement;
+    // Marked as the lock's doing: a popup under it is still open, its work still
+    // unsaved (lib/dialogGuard.js isShut).
+    const seal = () => [...document.body.children].forEach((el) => { if (el !== mine && !el.inert) { el.inert = true; el.dataset.nxlk = ''; shut.add(el); } });
     let title = document.title;
     const hush = () => { if (document.title !== 'Nexus') { title = document.title; document.title = 'Nexus'; } };
     quiet = true;
@@ -59,7 +70,8 @@ function useSealedPage(up) {
       html.classList.remove('nxlk-on', 'nxlk-up');
       html.style.removeProperty('--nxlk-gap');
       if (window.scrollY !== y) window.scrollTo(x, y);
-      shut.forEach((el) => { el.inert = false; });
+      shut.forEach((el) => { el.inert = false; delete el.dataset.nxlk; });
+      if (was && was !== document.body && was.isConnected) was.focus?.({ preventScroll: true });     // typing goes on where it was
       document.title = title;
       quiet = false;
     };
@@ -77,7 +89,13 @@ async function pullIn(ring, leave) {
   html.classList.add('nxlk-pull');
   let left = false;
   const go = () => { if (!left) { left = true; flushSync(leave); } };
-  try { await document.startViewTransition(go).finished; } catch { /* skipped: the page is there either way */ } finally {
+  const late = setTimeout(go, 1200);           // the browser never called back: the page still comes
+  try {
+    const t = document.startViewTransition(go);
+    t.ready?.catch(() => {});                  // skipped (the tab was hidden): not an error to report
+    await t.finished;
+  } catch { /* the page is there either way */ } finally {
+    clearTimeout(late);
     go();
     html.classList.remove('nxlk-pull');
     html.style.removeProperty('--nxlk-x'); html.style.removeProperty('--nxlk-y');
@@ -138,7 +156,7 @@ function signInAgain(guest) {
 function Stage({ cls, me, digits, filled, title, say, children, ways, clock, ringRef, label }) {
   const [boot] = useState(() => !document.getElementById('root')?.childElementCount);
   return (
-    <div className={`nxlk${boot ? ' is-boot' : ''} ${cls}`} role="dialog" aria-modal="true" aria-label={label}>
+    <div className={`nxlk${boot ? ' is-boot' : ''} ${cls}`} role="dialog" aria-modal="true" aria-label={label} data-nx-noguard>
       <div className="nxlk-brand"><i><img src="/brand/nexus-n.png" alt="" /></i>Nexus</div>
       <div className="nxlk-me">
         <Ring digits={digits} filled={filled} me={me} innerRef={ringRef} />
@@ -158,11 +176,11 @@ function Digits({ n, value, onChange, placeholder, label, disabled, code = false
     // Back on the tab, or a click beside it: typing goes in the box again.
     const back = () => setTimeout(() => { if (document.activeElement === document.body || !document.activeElement) el?.focus({ preventScroll: true }); }, 0);
     window.addEventListener('focus', back);
-    document.addEventListener('pointerup', back);
-    return () => { window.removeEventListener('focus', back); document.removeEventListener('pointerup', back); };
+    document.addEventListener('pointerup', back, true);
+    return () => { window.removeEventListener('focus', back); document.removeEventListener('pointerup', back, true); };
   }, [placeholder]);
   return (
-    <input ref={box} className="nxlk-pin" type={code ? 'text' : 'password'} inputMode="numeric" autoComplete={code ? 'one-time-code' : 'off'} data-1p-ignore data-lpignore="true" data-bwignore
+    <input ref={box} className={`nxlk-pin${code ? '' : ' is-dots'}`} type={code || DOTS ? 'text' : 'password'} inputMode="numeric" autoComplete={code ? 'one-time-code' : 'off'} data-1p-ignore data-lpignore="true" data-bwignore
       name={code ? 'nx-code' : 'nx-screen-digits'} maxLength={n} value={value} readOnly={disabled} placeholder={placeholder} aria-label={label}
       onChange={(e) => onChange(e.target.value.replace(/\D/g, '').slice(0, n))} />
   );
@@ -210,7 +228,7 @@ function Locked({ me, server, why }) {
 }
 
 function PinSetup({ me, server, why }) {
-  const changing = !!server?.pinSet;
+  const [changing] = useState(!!server?.pinSet);
   const [step, setStep] = useState(why === 'ask' ? 'intro' : 'start');
   const [value, setValue] = useState('');
   const [cls, setCls] = useState('');
@@ -242,12 +260,13 @@ function PinSetup({ me, server, why }) {
   }, [sendTo]);
   useEffect(() => { if (step === 'start' && !begun.current) { begun.current = true; begin(); } }, [step, begin]);
 
-  const leave = useCallback((next) => pullIn(ring.current, () => closePinSetup(next)), []);
+  const leave = useCallback(() => pullIn(ring.current, closePinSetup), []);
   useEffect(() => {
+    if (step === 'done') return undefined;      // it is set: the page is on its way
     const esc = () => leave();
     window.addEventListener('nexus:lock-escape', esc);
     return () => window.removeEventListener('nexus:lock-escape', esc);
-  }, [leave]);
+  }, [leave, step]);
 
   async function submit(v) {
     if (step === 'code') {
@@ -265,8 +284,9 @@ function PinSetup({ me, server, why }) {
       refuse(e?.status ? e.message : NO_SIGNAL, 'pick'); return;
     }
     setStep('done'); setCls('is-ok is-told');
+    setLockServer(next);
     await sleep(1400);
-    leave(next);
+    leave();
   }
   const n = step === 'code' ? CODE_DIGITS : PIN_DIGITS;
   const type = (v) => { if (cls || busy) return; if (note) setNote(''); setValue(v); if (v.length === n) submit(v); };
