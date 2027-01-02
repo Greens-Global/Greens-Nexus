@@ -225,8 +225,8 @@ class KbPagesCase(unittest.TestCase):
         self.assertTrue(page["require_ack"])
         # the reader signs 1.0
         self._as(EMP)
-        self.assertEqual(self.client.post(f"/kb/pages/{pid}/sign", json={"typed_name": "Someone Else"}).status_code, 422)
-        r = self.client.post(f"/kb/pages/{pid}/sign", json={"typed_name": "Eve Test"})
+        self.assertEqual(self.client.post(f"/kb/pages/{pid}/sign", json={"typed_name": "Someone Else", "version": "1.0"}).status_code, 422)
+        r = self.client.post(f"/kb/pages/{pid}/sign", json={"typed_name": "Eve Test", "version": "1.0"})
         self.assertEqual(r.status_code, 200, r.text)
         self.assertTrue(r.json()["signed"])
         self.assertTrue(self.client.get(f"/kb/pages/{pid}").json()["signoff"]["signed"])

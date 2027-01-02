@@ -6,7 +6,8 @@ import { api } from '../../api';
 import { useRole } from '../../contexts/RoleContext';
 import PeoplePick from './PeoplePick';
 import { useToast, errText } from './Toast';
-import { goView } from '../lib';
+import {  } from '../lib';
+import { openTaskAnywhere } from '../../tasks/openTask';
 
 const REPEATS = [['', 'Once'], ['daily', 'Every Day'], ['weekly', 'Every Week'], ['monthly', 'Every Month']];
 
@@ -36,8 +37,7 @@ export default function StartTaskModal({ page, onClose }) {
       toast(`Task ${out.code || ''} created with ${out.steps} steps`.replace('  ', ' '));
       window.dispatchEvent(new CustomEvent('nexus:data-written'));
       onClose();
-      goView('tasks', 'mine');
-      setTimeout(() => window.dispatchEvent(new CustomEvent('nexus:open-task', { detail: { taskId: out.task_id } })), 0);
+      openTaskAnywhere(out.task_id);
     } catch (e) { toast(errText(e, 'Could not create the task'), 'err'); } finally { setBusy(false); }
   };
 
@@ -47,7 +47,7 @@ export default function StartTaskModal({ page, onClose }) {
              <span className="kb-meta" style={{ marginRight: 'auto' }}>{steps.length} steps become the checklist{photoSteps ? `, ${photoSteps} need a photo` : ''}</span>
              <button type="button" className="kb-btn" onClick={onClose}>Cancel</button>
              <button type="button" className="kb-btn pri" disabled={busy || !title.trim()} onClick={start}><CheckSquare />Create Task</button></div>}>
-      <div className="kb" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: 18 }}>
+      <div className="kb kb-two" style={{ gap: 18 }}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           <div className="kb-field"><label>Task Name</label><input className="kb-input" value={title} onChange={(e) => setTitle(e.target.value)} /></div>
           <div className="kb-field"><label>Assign To</label><PeoplePick value={assignee} onChange={setAssignee} allowClear={false} /></div>

@@ -60,7 +60,7 @@ export default function KnowledgeBase({ activeSub, onSubChange }) {
   }, []);
 
   const tab = TAB_OF[route.screen] || 'library';
-  const tabs = TABS.filter((t) => t.key !== 'manage' || me?.can_author).map((t) => ({
+  const tabs = TABS.filter((t) => t.key !== 'manage' || me?.can_author || me?.owned_collections?.length > 0).map((t) => ({
     ...t,
     badge: t.key === 'training' ? tabCount(counts, 'support', 'kb') : t.key === 'manage' ? (me?.review_count || 0) : 0,
   }));
@@ -80,6 +80,7 @@ export default function KnowledgeBase({ activeSub, onSubChange }) {
     case 'review': screen = <ReviewView kind="page" id={route.id} me={me} />; break;
     case 'training': screen = <MyTraining me={me} />; break;
     case 'courses': screen = <MyTraining me={me} seg="courses" />; break;
+    case 'training-team': screen = <MyTraining me={me} seg="team" />; break;   // a manager's people (01/01/2027)
     case 'training-compliance': screen = <MyTraining me={me} seg="compliance" />; break;
     case 'catalog': screen = <MyTraining me={me} seg="catalog" />; break;         // paths by role and department (11/07/2026)
     case 'path': screen = <PathView id={route.id} me={me} />; break;

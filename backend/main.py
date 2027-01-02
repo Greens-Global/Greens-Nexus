@@ -1893,6 +1893,12 @@ def _run_migrations():
             "ALTER TABLE kb_signatures ADD COLUMN time_zone VARCHAR DEFAULT ''",
             # A ticket file that is the desk's, 12/31/2026 (ticket_files.py). models.TaskAttachment.
             "ALTER TABLE task_attachments ADD COLUMN internal BOOLEAN DEFAULT 0",
+            # Training certificates filed in Egnyte, 01/01/2027 (kb_certificate.py). models.KbCertificate.
+            "ALTER TABLE kb_certificates ADD COLUMN filing_status VARCHAR DEFAULT ''",
+            "ALTER TABLE kb_certificates ADD COLUMN filing_path VARCHAR DEFAULT ''",
+            "ALTER TABLE kb_certificates ADD COLUMN filing_error VARCHAR DEFAULT ''",
+            "ALTER TABLE kb_certificates ADD COLUMN filing_attempts INTEGER DEFAULT 0",
+            "ALTER TABLE kb_certificates ADD COLUMN filing_next_at VARCHAR DEFAULT ''",
         ]
         with engine.connect() as conn:
             for sql in sqlite_migrations:
@@ -4551,6 +4557,12 @@ def _run_migrations():
         "ALTER TABLE kb_signatures ADD COLUMN IF NOT EXISTS time_zone VARCHAR DEFAULT ''",
         # A ticket file that is the desk's, 12/31/2026 (ticket_files.py). models.TaskAttachment.
         "ALTER TABLE task_attachments ADD COLUMN IF NOT EXISTS internal BOOLEAN DEFAULT FALSE",
+        # Training certificates filed in Egnyte, 01/01/2027 (kb_certificate.py). models.KbCertificate.
+        "ALTER TABLE kb_certificates ADD COLUMN IF NOT EXISTS filing_status VARCHAR DEFAULT ''",
+        "ALTER TABLE kb_certificates ADD COLUMN IF NOT EXISTS filing_path VARCHAR DEFAULT ''",
+        "ALTER TABLE kb_certificates ADD COLUMN IF NOT EXISTS filing_error VARCHAR DEFAULT ''",
+        "ALTER TABLE kb_certificates ADD COLUMN IF NOT EXISTS filing_attempts INTEGER DEFAULT 0",
+        "ALTER TABLE kb_certificates ADD COLUMN IF NOT EXISTS filing_next_at VARCHAR DEFAULT ''",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't

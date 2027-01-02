@@ -3,7 +3,8 @@ import { useEffect, useState } from 'react';
 import { Bell, Download, Check } from 'lucide-react';
 import { api, saveBlob } from '../../api';
 import AsyncSection from '../../components/AsyncState';
-import { Stat, Av } from '../components/Chips';
+import { Av } from '../components/Chips';
+import { dialog } from '../../ui/dialog';
 import { useToast, errText } from '../components/Toast';
 import { goKb, CELL_COLORS, fmtDate, plural } from '../lib';
 import { toCsv } from '../../operations/csv';
@@ -12,7 +13,9 @@ import TrainingReport from './TrainingReport';
 // Byte order mark: makes Excel read the file as UTF-8 (names with accents).
 const BOM = String.fromCharCode(0xFEFF);
 
-export default function Compliance({ me }) {
+// `embedded`: Training > My Team, for a manager with no Knowledge Base grant -
+// the same report without the Manage screens' own switch (01/01/2027).
+export default function Compliance({ me, embedded = false }) {
   const toast = useToast();
   const [scope, setScope] = useState('direct');
   const [company, setCompany] = useState('');
@@ -23,6 +26,10 @@ export default function Compliance({ me }) {
   const load = () => { setErr(''); api.kbCompliance({ scope, company, department }).then(setData).catch((e) => setErr(errText(e))); };
   useEffect(() => { load(); }, [scope, company, department]); // eslint-disable-line react-hooks/exhaustive-deps
   const nudge = async (emails) => { try { const r = await api.kbComplianceNudge(emails); toast(r.nudged ? `Nudged ${plural(r.nudged, 'person', 'people')}` : 'Nothing to nudge, or already nudged today'); setPicked([]); } catch (e) { toast(errText(e), 'err'); } };
+  const unlock = async (c, p) => {
+    if (!await dialog.confirm(`Give ${p.name} another round of tries on ${c.title}?`, { title: 'Unlock the Quiz', confirmText: 'Unlock' })) return;
+    try { await api.kbUnlockQuiz(c.id, p.email); toast(`Unlocked for ${p.name}. They get a bell.`); load(); } catch (e) { toast(errText(e), 'err'); }
+  };
   const exportCsv = () => {
     const head = ['Name', 'Email', 'Department', 'Job Title', ...data.columns.map((c) => c.title)];
     const lines = data.people.map((p) => [p.name, p.email, p.department, p.job_title, ...data.columns.map((c) => { const cell = p.cells[c.key]; return cell ? `${cell.status}${cell.due ? ` (due ${fmtDate(cell.due)})` : ''}` : ''; })]);
@@ -34,13 +41,13 @@ export default function Compliance({ me }) {
   return (
     <div className="kb-page">
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-        <h1 className="kb-h1" style={{ margin: 0, fontSize: 24 }}>Compliance</h1>
-        <div className="kb-seg">
+        {!embedded && <h1 className="kb-h1" style={{ margin: 0, fontSize: 24 }}>Compliance</h1>}
+        {!embedded && <div className="kb-seg">
           <button type="button" onClick={() => goKb('health')}>Health</button>
           <button type="button" className="on">Compliance</button>
           <button type="button" onClick={() => goKb('collections')}>Collections</button>
-          <button type="button" onClick={() => goKb('plans')}>Plans and Rules</button>
-        </div>
+          <button type="button" onClick={() => goKb('plans')}>Paths and Rules</button>
+        </div>}
         <span style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
           <button type="button" className="kb-btn" disabled={!data} onClick={exportCsv}><Download />CSV</button>
           <button type="button" className="kb-btn pri" disabled={!picked.length && !behind.length} onClick={() => nudge(picked.length ? picked : behind)}><Bell />Nudge {picked.length ? `${picked.length} Picked` : 'Everyone Behind'}</button>
@@ -58,20 +65,15 @@ export default function Compliance({ me }) {
       <AsyncSection loading={!data && !err} error={err ? new Error(err) : null} errorMessage={err} onRetry={load}>
         {data && (
           <>
-            {me?.can_manage && <TrainingReport />}
-            <div className="kb-stats">
-              <Stat value={`${data.stats.compliant_pct}%`} label="of requirements met" color={data.stats.compliant_pct >= 90 ? '#1e7b4e' : '#b45309'} />
-              <Stat value={data.stats.overdue} label="overdue or expired" color={data.stats.overdue ? '#dc2626' : undefined} />
-              <Stat value={data.stats.due_soon} label="due soon or in progress" color={data.stats.due_soon ? '#d97706' : undefined} />
-              <Stat value={`${data.stats.compliant_people} of ${data.stats.people}`} label="people fully compliant" />
-            </div>
+            {me?.can_manage && !embedded && <TrainingReport />}
+            {data.people.length > 0 && <div style={{ fontSize: 15 }}><b>{data.stats.compliant_pct}%</b> of requirements met. {data.stats.compliant_people} of {plural(data.stats.people, 'person', 'people')} fully done. {data.stats.overdue ? <b style={{ color: 'var(--dk-red-ink, #dc2626)' }}>{data.stats.overdue} overdue or expired.</b> : 'Nothing overdue.'} {data.stats.due_soon ? `${data.stats.due_soon} due soon or in progress.` : ''}</div>}
             {data.people.length === 0 && <div className="kb-card soft kb-empty">{scope === 'direct' ? 'No direct reports with requirements. Try My Whole Team.' : 'Nobody in this scope has training or policies assigned.'}</div>}
             {data.people.length > 0 && (
               <section className="kb-card" style={{ padding: 0, overflow: 'auto' }}>
                 <table className="kb-table" style={{ minWidth: 640 }}>
                   <thead><tr>
                     <th className="kb-sticky-col" style={{ minWidth: 220 }}><label className="kb-check" style={{ fontSize: 11 }}><input type="checkbox" checked={picked.length > 0 && picked.length === behind.length} onChange={(e) => setPicked(e.target.checked ? behind : [])} />Person</label></th>
-                    {data.columns.map((c) => <th key={c.key} style={{ minWidth: 120, maxWidth: 160 }}><a href="#c" onClick={(e) => { e.preventDefault(); goKb(c.kind === 'course' ? 'builder' : 'signatures', c.id); }} title={c.title} style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'inherit' }}>{c.kind === 'policy' ? 'Sign: ' : ''}{c.title}</a></th>)}
+                    {data.columns.map((c) => <th key={c.key} style={{ minWidth: 120, maxWidth: 160 }}><a href="#c" onClick={(e) => { e.preventDefault(); goKb(c.kind === 'course' ? (me?.can_author ? 'builder' : 'course') : (me?.can_author ? 'signatures' : 'page'), c.id); }} title={c.title} style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'inherit' }}>{c.kind === 'policy' ? 'Sign: ' : ''}{c.title}</a></th>)}
                     <th>Done</th>
                   </tr></thead>
                   <tbody>
@@ -82,7 +84,7 @@ export default function Compliance({ me }) {
                           const cell = p.cells[c.key];
                           if (!cell) return <td key={c.key}><span className="kb-meta">-</span></td>;
                           const tip = `${cell.status}${cell.due ? ` · due ${fmtDate(cell.due)}` : ''}${cell.expires ? ` · valid through ${fmtDate(cell.expires)}` : ''}${cell.days_overdue ? ` · ${cell.days_overdue} days overdue` : ''}${cell.escalated ? ' · escalated to the supervisor' : ''}`;
-                          return <td key={c.key}><div className="kb-grid-cell" style={{ background: CELL_COLORS[cell.color], outline: cell.escalated ? '2px solid #7f1d1d' : undefined, outlineOffset: -2 }} title={tip} aria-label={tip}>{cell.color === 'green' ? <Check size={14} /> : cell.days_overdue ? `${cell.days_overdue}d late${cell.escalated ? ' !' : ''}` : cell.pct != null && cell.status === 'In Progress' ? `${cell.pct}%` : cell.status}</div></td>;
+                          return <td key={c.key}><div className="kb-grid-cell" style={{ background: CELL_COLORS[cell.color], outline: cell.escalated ? '2px solid #7f1d1d' : undefined, outlineOffset: -2 }} title={tip} aria-label={tip}>{cell.color === 'green' ? <Check size={14} /> : cell.days_overdue ? `${cell.days_overdue}d late${cell.escalated ? ' !' : ''}` : cell.pct != null && cell.status === 'In Progress' ? `${cell.pct}%` : cell.status}</div>{cell.locked && <button type="button" className="kb-rev-link" style={{ fontSize: 12, marginTop: 4 }} onClick={() => unlock(c, p)}>Out of tries. Unlock</button>}</td>;
                         })}
                         <td style={{ whiteSpace: 'nowrap' }}><span style={{ color: CELL_COLORS.green, fontWeight: 600 }}>{p.counts.green}</span> / <span style={{ color: CELL_COLORS.amber, fontWeight: 600 }}>{p.counts.amber}</span> / <span style={{ color: CELL_COLORS.red, fontWeight: 600 }}>{p.counts.red}</span></td>
                       </tr>

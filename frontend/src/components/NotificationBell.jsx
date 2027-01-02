@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, lazy, Suspense } from 'react';
 import { createPortal } from 'react-dom';
-import { Bell, CheckCircle, XCircle, Package, ShoppingCart, RotateCcw, Check, X, Trash2, AlertCircle, User, Clock, HelpCircle, Megaphone, AlertTriangle, ChevronDown, ChevronRight, Sparkles, ArrowRight, Flag, Award, PenLine, Users, BookOpen, Unlock, Camera } from 'lucide-react';
+import { Bell, CheckCircle, XCircle, Package, ShoppingCart, RotateCcw, Check, X, Trash2, AlertCircle, User, Clock, HelpCircle, Lock, Megaphone, AlertTriangle, ChevronDown, ChevronRight, Sparkles, ArrowRight, Flag, Award, PenLine, Users, BookOpen, Unlock, Camera } from 'lucide-react';
 import { useNotifications } from '../contexts/NotificationContext';
 import { useInventory }      from '../contexts/InventoryContext';
 import { useRequisitions }   from '../contexts/RequisitionContext';
@@ -85,6 +85,7 @@ const TYPE_META = {
   kb_team_training:     { icon: Users,       label: 'Team Training Behind',   color: 'var(--color-orange)' },
   kb_course_complete:   { icon: Award,       label: 'Course Completed',       color: 'var(--color-green)'  },
   kb_plan_assigned:     { icon: BookOpen,    label: 'Training Plan Assigned', color: 'var(--color-blue)'   },
+  kb_quiz_locked:       { icon: Lock,        label: 'Out of Quiz Tries',      color: 'var(--color-orange)' },
   kb_quiz_unlocked:     { icon: Unlock,      label: 'Quiz Unlocked',          color: 'var(--color-blue)'   },
   kb_flag:              { icon: Flag,        label: 'Page Reported',          color: 'var(--color-red)'    },
   kb_flag_resolved:     { icon: CheckCircle, label: 'Page Fixed',             color: 'var(--color-green)'  },

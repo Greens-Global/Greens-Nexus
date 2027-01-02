@@ -2,7 +2,7 @@
 // Changes Only / Whole Page / Side by Side, the checklist, Approve or
 // Request Changes with a note.
 import { useEffect, useState } from 'react';
-import { Check, X, AlertTriangle, Plus, Minus } from 'lucide-react';
+import { Check, X, AlertTriangle, Plus, Minus, Pencil, RotateCcw } from 'lucide-react';
 import { api } from '../../api';
 import AsyncSection from '../../components/AsyncState';
 import Blocks from '../components/Blocks';
@@ -48,16 +48,18 @@ export default function ReviewView({ kind, id, me }) {
   useEffect(() => { if (firstHandbook) setMode('whole'); }, [firstHandbook]);
   // The page trail: KNOWLEDGE BASE / MANAGE / <page> over the review (11/04/2026).
   useTrailCrumbs(page ? [{ label: 'Manage', onClick: () => goKb('health') }, { label: page.title, onClick: () => goKb('page', page.id) }] : []);
-  const canReview = isRev ? data?.can_review : data?.can_review;
+  const canReview = data?.can_review;
+  const mine = isRev ? !!data?.mine : !!me?.email && (page?.owner_email || '').toLowerCase() === me.email;
   const decide = async (decision) => {
     if (decision === 'request_changes' && !note.trim()) { toast('Say what needs to change', 'err'); return; }
     setBusy(true);
     try {
-      const out = isRev ? await api.kbReviewRevision(id, { decision, note }) : await api.kbReviewPage(id, { decision, note });
+      const out = isRev ? await api.kbReviewRevision(id, { decision, note, rev: data.updated_at }) : await api.kbReviewPage(id, { decision, note, rev: data.updated_at });
       toast(decision === 'approve' ? `Published as v${isRev ? out.page.version : out.version}` : 'Sent back with your note');
       goKb('page', page.id);
-    } catch (e) { toast(errText(e), 'err'); } finally { setBusy(false); }
+    } catch (e) { toast(errText(e), 'err'); if (e?.status === 409) load(); } finally { setBusy(false); }
   };
+  const withdraw = () => api.kbWithdrawRevision(id).then(() => { toast('Back to a draft'); goKb('editor', page.id); }).catch((e) => toast(errText(e), 'err'));
   const CHECKS = handbook ? [
     'The wording is right and nothing is missing',
     data?.resign ? 'Employees should sign for this version' : 'Nobody needs to sign again for this change',
@@ -81,7 +83,7 @@ export default function ReviewView({ kind, id, me }) {
           {isRev && data.change_note && <Banner kind="blue">Author's note: {data.change_note}</Banner>}
           {isRev && handbook && <Banner kind="amber" icon={AlertTriangle}>{data.resign ? 'Approving this sends the handbook to every California employee to sign: an email, a bell and the yellow bar each.' : 'Approving this changes the wording employees read. Nobody is asked to sign.'}</Banner>}
           {isRev && !handbook && data.resign && <Banner kind="amber" icon={AlertTriangle}>A major version of a signed policy: approving it asks everyone in the audience to sign again.</Banner>}
-          {!canReview && (isRev ? data.status === 'in_review' : page.status === 'in_review') && <Banner kind="amber" icon={AlertTriangle}>{data.why_not || 'You are not the reviewer for this page.'} You can read it and leave a comment.</Banner>}
+          {!canReview && (isRev ? data.status === 'in_review' : page.status === 'in_review') && <Banner kind="amber" icon={AlertTriangle}>{data.why_not || 'You are not the reviewer for this page.'}</Banner>}
           {(isRev ? data.status !== 'in_review' : page.status !== 'in_review') && <Banner kind="blue">This {isRev ? 'revision' : 'page'} is not in review ({(isRev ? data.status : page.status).replace('_', ' ')}).</Banner>}
 
           <div className="kb-cols">
@@ -111,13 +113,15 @@ export default function ReviewView({ kind, id, me }) {
               <section className="kb-card">
                 <h3 className="kb-h3" style={{ marginBottom: 10 }}>Decision</h3>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 12 }}>
-                  {!handbook && <label className="kb-check" style={{ fontSize: 13, color: 'var(--kb-dim)' }}><input type="checkbox" checked readOnly />Reviewer is not the author{canReview ? '' : ' (you are, or not the reviewer)'}</label>}
+                  {!handbook && canReview && mine && <div className="kb-meta">This is your own change. As a Super Administrator you can approve it yourself.</div>}
                   {CHECKS.map((c) => <label key={c} className="kb-check" style={{ fontSize: 13 }}><input type="checkbox" checked={!!checks[c]} onChange={(e) => setChecks({ ...checks, [c]: e.target.checked })} />{c}</label>)}
                 </div>
                 <textarea className="kb-textarea" style={{ minHeight: 80 }} value={note} onChange={(e) => setNote(e.target.value)} placeholder="A note for the author. Required when you request changes." disabled={!canReview} />
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 10 }}>
                   <button type="button" className="kb-btn pri" disabled={!canReview || busy} onClick={() => decide('approve')}><Check />Approve and Publish v{isRev ? data.next_version : '1.0'}</button>
                   <button type="button" className="kb-btn" disabled={!canReview || busy} onClick={() => decide('request_changes')}><X />Request Changes</button>
+                  {isRev && data.can_fix && <button type="button" className="kb-btn" disabled={busy} onClick={() => goKb('editor', page.id)}><Pencil />Edit Before Approving</button>}
+                  {isRev && data.can_edit && !data.can_fix && data.status === 'in_review' && <button type="button" className="kb-btn" disabled={busy} onClick={withdraw}><RotateCcw />Take It Back</button>}
                 </div>
                 <div className="kb-meta" style={{ marginTop: 10 }}>Who sees it after approval: {handbook ? `California employees, HR and Super Administrators${data.resign ? ', and every California employee is asked to sign' : ''}` : `everyone in the company wall${page.require_ack ? ', and the audience is asked to sign' : ''}`}.</div>
               </section>

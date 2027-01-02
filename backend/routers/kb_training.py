@@ -2,30 +2,34 @@
 quiz, certificates with serials, assignments and rules, Training Plans,
 My Training, and Manage > Compliance.
 
-Answers never leave the server. A learner gets the questions (shuffled,
-options shuffled) when an attempt opens; grading happens on submit; the
-result names which questions were missed and where to reread, never the
-right answer. Three tries, then a manager unlocks another round.
+A learner gets the questions (shuffled, options shuffled) when an attempt
+opens, never the answers; grading happens on submit. The result teaches
+(Neil, 01/01/2027: "it told me I passed but never showed me what I missed"):
+every question with what they picked, why, and the lesson to reread. The
+right answers come with a pass and on a checkpoint, which is practice; a
+person who still has to pass is not shown them. Three tries, then a manager
+unlocks another round.
 """
 from __future__ import annotations
 
-import io
 import json
 import random
 import re
 from typing import Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response
 from pydantic import BaseModel
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 import auth
+import bell_settle
 import kb_access
 import kb_ai
 import kb_audience
 import kb_blocks
+import kb_certificate
 import kb_core
 import kb_handbook
 import models
@@ -248,18 +252,22 @@ def _is_correct(q: dict, given, idx) -> tuple[bool, bool]:
     return set(mapped) == set(q["answer"]), bool(mapped)
 
 
-def _norm_quiz(q: dict) -> dict:
+def _norm_quiz(q: dict, draft: bool = False) -> dict:
+    """The quiz in its stored shape. An incomplete question is dropped - no
+    text, no answer marked, a blank option - the rule the builder's warning
+    counts by. A `draft` keeps it: an autosave used to delete the question
+    somebody was still writing."""
     qs = []
     for x in q.get("questions") or []:
-        if not isinstance(x, dict) or not str(x.get("q") or "").strip():
+        if not isinstance(x, dict) or not (draft or str(x.get("q") or "").strip()):
             continue
         t = x.get("type") if x.get("type") in QUESTION_TYPES else "single"
         keywords: list[str] = []
         if t == "order":
             # Put in order (WP 5.5): `options` are the items in their RIGHT order;
             # the learner sees them shuffled and arranges them.
-            opts = [str(o)[:300] for o in (x.get("options") or []) if str(o).strip()][:8]
-            if len(opts) < 2:
+            opts = [str(o)[:300] for o in (x.get("options") or []) if draft or str(o).strip()][:8]
+            if len(opts) < 2 and not draft:
                 continue
             ans = []
         elif t == "photo":
@@ -272,7 +280,7 @@ def _norm_quiz(q: dict) -> dict:
             if isinstance(raw_kw, str):
                 raw_kw = raw_kw.split(",")
             keywords = [str(k).strip().lower()[:60] for k in raw_kw if str(k).strip()][:8]
-            if not keywords:
+            if not keywords and not draft:
                 continue
             opts, ans = [], []
         else:
@@ -285,7 +293,9 @@ def _norm_quiz(q: dict) -> dict:
             ans = sorted({int(a) for a in (ans or []) if isinstance(a, int) and 0 <= a < len(opts)})
             if t != "multi":
                 ans = ans[:1]
-        item = {"_id": str(x.get("_id") or kb_core.new_id("q")), "type": t, "q": str(x["q"]).strip()[:600], "options": opts, "answer": ans,
+            if not draft and (not ans or any(not o.strip() for o in opts)):
+                continue
+        item = {"_id": str(x.get("_id") or kb_core.new_id("q")), "type": t, "q": str(x.get("q") or "").strip()[:600], "options": opts, "answer": ans,
                 "explanation": str(x.get("explanation") or "")[:400], "lessonId": str(x.get("lessonId") or "")}
         if keywords:
             item["keywords"] = keywords
@@ -310,7 +320,7 @@ def _page_for_lesson(db: Session, did: str, user: Optional[dict]):
 _DOC_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")   # a Documentation page id (frontend/src/support/docsContent.js)
 
 
-def _norm_lessons(db: Session, lessons: list, user: Optional[dict] = None) -> list[dict]:
+def _norm_lessons(db: Session, lessons: list, user: Optional[dict] = None, draft: bool = False) -> list[dict]:
     out = []
     for L in lessons or []:
         if not isinstance(L, dict):
@@ -337,7 +347,7 @@ def _norm_lessons(db: Session, lessons: list, user: Optional[dict] = None) -> li
                 item["title"] = d.title
         elif t == "checkpoint":
             item.update({"docId": "", "docVersion": "", "blocks": None,
-                         "questions": _norm_quiz({"questions": L.get("questions") or []})["questions"][:10]})
+                         "questions": _norm_quiz({"questions": L.get("questions") or []}, draft)["questions"][:10]})
         else:
             item.update({"docId": "", "docVersion": "", "blocks": kb_blocks.sanitize(L.get("blocks") or kb_blocks.doc(), image_ok=lambda u: not u.startswith("data:"))})
         out.append(item)
@@ -370,7 +380,8 @@ def _course_card(db: Session, c: models.KbCourse, email: str) -> dict:
             "assigned": bool(asn), "due_date": asn.due_date if asn else "", "source": asn.source if asn else "",
             "plan_id": asn.plan_id if asn else "", "my_status": st["status"], "my_pct": st["pct"], "expires": st["expires"],
             "days_overdue": st["days_overdue"], "completed_at": (prog.completed_at if prog else ""),
-            "certificate": ({"id": cert.id, "serial": cert.serial, "issued_at": cert.issued_at, "expires_at": cert.expires_at} if cert else None),
+            "certificate": ({"id": cert.id, "serial": cert.serial, "issued_at": cert.issued_at, "issued_on": kb_certificate.issued_day(db, cert), "expires_at": cert.expires_at,
+                             "user_name": cert.user_name, "course_title": cert.course_title, "score": cert.score} if cert else None),
             "has_draft": bool(c.draft)}
 
 
@@ -391,21 +402,104 @@ def _course_learner(db: Session, c: models.KbCourse, user: dict) -> dict:
     all_done = all(L["done"] for L in lessons) if lessons else True
     used = kb_core.attempts_used(db, c, email)
     allowed = kb_core.tries_allowed(c, prog)
-    open_attempt = db.query(models.KbQuizAttempt).filter(models.KbQuizAttempt.course_id == c.id, models.KbQuizAttempt.user_email == email,
-                                                        models.KbQuizAttempt.status == "open").first()
-    last = db.query(models.KbQuizAttempt).filter(models.KbQuizAttempt.course_id == c.id, models.KbQuizAttempt.user_email == email,
-                                                models.KbQuizAttempt.status == "graded").order_by(models.KbQuizAttempt.created_at.desc()).first()
+    open_attempt = _finals(db, c, email, "open").first()
+    last = _finals(db, c, email, "graded").first()
     card.update({
         "overview": _j(c.overview, []), "lessons": lessons,
         "quiz": {**_quiz_public(settings), "locked": not all_done, "tries_used": used, "tries_allowed": allowed,
                  "tries_left": max(0, allowed - used), "open_attempt_id": open_attempt.id if open_attempt else "",
-                 "in_review": bool(db.query(models.KbQuizAttempt).filter(models.KbQuizAttempt.course_id == c.id, models.KbQuizAttempt.user_email == email,
-                                                                         models.KbQuizAttempt.status == "review").first()),
+                 "in_review": _finals(db, c, email, "review").first() is not None,
                  "passed": bool(prog and prog.passed), "score": (prog.quiz_score if prog else None),
                  "last": ({"score": last.score, "passed": last.passed, "at": last.created_at, "missed": _j(last.missed, [])} if last else None)},
+        "trains": bool((c.delivery or "") == "in_person" and db.query(models.KbSession.id).filter(
+            models.KbSession.course_id == c.id, models.KbSession.trainer_email == email, models.KbSession.status != "canceled").first()),
         "started_at": prog.started_at if prog else "", "can_edit": kb_access.can_edit_course(c, user, db),
     })
     return card
+
+
+# ----------------------------------------------------------------- attempts (review, 01/01/2027)
+# One table holds the final quiz's attempts and the checkpoints' (course_major
+# -1). Everything about the FINAL reads through `_finals`: an open checkpoint a
+# person walked away from was handed back as their final quiz - an empty one,
+# graded 0% (Neil, 01/01/2027).
+
+CHECKPOINT = -1
+
+
+def _finals(db: Session, c: models.KbCourse, email: str, status: str):
+    return (db.query(models.KbQuizAttempt)
+            .filter(models.KbQuizAttempt.course_id == c.id, models.KbQuizAttempt.user_email == email,
+                    models.KbQuizAttempt.status == status, func.coalesce(models.KbQuizAttempt.course_major, 0) != CHECKPOINT)
+            .order_by(models.KbQuizAttempt.created_at.desc()))
+
+
+def _attempt_questions(db: Session, c: models.KbCourse, a: models.KbQuizAttempt) -> dict[str, dict]:
+    """The questions as this attempt asked them, by id: those of the version
+    it was opened on. A course published again in between may have reworded an
+    option or moved the right one, and the answers are positions."""
+    if (a.course_major or 0) != (c.major or 0):
+        v = db.query(models.KbCourseVersion).filter(models.KbCourseVersion.course_id == c.id, models.KbCourseVersion.major == a.course_major).first()
+        if v is not None:
+            return {q["_id"]: q for q in _j(v.quiz, {}).get("questions") or [] if isinstance(q, dict) and q.get("_id")}
+    return {q["_id"]: q for q in kb_core.course_settings(c)["questions"]}
+
+
+def _fits(a: models.KbQuizAttempt, by_id: dict) -> bool:
+    """Every question the attempt drew is still there, with the options it showed."""
+    qids, order = _j(a.question_ids, []), _j(a.option_order, {})
+    return bool(qids) and all(q in by_id and sorted(order.get(q) or []) == list(range(len(by_id[q].get("options") or []))) for q in qids)
+
+
+def _shown(a: models.KbQuizAttempt, by_id: dict) -> list[dict]:
+    order = _j(a.option_order, {})
+    return [{"_id": qid, "type": by_id[qid].get("type") or "single", "q": by_id[qid]["q"],
+             "options": [by_id[qid]["options"][i] for i in order.get(qid) or []]} for qid in _j(a.question_ids, [])]
+
+
+def _question_review(q: dict, given, idx, ok: bool, lessons: dict, reveal: bool) -> dict:
+    """One answered question, for the learner to learn from (Neil, 01/01/2027:
+    "it told me I passed but never showed me what I missed"): the question with
+    what they picked, why, and the lesson to reread. The right answer goes out
+    only with `reveal`: after a pass and on a checkpoint, never to someone who
+    still has to pass this quiz."""
+    t = q.get("type") or "single"
+    opts = q.get("options") or []
+    idx = [i for i in (idx or range(len(opts))) if 0 <= i < len(opts)]
+    L = lessons.get(q.get("lessonId") or "") or {}
+    out = {"id": q["_id"], "type": t, "q": q["q"], "correct": ok, "explanation": q.get("explanation") or "",
+           "lesson_id": L.get("_id") or "", "lesson_title": L.get("title") or "", "options": [], "yours": []}
+    if t in ("short", "photo"):
+        out["text"] = given[:1000] if isinstance(given, str) else ""
+        out["unanswered"] = not out["text"].strip()
+        return out
+    picked = [int(p) for p in (given if isinstance(given, list) else [given]) if isinstance(p, int) and not isinstance(p, bool) and 0 <= p < len(idx)]
+    out["unanswered"] = not picked
+    if t == "order":
+        out["yours"] = [opts[idx[p]] for p in picked]
+        if reveal:
+            out["right_order"] = list(opts)
+        return out
+    right = set(q.get("answer") or [])
+    out["options"] = [{"text": opts[i], "picked": pos in picked, **({"right": i in right} if reveal else {})} for pos, i in enumerate(idx)]
+    return out
+
+
+def _attempt_review(db: Session, c: models.KbCourse, a: models.KbQuizAttempt, reveal: bool) -> list[dict]:
+    """Every question of a graded final, in the order it was asked."""
+    by_id, order, given = _attempt_questions(db, c, a), _j(a.option_order, {}), _j(a.answers, {})
+    lessons = {L["_id"]: L for L in kb_core.lessons_of(c)}
+    missed = {m.get("id"): m for m in _j(a.missed, []) if isinstance(m, dict)}
+    out = []
+    for qid in _j(a.question_ids, []):
+        q = by_id.get(qid)
+        if q is None:
+            continue
+        r = _question_review(q, given.get(qid), order.get(qid), qid not in missed, lessons, reveal)
+        if qid in missed and missed[qid].get("explanation"):   # a photo sent back carries its reviewer's note
+            r["explanation"] = missed[qid]["explanation"]
+        out.append(r)
+    return out
 
 
 def _touch_progress(db: Session, c: models.KbCourse, email: str) -> models.KbCourseProgress:
@@ -453,10 +547,7 @@ def _finish(db: Session, c: models.KbCourse, prog: models.KbCourseProgress, emai
                        body=f"{_name(db, email)} completed {c.title}" + (f" with {prog.quiz_score}%" if with_score else "")
                        + (f", signed off by {_name(db, signed_off_by)}" if signed_off_by else ""),
                        ref_id=c.id, item_name=c.title, sub="compliance", requested_by=email)
-    # a plan completes when all of its courses and policies are done
-    for pa in db.query(models.KbPlanAssignment).filter(models.KbPlanAssignment.user_email == email, models.KbPlanAssignment.completed_at == "").all():
-        if _plan_done(db, pa, email):
-            pa.completed_at = kb_core.now()
+    complete_plans(db, email)
     # their onboarding checklist's step for this course ticks now, not at the nightly pass
     emp = db.query(models.NexusEmployee).filter(models.NexusEmployee.work_email == email).first()
     if emp is not None:
@@ -469,7 +560,7 @@ def _plan_items(db: Session, plan: models.KbTrainingPlan, email: str) -> list[di
     for it in _plan_items_in(_j(plan.items, [])):
         if it.get("kind") == "course":
             c = db.query(models.KbCourse).filter(models.KbCourse.id == it.get("id")).first()
-            if not c:
+            if not c or c.status == "archived":   # nobody can open it any more: it never holds a path open
                 continue
             st = kb_core.training_status(db, c, kb_core.progress_of(db, c, email), "", email)
             out.append({"kind": "course", "id": c.id, "title": c.title, "code": c.course_code or "", "done": st["status"] == "Completed", "status": st["status"],
@@ -477,7 +568,7 @@ def _plan_items(db: Session, plan: models.KbTrainingPlan, email: str) -> list[di
                         "description": c.description or "", "published": c.status == "published", "stage": it["stage"]})
         elif it.get("kind") == "policy":
             d = db.query(models.KbDocument).filter(models.KbDocument.id == it.get("id")).first()
-            if not d:
+            if not d or d.status == "archived":
                 continue
             signed = bool(kb_core.signature_for(db, d, email)) if d.status == "approved" else False
             out.append({"kind": "policy", "id": d.id, "title": d.title, "code": d.doc_code or "", "done": signed, "status": "Signed" if signed else "To Sign",
@@ -492,7 +583,7 @@ def _plan_progress(db: Session, plan: models.KbTrainingPlan, email: str, pa: Opt
     stages = _stages(plan.stages)
     day = kb_core.today_for(db, email)
     return {"id": plan.id, "name": plan.name, "description": plan.description or "", "kind": plan.kind if plan.kind in PLAN_KINDS else "custom",
-            "stages": stages, "items": items, "done": sum(1 for i in items if i["done"]), "total": len(items),
+            "stages": stages, "items": items, "done": sum(1 for i in items if i["done"]), "total": len(_counted(items)),
             "est_minutes": sum(int(i.get("est_minutes") or 0) for i in items if i["kind"] == "course"),
             "open_enrollment": plan.open_enrollment is not False, "active": bool(plan.active),
             "audience_text": kb_audience.describe(kb_audience.loads(plan.audience), db) if plan.audience else "",
@@ -506,7 +597,22 @@ def _plan_done(db: Session, pa: models.KbPlanAssignment, email: str) -> bool:
     if not plan:
         return False
     items = _plan_items(db, plan, email)
-    return bool(items) and all(i["done"] for i in items)
+    return bool(_counted(items)) and all(i["done"] for i in _counted(items))
+
+
+def _counted(items: list[dict]) -> list[dict]:
+    """The steps a path is measured by: one still being written is shown, not
+    owed (published later, it opens the path again - kb_daily._late_courses)."""
+    return [i for i in items if i["done"] or i.get("published", True)]
+
+
+def complete_plans(db: Session, email: str) -> None:
+    """Close every path this person has finished - after a course, a sign-off
+    or a signature. The caller commits."""
+    db.flush()   # autoflush is off: what was just finished must be seen
+    for pa in db.query(models.KbPlanAssignment).filter(models.KbPlanAssignment.user_email == email, models.KbPlanAssignment.completed_at == "").all():
+        if _plan_done(db, pa, email):
+            pa.completed_at = kb_core.now()
 
 
 def my_training_summary(db: Session, email: str) -> dict:
@@ -541,7 +647,7 @@ def my_training_summary(db: Session, email: str) -> dict:
         plans.append(_plan_progress(db, plan, email, pa))
     # the plan with the most still to do first, a finished one last
     plans.sort(key=lambda p: (bool(p["completed_at"]), -p["days_overdue"], p["due_date"] or "9999", p["name"]))
-    certs = [{"id": x.id, "serial": x.serial, "course_title": x.course_title, "course_code": x.course_code, "score": x.score, "issued_at": x.issued_at,
+    certs = [{"id": x.id, "course_id": x.course_id, "serial": x.serial, "issued_on": kb_certificate.issued_day(db, x), "course_title": x.course_title, "course_code": x.course_code, "score": x.score, "issued_at": x.issued_at,
               "expires_at": x.expires_at, "course_major": x.course_major, "expired": bool(x.expires_at and x.expires_at < kb_core.today_for(db, email))}
              for x in db.query(models.KbCertificate).filter(models.KbCertificate.user_email == email, models.KbCertificate.revoked_at == "").order_by(models.KbCertificate.issued_at.desc()).all()]
     return {"due": due, "completed": completed, "plans": plans, "certificates": certs}
@@ -605,9 +711,9 @@ def create_course(body: CourseIn, user: dict = Depends(require_author), db: Sess
         c.delivery = body.delivery
     draft = _draft_of(c)
     if body.lessons is not None:
-        draft["lessons"] = _norm_lessons(db, body.lessons, user)
+        draft["lessons"] = _norm_lessons(db, body.lessons, user, draft=True)
     if body.quiz is not None:
-        draft["quiz"] = _norm_quiz(body.quiz)
+        draft["quiz"] = _norm_quiz(body.quiz, draft=True)
     c.draft = json.dumps(draft)
     db.add(c)
     kb_core.event(db, kind="course_created", actor=me, course_id=c.id, actor_name=c.owner_name)
@@ -670,9 +776,9 @@ def update_course(cid: str, body: CourseIn, user: dict = Depends(require_author)
     if body.teaches is not None:
         draft["teaches"] = ", ".join(_tags(body.teaches))
     if body.lessons is not None:
-        draft["lessons"] = _norm_lessons(db, body.lessons, user)
+        draft["lessons"] = _norm_lessons(db, body.lessons, user, draft=True)
     if body.quiz is not None:
-        draft["quiz"] = _norm_quiz(body.quiz)
+        draft["quiz"] = _norm_quiz(body.quiz, draft=True)
     c.draft = json.dumps(draft)
     if c.status == "draft":   # a never-published course shows its draft title in lists
         c.title, c.description, c.est_minutes, c.recert_months, c.departments = draft["title"], draft["description"], draft["est_minutes"], draft["recert_months"], draft["departments"]
@@ -823,22 +929,23 @@ def quiz_start(cid: str, user: dict = Depends(get_current_user), db: Session = D
     if not settings["questions"]:
         raise HTTPException(409, "This course has no quiz")
     prog = _touch_progress(db, c, email)
+    db.flush()
+    db.query(models.KbCourseProgress.id).filter(models.KbCourseProgress.id == prog.id).with_for_update().first()   # two taps open one attempt
     done = set(_j(prog.lessons_done, []))
     if not all(L["_id"] in done for L in kb_core.lessons_of(c)):
         raise HTTPException(409, "Finish every lesson first")
     if prog.passed:
         raise HTTPException(409, "You already passed this quiz")
-    if db.query(models.KbQuizAttempt).filter(models.KbQuizAttempt.course_id == c.id, models.KbQuizAttempt.user_email == email,
-                                             models.KbQuizAttempt.status == "review").first():
+    if _finals(db, c, email, "review").first():
         raise HTTPException(409, "Your answers are waiting for a photo review")
-    existing = db.query(models.KbQuizAttempt).filter(models.KbQuizAttempt.course_id == c.id, models.KbQuizAttempt.user_email == email,
-                                                    models.KbQuizAttempt.status == "open").first()
+    existing = _finals(db, c, email, "open").first()
     if existing:
-        order = _j(existing.option_order, {})
-        by_id = {q["_id"]: q for q in settings["questions"]}
-        shown = [{"_id": qid, "type": by_id[qid].get("type") or "single", "q": by_id[qid]["q"], "options": [by_id[qid]["options"][i] for i in order.get(qid, range(len(by_id[qid]["options"])))]}
-                 for qid in _j(existing.question_ids, []) if qid in by_id]
-        return {"attempt_id": existing.id, "questions": shown, "pass_pct": settings["pass_pct"], "tries_left": max(0, kb_core.tries_allowed(c, prog) - kb_core.attempts_used(db, c, email))}
+        by_id = _attempt_questions(db, c, existing)
+        if _fits(existing, by_id):
+            used = kb_core.attempts_used(db, c, email)
+            return {"attempt_id": existing.id, "questions": _shown(existing, by_id), "pass_pct": settings["pass_pct"],
+                    "tries_left": max(0, kb_core.tries_allowed(c, prog) - used), "try_number": used + 1}
+        existing.status = "expired"   # its questions are gone: a fresh one, and no try used
     used = kb_core.attempts_used(db, c, email)
     allowed = kb_core.tries_allowed(c, prog)
     if used >= allowed:
@@ -855,16 +962,22 @@ def quiz_start(cid: str, user: dict = Depends(get_current_user), db: Session = D
 @router.post("/quiz/{aid}/submit")
 def quiz_submit(aid: str, body: QuizSubmitIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     email = user["email"].lower()
-    a = db.query(models.KbQuizAttempt).filter(models.KbQuizAttempt.id == aid, models.KbQuizAttempt.user_email == email).first()
+    # locked: two sends of one attempt graded it twice and issued two certificates
+    a = db.query(models.KbQuizAttempt).filter(models.KbQuizAttempt.id == aid, models.KbQuizAttempt.user_email == email,
+                                              func.coalesce(models.KbQuizAttempt.course_major, 0) != CHECKPOINT).with_for_update().first()
     if not a:
         raise HTTPException(404, "Attempt not found")
     if a.status != "open":
         raise HTTPException(409, "Already graded")
     c = kb_access.get_course(db, a.course_id, user)
     settings = kb_core.course_settings(c)
-    by_id = {q["_id"]: q for q in settings["questions"]}
+    by_id = _attempt_questions(db, c, a)
+    if not _fits(a, by_id):
+        a.status = "expired"
+        db.commit()
+        raise HTTPException(409, "This quiz changed while it was open. Start it again - this did not use a try.")
     order = _j(a.option_order, {})
-    qids = [q for q in _j(a.question_ids, []) if q in by_id]
+    qids = _j(a.question_ids, [])
     lessons = {L["_id"]: L for L in kb_core.lessons_of(c)}
     correct = 0
     missed = []
@@ -904,9 +1017,8 @@ def _grade_attempt(db: Session, c: models.KbCourse, a: models.KbQuizAttempt, ema
     """Score an attempt and, on a pass, complete the course. One path for a
     quiz graded at once and one graded after its photo review (WP 5.5)."""
     settings = kb_core.course_settings(c)
-    score = int(round(100 * correct / total)) if total else 0
-    passed = score >= settings["pass_pct"]
-    qids = _j(a.question_ids, [])
+    score = 100 * correct // total if total else 0   # rounded down: 79.5% is not the 80% it takes to pass
+    passed = bool(total) and score >= settings["pass_pct"]
     a.score, a.passed, a.status, a.graded_at = score, passed, "graded", kb_core.now()
     a.missed = json.dumps(missed)
     prog = _touch_progress(db, c, email)
@@ -915,12 +1027,37 @@ def _grade_attempt(db: Session, c: models.KbCourse, a: models.KbQuizAttempt, ema
         prog.passed = True
         prog.quiz_score = score
         _complete_if_done(db, c, prog, email)
-    db.commit()
+    db.flush()
     used = kb_core.attempts_used(db, c, email)
     allowed = kb_core.tries_allowed(c, prog)
-    return {"score": score, "passed": passed, "pass_pct": settings["pass_pct"], "correct": correct, "total": total or len(qids), "missed": missed,
-            "tries_used": used, "tries_left": max(0, allowed - used), "locked": (not passed) and used >= allowed,
+    if not passed and used >= allowed:
+        mgr = kb_access.manager_of(db, email) or (c.owner_email or "").lower()
+        kb_core.notify(db, recipient=mgr, ntype="kb_quiz_locked", title="Out of Quiz Tries",
+                       body=f"{_name(db, email)} used every try on {c.title}. Unlock another round in Training, My Team.",
+                       ref_id=prog.id, item_name=c.title, sub="training-team", requested_by=email)
+    db.commit()
+    return {"score": score, "passed": passed, "pass_pct": settings["pass_pct"], "correct": correct, "total": total, "missed": missed,
+            "review": _attempt_review(db, c, a, reveal=passed), "tries_used": used, "tries_left": max(0, allowed - used), "locked": (not passed) and used >= allowed,
             "completed": bool(prog.completed_at), "certificate_id": prog.certificate_id or ""}
+
+
+@router.get("/courses/{cid}/quiz/review")
+def quiz_review(cid: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """The caller's own last final quiz, question by question: the try they
+    passed with (right answers shown), else their last try (never shown)."""
+    c = kb_access.get_course(db, cid, user)
+    email = user["email"].lower()
+    prog = kb_core.progress_of(db, c, email)
+    passed = bool(prog and prog.passed)
+    graded = _finals(db, c, email, "graded")
+    a = (graded.filter(models.KbQuizAttempt.passed == True).first() if passed else None) or graded.first()  # noqa: E712
+    if a is None:
+        return {"found": False, "review": []}
+    rows = _attempt_review(db, c, a, reveal=passed)
+    if not rows:   # an attempt from before the quiz was graded on the server kept no questions
+        return {"found": False, "review": []}
+    return {"found": True, "score": a.score, "passed": bool(a.passed), "pass_pct": kb_core.course_settings(c)["pass_pct"],
+            "correct": sum(1 for r in rows if r["correct"]), "total": len(rows), "at": a.graded_at or a.created_at, "review": rows}
 
 
 @router.post("/courses/{cid}/lessons/{lid}/checkpoint/start", status_code=201)
@@ -929,11 +1066,18 @@ def checkpoint_start(cid: str, lid: str, user: dict = Depends(get_current_user),
     L = next((x for x in kb_core.lessons_of(c) if x.get("_id") == lid and x.get("type") == "checkpoint"), None)
     if not L:
         raise HTTPException(404, "Checkpoint not found")
-    shown, order = _draw(c, L.get("questions") or [], True, 0)
     email = user["email"].lower()
+    here = json.dumps({"lesson": lid})
+    by_id = {q["_id"]: q for q in L.get("questions") or []}
+    for old in db.query(models.KbQuizAttempt).filter(models.KbQuizAttempt.course_id == c.id, models.KbQuizAttempt.user_email == email, models.KbQuizAttempt.status == "open",
+                                                     models.KbQuizAttempt.course_major == CHECKPOINT, models.KbQuizAttempt.answers == here).all():
+        if _fits(old, by_id) and set(_j(old.question_ids, [])) == set(by_id):
+            return {"attempt_id": old.id, "questions": _shown(old, by_id)}   # opened before and left: the same one, not another row
+        old.status = "expired"
+    shown, order = _draw(c, L.get("questions") or [], True, 0)
     a = models.KbQuizAttempt(id=kb_core.new_id("cp"), course_id=c.id, course_code=c.course_code or "", course_title=f"{c.title} - {L.get('title')}",
                              user_email=email, user_name=_name(db, email), score=0, passed=False, missed="[]", created_at=kb_core.now(), status="open",
-                             course_major=-1, question_ids=json.dumps([q["_id"] for q in shown]), option_order=json.dumps(order), answers=json.dumps({"lesson": lid}))
+                             course_major=CHECKPOINT, question_ids=json.dumps([q["_id"] for q in shown]), option_order=json.dumps(order), answers=here)
     db.add(a)
     db.commit()
     return {"attempt_id": a.id, "questions": shown}
@@ -941,10 +1085,11 @@ def checkpoint_start(cid: str, lid: str, user: dict = Depends(get_current_user),
 
 @router.post("/checkpoint/{aid}/submit")
 def checkpoint_submit(aid: str, body: QuizSubmitIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
-    """A checkpoint is practice: graded, shows what was missed, and marks the
-    lesson done either way. It never counts as a quiz try."""
+    """A checkpoint is practice: graded, shows every question with the right
+    answer and why, and marks the lesson done either way. It never counts as
+    a quiz try."""
     email = user["email"].lower()
-    a = db.query(models.KbQuizAttempt).filter(models.KbQuizAttempt.id == aid, models.KbQuizAttempt.user_email == email, models.KbQuizAttempt.course_major == -1).first()
+    a = db.query(models.KbQuizAttempt).filter(models.KbQuizAttempt.id == aid, models.KbQuizAttempt.user_email == email, models.KbQuizAttempt.course_major == CHECKPOINT).with_for_update().first()
     if not a or a.status != "open":
         raise HTTPException(404, "Checkpoint not found")
     c = kb_access.get_course(db, a.course_id, user)
@@ -954,17 +1099,20 @@ def checkpoint_submit(aid: str, body: QuizSubmitIn, user: dict = Depends(get_cur
         raise HTTPException(404, "Lesson not found")
     by_id = {q["_id"]: q for q in (L.get("questions") or [])}
     order = _j(a.option_order, {})
-    correct, missed = 0, []
+    lessons = {x["_id"]: x for x in kb_core.lessons_of(c)}
+    correct, missed, review = 0, [], []
     for qid in _j(a.question_ids, []):
         q = by_id.get(qid)
         if not q:
             continue
-        ok, _answered = _is_correct(q, (body.answers or {}).get(qid), order.get(qid))
+        given = (body.answers or {}).get(qid)
+        ok, _answered = _is_correct(q, given, order.get(qid))
+        review.append(_question_review(q, given, order.get(qid), ok, lessons, reveal=True))
         if ok:
             correct += 1
         else:
             missed.append({"id": qid, "q": q["q"], "explanation": q.get("explanation") or ""})
-    a.score, a.status, a.graded_at, a.missed = int(round(100 * correct / max(1, len(by_id)))), "graded", kb_core.now(), json.dumps(missed)
+    a.score, a.status, a.graded_at, a.missed = 100 * correct // max(1, len(review)), "graded", kb_core.now(), json.dumps(missed)
     a.passed = not missed
     prog = _touch_progress(db, c, email)
     done = _j(prog.lessons_done, [])
@@ -973,7 +1121,7 @@ def checkpoint_submit(aid: str, body: QuizSubmitIn, user: dict = Depends(get_cur
         prog.lessons_done = json.dumps(done)
     _complete_if_done(db, c, prog, email)
     db.commit()
-    return {"score": a.score, "correct": correct, "total": len(by_id), "missed": missed}
+    return {"score": a.score, "correct": correct, "total": len(review), "missed": missed, "review": review}
 
 
 @router.post("/courses/{cid}/unlock")
@@ -988,11 +1136,22 @@ def unlock(cid: str, body: UnlockIn, user: dict = Depends(get_current_user), db:
     if not prog:
         raise HTTPException(404, "That person has not started this course")
     prog.unlock_rounds = (prog.unlock_rounds or 0) + 1
+    bell_settle.settle(db, ref_id=prog.id, types=("kb_quiz_locked",))
     kb_core.event(db, kind="quiz_unlocked", actor=me, course_id=c.id, note=f"{target} {body.note or ''}".strip(), actor_name=_name(db, me))
     kb_core.notify(db, recipient=target, ntype="kb_quiz_unlocked", title="You Can Try the Quiz Again", body=f"{c.title}: {_name(db, me)} unlocked another round",
                    ref_id=c.id, item_name=c.title, sub=f"course:{c.id}", requested_by=me)
     db.commit()
     return {"tries_allowed": kb_core.tries_allowed(c, prog), "tries_used": kb_core.attempts_used(db, c, target)}
+
+
+def _without_leavers(db: Session, people: dict) -> dict:
+    """Someone who left owes nothing and drags no rate down. An address with no
+    People row (a guest) is kept."""
+    E = models.NexusEmployee
+    status: dict[str, set] = {}
+    for e, s in db.query(func.lower(E.work_email), E.status).filter(func.lower(E.work_email).in_(list(people))).all():
+        status.setdefault(e, set()).add(s)
+    return {e: v for e, v in people.items() if not status.get(e) or status[e] & {"onboarding", "active"}}
 
 
 @router.get("/courses/{cid}/report")
@@ -1005,6 +1164,7 @@ def course_report(cid: str, user: dict = Depends(require_author), db: Session = 
         people[a.user_email] = {"email": a.user_email, "name": a.user_name or _name(db, a.user_email), "due_date": a.due_date, "source": a.source, "assignment_id": a.id}
     for p in db.query(models.KbCourseProgress).filter(models.KbCourseProgress.course_id == c.id).all():
         people.setdefault(p.user_email, {"email": p.user_email, "name": _name(db, p.user_email), "due_date": "", "source": "", "assignment_id": ""})
+    people = _without_leavers(db, people)
     rows = []
     settings = kb_core.course_settings(c)
     for email, row in people.items():
@@ -1012,8 +1172,9 @@ def course_report(cid: str, user: dict = Depends(require_author), db: Session = 
         st = kb_core.training_status(db, c, prog, row["due_date"], email)
         attempts = db.query(models.KbQuizAttempt).filter(models.KbQuizAttempt.course_id == c.id, models.KbQuizAttempt.user_email == email,
                                                         models.KbQuizAttempt.status == "graded", models.KbQuizAttempt.course_major == (c.major or 0)).order_by(models.KbQuizAttempt.created_at).all()
-        rows.append({**row, **st, "score": prog.quiz_score if prog else None, "tries_used": len(attempts), "tries_allowed": kb_core.tries_allowed(c, prog),
-                     "locked": bool(prog) and not (prog.passed) and len(attempts) >= kb_core.tries_allowed(c, prog),
+        used = kb_core.attempts_used(db, c, email)
+        rows.append({**row, **st, "score": prog.quiz_score if prog else None, "tries_used": used, "tries_allowed": kb_core.tries_allowed(c, prog),
+                     "locked": bool(prog) and not (prog.passed) and used >= kb_core.tries_allowed(c, prog),
                      "completed_at": prog.completed_at if prog else "", "started_at": prog.started_at if prog else "",
                      "last_missed": _j(attempts[-1].missed, []) if attempts else []})
     rows.sort(key=lambda r: ({"Overdue": 0, "Expired": 1, "In Progress": 2, "Not Started": 3, "Completed": 4}.get(r["status"], 5), r["name"]))
@@ -1063,7 +1224,8 @@ def assign_course(cid: str, body: AssignIn, user: dict = Depends(require_author)
 def course_assignments(cid: str, user: dict = Depends(require_author), db: Session = Depends(get_db)):
     c = kb_access.get_course(db, cid, user)
     out = []
-    for a in db.query(models.KbCourseAssignment).filter(models.KbCourseAssignment.course_id == c.id).all():
+    rows = _without_leavers(db, {a.user_email: a for a in db.query(models.KbCourseAssignment).filter(models.KbCourseAssignment.course_id == c.id).all()})
+    for a in rows.values():
         st = kb_core.training_status(db, c, kb_core.progress_of(db, c, a.user_email), a.due_date, a.user_email)
         out.append({"id": a.id, "email": a.user_email, "name": a.user_name or _name(db, a.user_email), "due_date": a.due_date, "source": a.source,
                     "assigned_by": a.assigned_by, "created_at": a.created_at, **st})
@@ -1278,8 +1440,9 @@ def assign_plan(pid: str, body: PlanAssignIn, user: dict = Depends(require_autho
         emp = db.query(models.NexusEmployee).filter(models.NexusEmployee.work_email == e).first()
         if not emp or not kb_access.in_scope(db, e, sc):
             continue
-        if kb_daily.assign_plan(db, p, emp, due_days=p.due_days, source="manual", by=user["email"].lower()):
+        if kb_daily.assign_plan(db, p, emp, due_days=p.due_days, source="manual", by=user["email"].lower(), due_date=p.due_date or ""):
             made += 1
+        complete_plans(db, e)   # they may have done all of it already
     db.commit()
     return {"assigned": made, "plan": _plan_out(db, p)}
 
@@ -1442,18 +1605,12 @@ def generate(cid: str, body: GenerateIn, background_tasks: BackgroundTasks, user
 
 # ----------------------------------------------------------------- certificates
 
-def _cert_out(db: Session, x: models.KbCertificate) -> dict:
-    return {"id": x.id, "serial": x.serial, "course_id": x.course_id, "course_code": x.course_code, "course_title": x.course_title, "course_major": x.course_major,
-            "user_email": x.user_email, "user_name": x.user_name or _name(db, x.user_email), "score": x.score, "issued_at": x.issued_at, "expires_at": x.expires_at,
-            "expired": bool(x.expires_at and x.expires_at < kb_core.today_for(db, x.user_email)), "revoked": bool(x.revoked_at), "legacy": bool(x.legacy)}
-
-
 @router.get("/certificates/lookup")
 def certificate_lookup(serial: str = Query(...), user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     x = db.query(models.KbCertificate).filter(models.KbCertificate.serial == serial.strip().upper()).first()
     if not x:
         return {"found": False}
-    return {"found": True, **_cert_out(db, x)}
+    return {"found": True, **kb_certificate.out(db, x)}
 
 
 @router.get("/certificates/{cert_id}")
@@ -1462,70 +1619,45 @@ def get_certificate(cert_id: str, user: dict = Depends(get_current_user), db: Se
     if not x:
         raise HTTPException(404, "Certificate not found")
     me = user["email"].lower()
-    if x.user_email != me and not kb_access.is_author(user, db) and kb_access.manager_of(db, x.user_email) != me:
+    if kb_certificate.may_see(db, user, x.user_email):
+        return kb_certificate.out(db, x)
+    if not kb_access.is_author(user, db):
         raise HTTPException(404, "Certificate not found")
     if x.user_email != me:
         kb_access.assert_wall(x, user, db, owner_attr="user_email")   # an author never opens another company's
-    return _cert_out(db, x)
+    return kb_certificate.out(db, x)
 
 
 @router.get("/certificates/{cert_id}/pdf")
 def certificate_pdf(cert_id: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     out = get_certificate(cert_id, user, db)
-    from reportlab.lib import colors
-    from reportlab.lib.pagesizes import landscape, letter
-    from reportlab.pdfgen import canvas as rl_canvas
-    buf = io.BytesIO()
-    W, H = landscape(letter)
-    cv = rl_canvas.Canvas(buf, pagesize=landscape(letter))
-    cv.setTitle(f"Certificate {out['serial']}")
-    green = colors.HexColor("#1e7b4e")
-    cv.setStrokeColor(green)
-    cv.setLineWidth(6)
-    cv.rect(28, 28, W - 56, H - 56)
-    cv.setLineWidth(1)
-    cv.setStrokeColor(colors.HexColor("#cbd5e1"))
-    cv.rect(40, 40, W - 80, H - 80)
-    cv.setFillColor(green)
-    cv.setFont("Helvetica-Bold", 14)
-    cv.drawCentredString(W / 2, H - 90, "GREENS GLOBAL  ·  NEXUS KNOWLEDGE BASE")
-    cv.setFillColor(colors.HexColor("#0f172a"))
-    cv.setFont("Helvetica-Bold", 34)
-    cv.drawCentredString(W / 2, H - 150, "Certificate of Completion")
-    cv.setFont("Helvetica", 14)
-    cv.setFillColor(colors.HexColor("#64748b"))
-    cv.drawCentredString(W / 2, H - 185, "This certifies that")
-    cv.setFillColor(colors.HexColor("#0f172a"))
-    cv.setFont("Helvetica-Bold", 28)
-    cv.drawCentredString(W / 2, H - 230, out["user_name"][:60])
-    cv.setFont("Helvetica", 14)
-    cv.setFillColor(colors.HexColor("#64748b"))
-    cv.drawCentredString(W / 2, H - 262, "completed the course")
-    cv.setFillColor(colors.HexColor("#0f172a"))
-    cv.setFont("Helvetica-Bold", 22)
-    cv.drawCentredString(W / 2, H - 300, out["course_title"][:70])
-    cv.setFont("Helvetica", 13)
-    cv.setFillColor(colors.HexColor("#334155"))
-    parts = [f"Course {out['course_code']}" if out["course_code"] else "", f"version {out['course_major']}", f"score {out['score']}%" if out["score"] else ""]
-    cv.drawCentredString(W / 2, H - 328, "  ·  ".join(p for p in parts if p))
+    return Response(kb_certificate.pdf(out), media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{out["serial"]}.pdf"'})
 
-    def us(iso: str) -> str:
-        try:
-            y, m, d = iso[:10].split("-")
-            return f"{m}/{d}/{y}"
-        except ValueError:
-            return iso
-    cv.drawCentredString(W / 2, H - 352, f"Issued {us(out['issued_at'])}" + (f"  ·  Valid through {us(out['expires_at'])}" if out["expires_at"] else ""))
-    cv.setFont("Helvetica", 10)
-    cv.setFillColor(colors.HexColor("#64748b"))
-    cv.drawCentredString(W / 2, 70, f"Serial {out['serial']}  ·  Check any certificate in Nexus under Training > Certificate Check")
-    cv.showPage()
-    cv.save()
-    buf.seek(0)
-    return StreamingResponse(buf, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{out["serial"]}.pdf"'})
+
+@router.get("/people/{employee_id}/training")
+def person_training(employee_id: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """One person's training for HR and their managers (Neil, 01/01/2027): each
+    course with where it stands, and their certificates. Their own My Learning
+    reads the same summary, so the two never disagree."""
+    emp = db.query(models.NexusEmployee).filter(models.NexusEmployee.id == employee_id).first()
+    email = (emp.work_email or "").lower() if emp else ""
+    if not email or not kb_certificate.may_see(db, user, email):
+        raise HTTPException(404, "Not found")
+    s = my_training_summary(db, email)
+    filed = dict(db.query(models.KbCertificate.id, models.KbCertificate.filing_status).filter(models.KbCertificate.user_email == email).all())
+    courses = [{"id": c["id"], "title": c["title"], "status": c["my_status"], "pct": c["my_pct"], "due_date": c["due_date"], "days_overdue": c["days_overdue"],
+                "completed_at": c["completed_at"], "expires": c["expires"]} for c in s["due"] + s["completed"]]
+    return {"courses": courses, "certificates": [{**x, "filed": filed.get(x["id"]) == "filed"} for x in s["certificates"]]}
 
 
 # ----------------------------------------------------------------- compliance
+
+def _out_of_tries(db: Session, c: models.KbCourse, prog, email: str) -> bool:
+    """No quiz tries left: their manager unlocks another round from here."""
+    if prog is None or prog.passed or prog.quiz_score is None:   # never graded: nothing to count
+        return False
+    return kb_core.attempts_used(db, c, email) >= kb_core.tries_allowed(c, prog)
+
 
 @router.get("/compliance")
 def compliance(scope: str = "direct", company: str = "", department: str = "", manager: str = "",
@@ -1559,6 +1691,12 @@ def compliance(scope: str = "direct", company: str = "", department: str = "", m
     policies = [d for d in db.query(models.KbDocument).filter(models.KbDocument.status == "approved", models.KbDocument.require_ack.is_(True)).all()
                 if not kb_handbook.is_handbook(d) or kb_handbook.may_read(user, db)]
     policy_aud = {d.id: kb_core.policy_audience_emails(db, d) for d in policies}
+    # everyone's rows in one read each: one question per person per course was 11 seconds for 33 people (01/01/2027)
+    listed = [(p.work_email or "").lower() for p in people]
+    A, G = models.KbCourseAssignment, models.KbCourseProgress
+    asns = {(a.course_id, a.user_email): a for a in db.query(A).filter(A.user_email.in_(listed)).order_by(A.created_at.desc()).all()}
+    progs = {(g.course_id, g.user_email): g for g in db.query(G).filter(G.user_email.in_(listed)).all()}
+    kb_core.preload_signs(db, people)
     cols: list[dict] = []
     used_course, used_policy = set(), set()
     rows = []
@@ -1567,23 +1705,22 @@ def compliance(scope: str = "direct", company: str = "", department: str = "", m
         cells = {}
         counts = {"green": 0, "amber": 0, "red": 0}
         for c in courses:
-            a = _assignment(db, c, email)
-            prog = kb_core.progress_of(db, c, email)
+            a, prog = asns.get((c.id, email)), progs.get((c.id, email))
             if not a and not prog:
                 continue
             used_course.add(c.id)
             st = kb_core.training_status(db, c, prog, a.due_date if a else "", email)
             day = kb_core.today_for(db, email)
-            due_soon = bool(a and a.due_date and 0 <= kb_core.days_between(day, a.due_date) <= 14) or bool(st["expires"] and 0 <= kb_core.days_between(day, st["expires"]) <= 30)
+            due_soon = bool(st["status"] != "Completed" and a and a.due_date and 0 <= kb_core.days_between(day, a.due_date) <= 14) or bool(st["expires"] and 0 <= kb_core.days_between(day, st["expires"]) <= 30)
             color = "green" if st["status"] == "Completed" and not due_soon else "red" if st["status"] in ("Overdue", "Expired") else "amber"
             counts[color] += 1
             cells[f"course:{c.id}"] = {"status": st["status"], "color": color, "pct": st["pct"], "due": a.due_date if a else "", "expires": st["expires"], "days_overdue": st["days_overdue"],
-                                       "escalated": bool(a and a.escalated_at)}
+                                       "escalated": bool(a and a.escalated_at), "locked": _out_of_tries(db, c, prog, email)}
         for d in policies:
             if email not in policy_aud[d.id]:
                 continue
             used_policy.add(d.id)
-            st = kb_core.signoff_state(db, d, email)
+            st = kb_core.signoff_state(db, d, email, required=True)
             env = (st.get("nexus_sign") or {}).get("status", "")   # a Nexus Sign envelope (kb_policy_sign.py)
             declined = env == "declined"
             color = "green" if st["signed"] else ("red" if st["overdue_days"] > 0 or declined else "amber")
@@ -1744,10 +1881,15 @@ def _sign_off(db: Session, c: models.KbCourse, email: str, by: str, note: str) -
 
 
 @router.get("/courses/{cid}/sessions")
-def list_sessions(cid: str, user: dict = Depends(require_author), db: Session = Depends(get_db)):
+def list_sessions(cid: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """The course's sessions for its editors; a trainer's own for the trainer."""
     c = kb_access.get_course(db, cid, user)
-    kb_access.assert_edit_course(c, user, db)
     rows = db.query(models.KbSession).filter(models.KbSession.course_id == c.id).order_by(models.KbSession.starts_at.desc()).all()
+    if not kb_access.can_edit_course(c, user, db):
+        mine = [s for s in rows if (s.trainer_email or "").lower() == user["email"].lower()]
+        if not mine:
+            raise HTTPException(403, "Only the trainer or the course's editors see its sessions")
+        return {"sessions": [_session_out(db, s) for s in mine], "sign_offs": []}
     hands_on = db.query(models.KbSessionAttendee).filter(models.KbSessionAttendee.course_id == c.id, models.KbSessionAttendee.session_id == "").all()
     return {"sessions": [_session_out(db, s) for s in rows],
             "sign_offs": [{"email": a.user_email, "name": a.user_name or _name(db, a.user_email), "by": a.signed_off_by,
@@ -1786,11 +1928,12 @@ def create_session(cid: str, body: SessionIn, user: dict = Depends(require_autho
 
 
 @router.patch("/sessions/{sid}")
-def update_session(sid: str, body: SessionIn, user: dict = Depends(require_author), db: Session = Depends(get_db)):
+def update_session(sid: str, body: SessionIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     s, c = _get_session(db, sid, user)
     if not _may_run(db, s, c, user):
         raise HTTPException(403, "Only the trainer or the course's editors change a session")
     me = user["email"].lower()
+    was = (s.starts_at, s.location or "")
     if body.starts_at is not None:
         if not _WHEN.match(body.starts_at):
             raise HTTPException(422, "Pick a date and a start time")
@@ -1803,6 +1946,11 @@ def update_session(sid: str, body: SessionIn, user: dict = Depends(require_autho
         s.notes = body.notes[:2000]
     if body.capacity is not None:
         s.capacity = max(0, int(body.capacity))
+    if was != (s.starts_at, s.location or "") and body.status != "canceled":
+        for a in db.query(models.KbSessionAttendee).filter(models.KbSessionAttendee.session_id == s.id, models.KbSessionAttendee.status == "invited").all():
+            kb_core.notify(db, recipient=a.user_email, ntype="kb_session_invite", title="Training Session Changed",
+                           body=f"{c.title}: now {_us_when(s.starts_at)}" + (f" at {s.location}" if s.location else ""), ref_id=c.id, item_name=c.title,
+                           sub=f"course:{c.id}", requested_by=me)
     if body.emails:
         _invite(db, s, c, body.emails, me)
     if body.status in ("canceled", "done", "scheduled") and body.status != s.status:
@@ -1818,7 +1966,7 @@ def update_session(sid: str, body: SessionIn, user: dict = Depends(require_autho
 
 
 @router.post("/sessions/{sid}/attendance")
-def mark_attendance(sid: str, body: AttendanceIn, user: dict = Depends(require_author), db: Session = Depends(get_db)):
+def mark_attendance(sid: str, body: AttendanceIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     """The trainer marks one person. Attended signs them off: the course is
     completed and the certificate issued."""
     s, c = _get_session(db, sid, user)
@@ -1842,7 +1990,7 @@ def mark_attendance(sid: str, body: AttendanceIn, user: dict = Depends(require_a
 
 
 @router.post("/courses/{cid}/sign-off")
-def sign_off(cid: str, body: SignOffIn, user: dict = Depends(require_author), db: Session = Depends(get_db)):
+def sign_off(cid: str, body: SignOffIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     """A hands-on check with no session (forklift, ladder): the course's
     editors or the person's own manager sign them off."""
     c = kb_access.get_course(db, cid, user)
@@ -1922,7 +2070,8 @@ def training_report(months: int = Query(6, ge=1, le=24), user: dict = Depends(re
     def inside(email: str) -> bool:
         e = emps.get((email or "").lower())
         return e is not None and (sc is None or auth.company_ok(e.company or "", sc, shared_when_blank=True))
-    asg = [a for a in db.query(models.KbCourseAssignment).all() if a.course_id in ids and inside(a.user_email)]
+    here = {e for e, x in emps.items() if x.status in ("onboarding", "active") and not x.deleted_at}   # a leaver owes nothing
+    asg = [a for a in db.query(models.KbCourseAssignment).all() if a.course_id in ids and inside(a.user_email) and a.user_email.lower() in here]
     prog = [p for p in db.query(models.KbCourseProgress).all() if p.course_id in ids and inside(p.user_email)]
     done = {(p.course_id, p.user_email.lower()): p for p in prog if p.completed_at}
     now = datetime.now(timezone.utc)
@@ -1933,9 +2082,10 @@ def training_report(months: int = Query(6, ge=1, le=24), user: dict = Depends(re
         y, m = (y, m - 1) if m > 1 else (y - 1, 12)
     keys.reverse()
     by_month = {k: 0 for k in keys}
-    for p in done.values():
-        k = (p.completed_at or "")[:7]
-        if k in by_month:
+    # by certificate, not progress: a renewal clears the progress, and the month it was earned lost it
+    for x in db.query(models.KbCertificate).filter(models.KbCertificate.revoked_at == "").all():
+        k = (x.issued_at or "")[:7]
+        if k in by_month and x.course_id in ids and inside(x.user_email):
             by_month[k] += 1
     fb = {}
     for f in db.query(models.KbCourseFeedback).all():
@@ -2017,21 +2167,22 @@ def decide_photo(rid: str, body: PhotoDecideIn, user: dict = Depends(get_current
     r.decided_by, r.decided_at, r.note = me, kb_core.now(), body.note.strip()[:500]
     db.flush()
     kb_bells.photos_judged(db, c.id)
+    a = db.query(models.KbQuizAttempt).filter(models.KbQuizAttempt.id == r.attempt_id).with_for_update().first()   # first: two people judging the last two photos each saw the other's as waiting
     rows = db.query(models.KbPhotoReview).filter(models.KbPhotoReview.attempt_id == r.attempt_id).all()
     if any(x.status == "pending" for x in rows):
         db.commit()
         return {"status": r.status, "graded": False}
-    a = db.query(models.KbQuizAttempt).filter(models.KbQuizAttempt.id == r.attempt_id).first()
     if not a or a.status != "review":
         db.commit()
         return {"status": r.status, "graded": False}
-    by_id = {q["_id"]: q for q in kb_core.course_settings(c)["questions"]}
+    by_id = _attempt_questions(db, c, a)
     qids = [q for q in _j(a.question_ids, []) if q in by_id]
+    titles = {L["_id"]: L.get("title") or "" for L in kb_core.lessons_of(c)}
     missed = _j(a.missed, [])
     for x in rows:
         if x.status == "rejected":
             q = by_id.get(x.question_id, {})
-            missed.append({"id": x.question_id, "q": q.get("q") or "", "lesson_id": q.get("lessonId") or "", "lesson_title": "",
+            missed.append({"id": x.question_id, "q": q.get("q") or "", "lesson_id": q.get("lessonId") or "", "lesson_title": titles.get(q.get("lessonId") or "", ""),
                            "explanation": f"Photo sent back: {x.note}", "unanswered": False})
     out = _grade_attempt(db, c, a, r.user_email, len(qids) - len(missed), len(qids), missed)
     kb_core.notify(db, recipient=r.user_email, ntype="kb_quiz_unlocked", title="Quiz Result Ready",

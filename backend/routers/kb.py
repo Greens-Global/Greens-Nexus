@@ -33,10 +33,11 @@ import kb_media
 import kb_search
 import models
 import person_zone
+import request_memo
 from auth import get_current_user
 from bell_checks import kb as kb_bells
 from database import SessionLocal, get_db
-from kb_access import require_author, require_manage
+from kb_access import require_author, require_keeper, require_manage
 
 router = APIRouter(prefix="/kb", tags=["Knowledge Base"], dependencies=[Depends(get_current_user)])
 
@@ -105,10 +106,11 @@ class RevisionUpdate(BaseModel):
 class ReviewIn(BaseModel):
     decision: str            # approve | request_changes
     note: str = ""
+    rev: Optional[str] = None   # updated_at of what the reviewer read: nobody approves words that changed since
 
 
 class SubmitIn(BaseModel):
-    reviewer_email: str = ""
+    reviewer_email: Optional[str] = None   # "" = nobody named (the collection's owner reviews); not sent = as it was
     change_kind: str = ""
     change_note: str = ""
 
@@ -214,6 +216,37 @@ def _name(db: Session, email: str) -> str:
     return kb_access.display_name(db, email)
 
 
+def _audience_out(d: models.KbDocument) -> dict:
+    """The audience with its signing window: the matcher's shape drops the
+    window, and the editor then saved 14 days over whatever was set."""
+    if not d.audience:
+        return {"everyone": True, "due_days": 14}
+    try:
+        days = int(json.loads(d.audience).get("due_days") or 14)
+    except (ValueError, TypeError, AttributeError):
+        days = 14
+    return {**kb_audience.loads(d.audience), "due_days": days}
+
+
+def _store_audience(d: models.KbDocument, body: Optional[dict], asked_from: str = "") -> None:
+    """`asked_from`: the day signing was turned on for a page already out."""
+    try:
+        was = json.loads(d.audience) if d.audience else {}
+    except ValueError:
+        was = {}
+    a = kb_audience.loads(body if body is not None else (was or {"everyone": True}))
+    a["due_days"] = int(((body if body is not None else was) or {}).get("due_days") or 14)
+    a["asked_from"] = asked_from or was.get("asked_from") or ""
+    d.audience = json.dumps(a, separators=(",", ":"))
+
+
+def _not_their_own(db: Session, user: dict, who: str) -> None:
+    """A review sent to the person who wrote it told nobody and could not be
+    approved by them: it sat there."""
+    if who == (user["email"] or "").lower() and not kb_access.self_approves(user):
+        raise HTTPException(422, "Pick someone other than you to review it")
+
+
 def _audience_text(db: Session, d: models.KbDocument) -> str:
     if kb_handbook.is_handbook(d):
         return kb_handbook.AUDIENCE_TEXT
@@ -225,7 +258,7 @@ def _tags(d: models.KbDocument) -> list[str]:
 
 
 def _collection(db: Session, cid: str):
-    return db.query(models.KbCollection).filter(models.KbCollection.id == cid).first() if cid else None
+    return request_memo.get(db, "kb.collections", lambda: {c.id: c for c in db.query(models.KbCollection).all()}).get(cid) if cid else None
 
 
 def _collection_department(db: Session, cid: str) -> str:
@@ -268,9 +301,15 @@ def _open_revision(db: Session, doc_id: str):
                                               models.KbRevision.status.in_(("draft", "in_review", "changes_requested"))).first()
 
 
+def _open_revisions(db: Session) -> dict:
+    """{page id: its open revision}, read once per request for the lists."""
+    R = models.KbRevision
+    return request_memo.get(db, "kb.open_revisions", lambda: {i: s for i, s in db.query(R.doc_id, R.status).filter(
+        R.status.in_(("draft", "in_review", "changes_requested"))).all()})
+
+
 def _page_card(db: Session, d: models.KbDocument, user: dict, pins: set | None = None) -> dict:
     rs = kb_core.review_state(db, d)
-    rev = _open_revision(db, d.id)
     return {
         "id": d.id, "code": d.doc_code or "", "title": d.title, "summary": d.summary or "",
         "page_type": d.page_type or "how_to", "type_label": kb_core.PAGE_TYPE_LABEL.get(d.page_type or "how_to", "Page"),
@@ -282,7 +321,7 @@ def _page_card(db: Session, d: models.KbDocument, user: dict, pins: set | None =
         "tags": _tags(d), "departments": kb_core.departments_of(d), "verified_at": d.verified_at or "", "verified_by": d.verified_by or "",
         "updated_at": d.updated_at or "", "published_at": d.published_at or "", "views": int(d.views or 0),
         "require_ack": bool(d.require_ack), "stale": rs["stale"], "next_review": rs["next_review"],
-        "pinned": (pins is not None and d.id in pins), "pending_revision": rev.status if rev else "",
+        "pinned": (pins is not None and d.id in pins), "pending_revision": _open_revisions(db).get(d.id, ""),
         "reading_minutes": kb_blocks.reading_minutes(kb_blocks.loads(d.blocks)) if d.blocks else 1,
     }
 
@@ -352,7 +391,7 @@ def _page_full(db: Session, d: models.KbDocument, user: dict) -> dict:
         "readers": kb_audience.loads(d.readers) if d.readers else {"everyone": True},
         "readers_text": kb_handbook.AUDIENCE_TEXT if kb_handbook.is_handbook(d) else kb_audience.describe(kb_audience.loads(d.readers), db) if d.readers else "Everyone in the company",
         "review": kb_core.review_state(db, d), "signing": _signing(d), "nexus_sign_available": kb_core.NEXUS_SIGN_FOR_POLICIES,
-        "audience": kb_audience.loads(d.audience) if d.audience else {"everyone": True},
+        "audience": _audience_out(d),
         "audience_text": _audience_text(db, d),
         "signoff": kb_core.signoff_state(db, d, me),
         "feedback": {"helpful": sum(1 for f in fb if f.helpful), "not_helpful": sum(1 for f in fb if not f.helpful),
@@ -411,7 +450,7 @@ def _me_info(db: Session, user: dict) -> dict:
     owned = [c.id for c in db.query(models.KbCollection).filter(models.KbCollection.owner_email == me).all()]
     author = kb_access.is_author(user, db)
     return {"email": me, "name": _name(db, me), "can_author": author,
-            "can_manage": kb_access.is_manage(user, db), "owned_collections": owned, "ai": kb_ai.available(),
+            "can_manage": kb_access.is_manage(user, db), "self_approve": kb_access.self_approves(user), "has_team": bool(kb_access.direct_reports(db, me)), "owned_collections": owned, "ai": kb_ai.available(),
             "storage": kb_media.configured(), "review_count": len(_review_queue(db, user)) if author else 0}
 
 
@@ -856,7 +895,10 @@ def update_page(doc_id: str, body: PageUpdate, user: dict = Depends(get_current_
         _set_reviewer(db, d, body.reviewer_email)
     if body.review_every_months is not None:
         d.review_every_months = max(0, int(body.review_every_months))
+    signed_in_sign = bool(d.require_ack) and d.signing == "nexus_sign"
     if body.require_ack is not None:
+        if body.require_ack and not d.require_ack and d.status == "approved":
+            _store_audience(d, None, asked_from=kb_core.today())
         d.require_ack = bool(body.require_ack)
     if body.live_from is not None:   # WP 5.8
         v = body.live_from.strip()[:10]
@@ -868,15 +910,12 @@ def update_page(doc_id: str, body: PageUpdate, user: dict = Depends(get_current_
     if body.readers is not None:   # WP 5.3
         d.readers = "" if kb_audience.is_everyone(kb_audience.loads(body.readers)) else kb_audience.dumps(body.readers)
     if body.audience is not None:
-        d.audience = kb_audience.dumps(body.audience) if body.audience else ""
-        raw = dict(body.audience or {})
-        if raw.get("due_days") or raw.get("renew_months"):
-            a = json.loads(d.audience or "{}")
-            a["due_days"] = int(raw.get("due_days") or 14)
-            a["renew_months"] = int(raw.get("renew_months") or 0)
-            d.audience = json.dumps(a, separators=(",", ":"))
+        _store_audience(d, body.audience or {"everyone": True})
     if kb_core.NEXUS_SIGN_FOR_POLICIES and body.signing in ("in_page", "nexus_sign"):
         d.signing = body.signing   # while it is off, the stored choice stays untouched
+    if signed_in_sign and not (d.require_ack and d.signing == "nexus_sign"):
+        import kb_policy_sign
+        kb_policy_sign.void_open(db, d, actor=me_, why="is no longer signed through Nexus Sign")
     if body.related_ids is not None:
         d.related_ids = ",".join(str(x) for x in body.related_ids if str(x) and str(x) != d.id)[:2000]
     if body.effective_date is not None:
@@ -894,12 +933,13 @@ def submit_page(doc_id: str, body: SubmitIn, user: dict = Depends(get_current_us
     kb_handbook.refuse_direct_change(d)
     if d.status not in ("draft", "changes_requested"):
         raise HTTPException(409, "Only a draft can be submitted")
-    if body.reviewer_email:
+    if body.reviewer_email is not None:
         _set_reviewer(db, d, body.reviewer_email)
     if kb_blocks.is_blank(kb_blocks.loads(d.blocks)):
         raise HTTPException(422, "The page is empty")
-    if not d.reviewer_email and not kb_access.collection_owner(db, d.collection_id):
+    if not d.reviewer_email and not kb_access.collection_owner(db, d.collection_id) and not kb_access.self_approves(user):
         raise HTTPException(422, "Pick a reviewer, or file the page in a collection that has an owner")
+    _not_their_own(db, user, d.reviewer_email or kb_access.collection_owner(db, d.collection_id))
     d.status = "in_review"
     d.updated_at = kb_core.now()
     kb_bells.page_changes_done(db, d.id)
@@ -954,8 +994,10 @@ def publish_page(doc_id: str, body: SubmitIn, user: dict = Depends(require_autho
 @router.post("/pages/{doc_id}/review")
 def review_page(doc_id: str, body: ReviewIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     d = kb_access.get_page(db, doc_id, user)
+    db.refresh(d, with_for_update=True)   # two approvals at once made two 1.0s
     if d.status != "in_review":
         raise HTTPException(409, "This page is not in review")
+    _check_rev(d, body.rev)
     ok, why = kb_access.can_approve(d, d.owner_email, d.reviewer_email, user, db)
     if not ok:
         raise HTTPException(403, why)
@@ -998,6 +1040,8 @@ def archive_page(doc_id: str, user: dict = Depends(get_current_user), db: Sessio
     if rev:
         rev.status = "discarded"
         rev.updated_at = kb_core.now()
+    import kb_policy_sign
+    kb_policy_sign.void_open(db, d, actor=user["email"].lower(), why="was archived")
     kb_bells.page_archived(db, d.id)
     kb_core.event(db, kind="archived", actor=user["email"], doc_id=d.id, version=d.version)
     db.commit()
@@ -1135,6 +1179,14 @@ def _rev_or_404(db: Session, rid: str) -> models.KbRevision:
     return r
 
 
+def _may_fix(r: models.KbRevision, d: models.KbDocument, user: dict) -> bool:
+    """A revision in review is closed to its author and to editors. A Super
+    Administrator, who may approve it whoever wrote it, may also correct it
+    there (Neil, 01/01/2027: a change typed over someone else's revision in
+    review was refused, and lost). The handbook keeps its own rule."""
+    return r.status == "in_review" and not kb_handbook.is_handbook(d) and kb_access.self_approves(user)
+
+
 def _rev_out(db: Session, r: models.KbRevision, d: models.KbDocument, user: dict) -> dict:
     blocks = kb_blocks.loads(r.blocks)
     live = kb_blocks.loads(d.blocks)
@@ -1148,7 +1200,8 @@ def _rev_out(db: Session, r: models.KbRevision, d: models.KbDocument, user: dict
             "created_at": r.created_at, "updated_at": r.updated_at, "submitted_at": r.submitted_at,
             "next_version": kb_core.version_str(*kb_core.bump(d.major or 0, d.minor or 0, r.change_kind)),
             "diff": kb_blocks.diff_summary(live, blocks), "can_review": ok and r.status == "in_review", "why_not": "" if ok else why,
-            "can_edit": (r.author_email or "").lower() == me_ or kb_access.can_edit_page(d, user, db),
+            "can_edit": (r.author_email or "").lower() == me_ or kb_access.can_edit_page(d, user, db), "can_fix": _may_fix(r, d, user),
+            "mine": (r.author_email or "").lower() == me_,
             "requires_review": not kb_access.publishes_directly(d.page_type or "how_to"),
             "resign": (bool(d.require_ack) or kb_handbook.is_handbook(d)) and r.change_kind == "major", "comments": _comments(db, d),
             "headings": kb_blocks.headings(blocks)}
@@ -1170,7 +1223,7 @@ def open_revision(doc_id: str, user: dict = Depends(get_current_user), db: Sessi
     me_ = user["email"].lower()
     r = models.KbRevision(id=kb_core.new_id("rev"), doc_id=d.id, base_version=d.version or "", title=d.title, summary=d.summary or "",
                           blocks=d.blocks or kb_blocks.dumps(kb_blocks.loads(d.blocks)), change_kind="minor", change_note="", status="draft",
-                          author_email=me_, author_name=_name(db, me_), reviewer_email=(d.reviewer_email or "").lower(),
+                          author_email=me_, author_name=_name(db, me_), reviewer_email="" if (d.reviewer_email or "").lower() == me_ else (d.reviewer_email or "").lower(),
                           created_at=kb_core.now(), updated_at=kb_core.now())
     db.add(r)
     kb_core.event(db, kind="revision_opened", actor=me_, doc_id=d.id, version=d.version, actor_name=r.author_name)
@@ -1201,7 +1254,13 @@ def update_revision(rid: str, body: RevisionUpdate, user: dict = Depends(get_cur
         raise HTTPException(403, "You can't edit this revision")
     kb_handbook.refuse_acting(d, user)
     if r.status not in ("draft", "changes_requested"):
-        raise HTTPException(409, "This revision is in review")
+        if not _may_fix(r, d, user):
+            raise HTTPException(409, "This revision is in review, so it can't be changed until its reviewer answers")
+        if me_ != (r.author_email or "").lower() and not db.query(models.KbEvent.id).filter(
+                models.KbEvent.doc_id == d.id, models.KbEvent.kind == "revision_corrected", models.KbEvent.actor_email == me_,
+                models.KbEvent.created_at >= (r.submitted_at or "")).first():
+            # once a review, not once an autosave: the page's history says whose hand was in it
+            kb_core.event(db, kind="revision_corrected", actor=me_, doc_id=d.id, version=d.version, actor_name=_name(db, me_))
     _check_rev(r, body.rev)
     if body.title is not None and body.title.strip():
         r.title = body.title.strip()[:300]
@@ -1230,8 +1289,8 @@ def submit_revision(rid: str, body: SubmitIn, user: dict = Depends(get_current_u
     kb_handbook.refuse_acting(d, user)
     if r.status not in ("draft", "changes_requested"):
         raise HTTPException(409, "Already in review")
-    if body.reviewer_email:
-        r.reviewer_email = body.reviewer_email.lower()
+    if body.reviewer_email is not None:
+        r.reviewer_email = body.reviewer_email.strip().lower()
     if body.change_kind in ("minor", "major"):
         r.change_kind = body.change_kind
     if body.change_note:
@@ -1241,12 +1300,16 @@ def submit_revision(rid: str, body: SubmitIn, user: dict = Depends(get_current_u
     handbook = kb_handbook.is_handbook(d)
     if handbook and d.status == "approved" and not (r.change_note or "").strip():
         raise HTTPException(422, "Say what changed. Employees see it in the handbook's revision history.")
-    if handbook:   # whoever sends it is its author
-        r.author_email, r.author_name, r.reviewer_email = me_, _name(db, me_), ""
+    # whoever sends it is its author: someone who rewrote another person's revision could approve their own words
+    r.author_email, r.author_name = me_, _name(db, me_)
+    if handbook:
+        r.reviewer_email = ""
     elif kb_access.publishes_directly(d.page_type or "how_to") and kb_access.can_edit_page(d, user, db):
         return _merge_revision(db, r, d, user, note=r.change_note, approved_by=me_)
-    if not handbook and not r.reviewer_email and not kb_access.collection_owner(db, d.collection_id):
+    if not handbook and not r.reviewer_email and not kb_access.collection_owner(db, d.collection_id) and not kb_access.self_approves(user):
         raise HTTPException(422, "Pick a reviewer")
+    if not handbook:
+        _not_their_own(db, user, r.reviewer_email or kb_access.collection_owner(db, d.collection_id))
     r.status = "in_review"
     r.submitted_at = kb_core.now()
     r.updated_at = kb_core.now()
@@ -1304,8 +1367,10 @@ def review_revision(rid: str, body: ReviewIn, background_tasks: BackgroundTasks,
                     user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     r = _rev_or_404(db, rid)
     d = kb_access.get_page(db, r.doc_id, user)
+    db.refresh(r, with_for_update=True)   # two approvals at once published it twice
     if r.status != "in_review":
         raise HTTPException(409, "This revision is not in review")
+    _check_rev(r, body.rev)
     kb_handbook.refuse_acting(d, user)
     ok, why = kb_access.can_approve(d, r.author_email, r.reviewer_email, user, db)
     if not ok:
@@ -1331,6 +1396,26 @@ def review_revision(rid: str, body: ReviewIn, background_tasks: BackgroundTasks,
         db.commit()
         return _rev_out(db, r, d, user)
     raise HTTPException(422, "decision must be approve or request_changes")
+
+
+@router.post("/revisions/{rid}/withdraw")
+def withdraw_revision(rid: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Back to a draft, by its author or the page's editors: with its reviewer
+    away, a revision in review kept the page closed to everyone."""
+    r = _rev_or_404(db, rid)
+    d = kb_access.get_page(db, r.doc_id, user)
+    me_ = user["email"].lower()
+    if not ((r.author_email or "").lower() == me_ or kb_access.can_edit_page(d, user, db)):
+        raise HTTPException(403, "You can't take back this revision")
+    kb_handbook.refuse_acting(d, user)
+    db.refresh(r, with_for_update=True)
+    if r.status != "in_review":
+        raise HTTPException(409, "This revision is not in review")
+    r.status, r.updated_at = "draft", kb_core.now()
+    kb_bells.revision_left_review(db, d.id)
+    kb_core.event(db, kind="withdrawn", actor=me_, doc_id=d.id, version=d.version, actor_name=_name(db, me_))
+    db.commit()
+    return _rev_out(db, r, d, user)
 
 
 @router.post("/revisions/{rid}/discard")
@@ -1375,9 +1460,9 @@ def sign_page(doc_id: str, body: SignIn, user: dict = Depends(get_current_user),
             raise HTTPException(403, "Nobody signs the Employee Handbook for someone else. End Act As first.")
         if not kb_handbook.must_sign(db, me_):
             raise HTTPException(403, "The Employee Handbook is signed by California employees")
-        if not body.version:
-            raise HTTPException(422, "Reload the handbook, then sign.")
-    if body.version and body.version != (d.version or ""):
+    if not body.version:   # a signature is for the version that was read, never whichever is live by now
+        raise HTTPException(422, "Reload the page, then sign.")
+    if body.version != (d.version or ""):
         raise HTTPException(409, "This page changed while you were reading it. Reload it, read the change, then sign.")
     real = _name(db, me_)
     typed = (body.typed_name or "").strip()
@@ -1393,6 +1478,8 @@ def sign_page(doc_id: str, body: SignIn, user: dict = Depends(get_current_user),
                            signed_on=kb_core.day_in(zone))
     db.add(s)
     kb_core.event(db, kind="signed", actor=me_, doc_id=d.id, version=d.version, actor_name=real)
+    from routers.kb_training import complete_plans
+    complete_plans(db, me_)   # a path that ends on a policy
     db.commit()
     return kb_core.signoff_state(db, d, me_)
 
@@ -1403,6 +1490,7 @@ def list_signatures(doc_id: str, user: dict = Depends(get_current_user), db: Ses
     if not kb_access.can_edit_page(d, user, db):
         raise HTTPException(403, "Only the page's editors see who signed")
     audience = kb_core.policy_audience_emails(db, d)
+    kb_core.preload_signs(db, db.query(models.NexusEmployee).filter(models.NexusEmployee.work_email.in_(list(audience))).all())
     sigs = db.query(models.KbSignature).filter(models.KbSignature.doc_id == d.id).all()
     current = {s.user_email: s for s in sigs if s.major == (d.major or 0)}
     older = {}
@@ -1544,12 +1632,13 @@ def start_task(doc_id: str, body: StartTaskIn, background_tasks: BackgroundTasks
 
 @router.get("/pages/{doc_id}/tasks")
 def page_tasks(doc_id: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    from routers.task_util import task_visible_to
     d = kb_access.get_page(db, doc_id, user)
     links = db.query(models.KbTaskLink).filter(models.KbTaskLink.doc_id == d.id).order_by(models.KbTaskLink.created_at.desc()).limit(50).all()
     out = []
     for L in links:
         t = db.query(models.Task).filter(models.Task.id == L.task_id).first()
-        if not t or t.deleted_at:
+        if not t or t.deleted_at or not task_visible_to(db, user, t):
             continue
         out.append({"task_id": t.id, "code": t.code, "title": t.title, "status": t.status, "completed": bool(t.completed), "assignee_email": t.assignee_email,
                     "assignee_name": _name(db, t.assignee_email), "due_on": t.due_on, "created_at": L.created_at, "version": L.version,
@@ -2029,7 +2118,7 @@ def reading_report(days: int = Query(30, ge=7, le=365), user: dict = Depends(req
 
 
 @router.get("/health")
-def health(user: dict = Depends(require_author), db: Session = Depends(get_db)):
+def health(user: dict = Depends(require_keeper), db: Session = Depends(get_db)):
     me_ = user["email"].lower()
     manage = kb_access.is_manage(user, db)
     owned = {c.id for c in db.query(models.KbCollection).filter(models.KbCollection.owner_email == me_).all()}
@@ -2076,14 +2165,18 @@ def activity(limit: int = Query(60, ge=1, le=300), doc_id: str = "", user: dict 
         kb_access.get_page(db, doc_id, user)
         q = q.filter(models.KbEvent.doc_id == doc_id)
     rows = q.order_by(models.KbEvent.created_at.desc()).limit(limit * 3).all()
-    visible = {d.id for d in kb_access.visible_pages(db.query(models.KbDocument).all(), user, db)}
+    visible = {d.id: d for d in kb_access.visible_pages(db.query(models.KbDocument).all(), user, db)}
+    courses = {c.id: c for c in db.query(models.KbCourse).filter(models.KbCourse.id.in_({e.course_id for e in rows if e.course_id})).all()}
     sc = kb_access.scope(user, db)
     out = []
     for e in rows:
         if e.doc_id and e.doc_id not in visible:
             continue
-        d = db.query(models.KbDocument).filter(models.KbDocument.id == e.doc_id).first() if e.doc_id else None
-        c = db.query(models.KbCourse).filter(models.KbCourse.id == e.course_id).first() if e.course_id else None
+        d = visible.get(e.doc_id) if e.doc_id else None
+        c = courses.get(e.course_id) if e.course_id else None
+        # who signed, declined (and why) or reported what is for the page's editors, as its signature list is
+        if d is not None and (e.kind == "flagged" or e.kind.startswith("sign")) and (e.actor_email or "").lower() != user["email"].lower() and not kb_access.can_edit_page(d, user, db):
+            continue
         # A course event follows the course's wall; one about neither a page
         # nor a course follows the person who did it (Oct 29 2026).
         if e.course_id and not e.doc_id and (not c or not kb_access.wall_rows([c], user, db) or not kb_access.can_see_course(c, user, db)):
@@ -2099,7 +2192,7 @@ def activity(limit: int = Query(60, ge=1, le=300), doc_id: str = "", user: dict 
 
 
 @router.post("/flags/{fid}/resolve")
-def resolve_flag(fid: str, body: ResolveIn, user: dict = Depends(require_author), db: Session = Depends(get_db)):
+def resolve_flag(fid: str, body: ResolveIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     f = db.query(models.KbFlag).filter(models.KbFlag.id == fid).first()
     if not f:
         raise HTTPException(404, "Not found")
@@ -2117,7 +2210,7 @@ def resolve_flag(fid: str, body: ResolveIn, user: dict = Depends(require_author)
 
 
 @router.post("/requests/{rid}/close")
-def close_request(rid: str, body: ResolveIn, user: dict = Depends(require_author), db: Session = Depends(get_db)):
+def close_request(rid: str, body: ResolveIn, user: dict = Depends(require_keeper), db: Session = Depends(get_db)):
     r = db.query(models.KbPageRequest).filter(models.KbPageRequest.id == rid).first()
     if not r:
         raise HTTPException(404, "Not found")
@@ -2175,7 +2268,7 @@ def put_synonyms(body: SynonymsIn, user: dict = Depends(require_manage), db: Ses
 
 
 @router.post("/requests/{rid}/assign")
-def assign_request(rid: str, body: AssignIn, user: dict = Depends(require_author), db: Session = Depends(get_db)):
+def assign_request(rid: str, body: AssignIn, user: dict = Depends(require_keeper), db: Session = Depends(get_db)):
     """Manage > Health (WP 4.3): give a page request to someone to write.
     They must be a Knowledge Base author inside the asker's company wall."""
     r = db.query(models.KbPageRequest).filter(models.KbPageRequest.id == rid, models.KbPageRequest.status == "open").first()

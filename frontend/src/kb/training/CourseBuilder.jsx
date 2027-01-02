@@ -22,6 +22,8 @@ import { FeedbackSummary } from './CourseFeedback';
 import { importFileAsIs, baseTitle } from '../editor/importFile';
 import { dialog } from '../../ui/dialog';
 import SideScroll from '../../ui/SideScroll';
+import LoadingButton from '../../ui/LoadingButton';
+import useAutosave from '../useAutosave';
 
 const newId = (p) => `${p}_${Math.random().toString(36).slice(2, 10)}`;
 const blankQuestion = () => ({ _id: newId('q'), type: 'single', q: '', options: ['', '', '', ''], answer: [], explanation: '', lessonId: '' });
@@ -34,7 +36,7 @@ function LessonEditor({ lesson, onChange }) {
     content: lesson.blocks || blankDoc(),
     onUpdate: ({ editor: ed }) => onChange({ blocks: ed.getJSON() }),
   });
-  useEffect(() => { if (editor && lesson.blocks && JSON.stringify(editor.getJSON()) !== JSON.stringify(lesson.blocks)) editor.commands.setContent(lesson.blocks); }, [lesson._id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (editor && lesson.blocks && JSON.stringify(editor.getJSON()) !== JSON.stringify(lesson.blocks)) editor.commands.setContent(lesson.blocks, { emitUpdate: false }); }, [lesson._id]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div>
       <div className="kb-toolbar" style={{ position: 'static' }}>
@@ -69,6 +71,7 @@ function QuestionEditor({ q, lessons, onChange, onDelete }) {
   const setType = (t) => set({ type: t, answer: [], keywords: t === 'short' ? (q.keywords || []) : undefined,
     options: (t === 'short' || t === 'photo') ? [] : t === 'tf' ? ['True', 'False'] : (q.options.length >= 2 && q.type !== 'tf' ? q.options : ['', '', '', '']) });
   const choice = !['order', 'short', 'photo'].includes(q.type);
+  const [words, setWords] = useState((q.keywords || []).join(', '));   // as typed: split and joined on every key, a second keyword could not be started
   return (
     <div className="kb-card soft" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
       <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
@@ -79,7 +82,7 @@ function QuestionEditor({ q, lessons, onChange, onDelete }) {
       <input className="kb-input" value={q.q} onChange={(e) => set({ q: e.target.value })} placeholder="The question" />
       {q.type === 'short' && (
         <div className="kb-field"><label>Keywords The Answer Must Use</label>
-          <input className="kb-input" value={(q.keywords || []).join(', ')} onChange={(e) => set({ keywords: e.target.value.split(',').map((k) => k.trim()).filter(Boolean) })} placeholder="harness|safety belt, helmet" />
+          <input className="kb-input" value={words} onChange={(e) => { setWords(e.target.value); set({ keywords: e.target.value.split(',').map((k) => k.trim()).filter(Boolean) }); }} placeholder="harness|safety belt, helmet" />
           <div className="kb-help">Comma between keywords; every one must appear. "a|b" accepts either word. Learners never see these.</div></div>
       )}
       {q.type === 'order' && <div className="kb-help">Enter the items in their RIGHT order; learners see them shuffled.</div>}
@@ -94,7 +97,7 @@ function QuestionEditor({ q, lessons, onChange, onDelete }) {
         ))}
         {q.type !== 'tf' && q.options.length < (q.type === 'order' ? 8 : 6) && <button type="button" className="kb-btn sm ghost" style={{ alignSelf: 'flex-start' }} onClick={() => set({ options: [...q.options, ''] })}><Plus />{q.type === 'order' ? 'Item' : 'Option'}</button>}
       </div>}
-      <input className="kb-input" value={q.explanation} onChange={(e) => set({ explanation: e.target.value })} placeholder="If missed, point to where to reread (never the answer): 'See Lesson 2, step 4'" />
+      <input className="kb-input" value={q.explanation} onChange={(e) => set({ explanation: e.target.value })} placeholder="Why the right answer is right. People see it after they answer." />
       {choice && !q.answer.length && <div className="kb-meta" style={{ color: 'var(--dk-red-ink, #b91c1c)' }}>Mark the correct option{q.type === 'multi' ? 's' : ''}.</div>}
       {q.type === 'short' && !(q.keywords || []).length && <div className="kb-meta" style={{ color: 'var(--dk-red-ink, #b91c1c)' }}>Add at least one keyword.</div>}
     </div>
@@ -109,8 +112,6 @@ export default function CourseBuilder({ id, me }) {
   const [err, setErr] = useState('');
   const [tab, setTab] = useState('lessons');
   const [cur, setCur] = useState('');
-  const [dirty, setDirty] = useState(false);
-  const [saving, setSaving] = useState(false);
   const [pick, setPick] = useState(false);
   const [newTitle, setNewTitle] = useState('');
   const [genOpen, setGenOpen] = useState(false);
@@ -124,25 +125,28 @@ export default function CourseBuilder({ id, me }) {
   const [report, setReport] = useState(null);
   const [publishNote, setPublishNote] = useState('');
   const [publishOpen, setPublishOpen] = useState(false);
-  const timer = useRef(null);
   // The departments People actually has, for the Department box (11/07/2026).
   const [deptOptions, setDeptOptions] = useState(null);
   useEffect(() => { if (tab === 'settings' && deptOptions === null) api.kbAudienceOptions().then((o) => setDeptOptions(o.departments || [])).catch(() => setDeptOptions([])); }, [tab, deptOptions]);
 
-  const load = () => { if (isNew) return; setErr(''); api.kbCourseBuilder(id).then((d) => { setData(d); setDraft(d.draft); setDirty(false); if (!cur && d.draft.lessons[0]) setCur(d.draft.lessons[0]._id); }).catch((e) => setErr(errText(e))); };
+  const load = () => { if (isNew) return; setErr(''); api.kbCourseBuilder(id).then((d) => { show(d); if (!cur && d.draft.lessons[0]) setCur(d.draft.lessons[0]._id); }).catch((e) => setErr(errText(e))); };
   useEffect(() => { load(); }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const save = async (silent = true) => {
-    if (!draft || !data) return;
-    setSaving(true);
-    try {
-      const d = await api.kbUpdateCourse(data.course.id, { title: draft.title, description: draft.description, overview: draft.overview, est_minutes: draft.est_minutes, recert_months: draft.recert_months, default_due_days: draft.default_due_days ?? data.course.default_due_days ?? 0, departments: draft.departments, delivery: draft.delivery || data.course.delivery || 'online', level: draft.level || '', tags: draft.tags || '', lessons: draft.lessons, quiz: draft.quiz, rev: data.rev });
-      setData(d); setDirty(false); if (!silent) toast('Saved');
-    } catch (e) { toast(errText(e), 'err'); } finally { setSaving(false); }
+  // What the next save sends is what is on the screen then, never what was there when it was asked for (useAutosave.js).
+  const now = useRef({ draft: null, rev: '' });
+  const send = async () => {
+    const d0 = now.current.draft;
+    if (!d0 || !data) return null;
+    const d = await api.kbUpdateCourse(data.course.id, { title: d0.title, description: d0.description, overview: d0.overview, est_minutes: d0.est_minutes, recert_months: d0.recert_months, default_due_days: d0.default_due_days ?? data.course.default_due_days ?? 0, departments: d0.departments, delivery: d0.delivery || data.course.delivery || 'online', level: d0.level || '', tags: d0.tags || '', teaches: d0.teaches || '', lessons: d0.lessons, quiz: d0.quiz, rev: now.current.rev });
+    now.current.rev = d.rev;
+    setData(d);
+    return d;
   };
-  useEffect(() => { if (!dirty) return undefined; clearTimeout(timer.current); timer.current = setTimeout(() => save(true), 1500); return () => clearTimeout(timer.current); }, [dirty, draft]); // eslint-disable-line react-hooks/exhaustive-deps
-  const patch = (p) => { setDraft((d) => ({ ...d, ...p })); setDirty(true); };
-  const patchLesson = (lid, p) => patch({ lessons: draft.lessons.map((L) => (L._id === lid ? { ...L, ...p } : L)) });
+  const { dirty, words, touch, save, clean } = useAutosave(send, { key: 'kb-course', label: 'Course', onError: (e) => toast(errText(e), 'err') });
+  // One way in for a course from the server: the screen, and what the next save starts from.
+  const show = (d) => { now.current = { draft: d.draft, rev: d.rev }; setData(d); setDraft(d.draft); clean(); };
+  const patch = (p) => { now.current.draft = { ...now.current.draft, ...p }; setDraft(now.current.draft); touch(); };
+  const patchLesson = (lid, p) => patch({ lessons: now.current.draft.lessons.map((L) => (L._id === lid ? { ...L, ...p } : L)) });
   const moveLesson = (i, d) => { const n = [...draft.lessons]; const j = i + d; if (j < 0 || j >= n.length) return; [n[i], n[j]] = [n[j], n[i]]; patch({ lessons: n }); };
   const addLesson = (L) => { patch({ lessons: [...draft.lessons, L] }); setCur(L._id); };
   // Import a Word or PDF file as a lesson (Oct 29 2026, no AI): same reader as the Library import.
@@ -161,12 +165,16 @@ export default function CourseBuilder({ id, me }) {
   const setQuiz = (p) => patch({ quiz: { ...quiz, ...p } });
 
   const create = async () => {
-    if (!newTitle.trim()) return;
-    try { const d = await api.kbCreateCourse({ title: newTitle.trim() }); goKb('builder', d.course.id); } catch (e) { toast(errText(e), 'err'); }
+    if (!newTitle.trim()) return false;
+    try { const d = await api.kbCreateCourse({ title: newTitle.trim() }); return () => goKb('builder', d.course.id); } catch (e) { toast(errText(e), 'err'); throw e; }
   };
   const publish = async () => {
-    await save(true);
-    try { const d = await api.kbPublishCourse(data.course.id, { change_note: publishNote }); setData(d); setDraft(d.draft); setPublishOpen(false); toast(`Published v${d.course.major}`); } catch (e) { toast(errText(e), 'err'); }
+    // never the old draft: what is on the screen is saved first, or nothing goes out
+    if (dirty && !(await save())) throw new Error('not saved');
+    try {
+      const d = await api.kbPublishCourse(data.course.id, { change_note: publishNote });
+      return () => { show(d); setPublishOpen(false); toast(`Published v${d.course.major}`); };
+    } catch (e) { toast(errText(e), 'err'); throw e; }
   };
   const generate = async () => {
     try { const j = await api.kbGenerateCourse(data.course.id, { doc_ids: genPages.map((p) => p.id), title_hint: draft.title, questions: 15 }); setGenJob(j); } catch (e) { toast(errText(e), 'err'); }
@@ -176,8 +184,10 @@ export default function CourseBuilder({ id, me }) {
     const t = setTimeout(() => api.kbJob(genJob.id).then(setGenJob).catch(() => {}), 1500);
     return () => clearTimeout(t);
   }, [genJob]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [reportErr, setReportErr] = useState('');
+  const readReport = () => { setReportErr(''); api.kbCourseReport(data.course.id).then(setReport).catch((e) => setReportErr(errText(e))); };
   const loadAssignments = () => api.kbCourseAssignments(data.course.id).then(setAssignments).catch((e) => toast(errText(e), 'err'));
-  useEffect(() => { if (tab === 'people' && data && !assignments) loadAssignments(); if (tab === 'report' && data && !report) api.kbCourseReport(data.course.id).then(setReport).catch((e) => toast(errText(e), 'err')); }, [tab, data]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (tab === 'people' && data && !assignments) loadAssignments(); if (tab === 'report' && data && !report) readReport(); }, [tab, data]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (isNew) {
     return (
@@ -185,9 +195,9 @@ export default function CourseBuilder({ id, me }) {
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}><button type="button" className="kb-ibtn" style={{ width: 30, height: 30 }} aria-label="Back" onClick={() => goKb('training')}><ArrowLeft /></button><span className="kb-meta">Training / New Course</span></div>
         <h1 className="kb-h1" style={{ margin: 0 }}>New Course</h1>
         <div className="kb-card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <div className="kb-field"><label>Title</label><input className="kb-input" autoFocus style={{ fontSize: 18 }} value={newTitle} onChange={(e) => setNewTitle(e.target.value)} placeholder="Site Safety Basics" onKeyDown={(e) => { if (e.key === 'Enter') create(); }} /></div>
+          <div className="kb-field"><label>Title</label><input className="kb-input" autoFocus style={{ fontSize: 18 }} value={newTitle} onChange={(e) => setNewTitle(e.target.value)} placeholder="Site Safety Basics" /></div>
           <div className="kb-help">You add lessons next: Library pages pinned to their version, or lessons written here. Nexus can draft lessons and a question pool from pages you pick.</div>
-          <button type="button" className="kb-btn pri" style={{ alignSelf: 'flex-end' }} onClick={create}>Create Draft</button>
+          <LoadingButton className="kb-btn pri" style={{ alignSelf: 'flex-end' }} disabled={!newTitle.trim()} onClick={create} busyLabel="Creating…" doneLabel="Created">Create Draft</LoadingButton>
         </div>
       </div>
     );
@@ -208,11 +218,11 @@ export default function CourseBuilder({ id, me }) {
             <span className="kb-meta">Training / Courses /</span>
             <input className="kb-bare kb-h1" style={{ fontSize: 24, margin: 0, border: 0, background: 'transparent', color: 'inherit', flex: '1 1 240px', minWidth: 0 }} value={draft.title} onChange={(e) => patch({ title: e.target.value })} aria-label="Course title" />
             <Chip color={data.course.status === 'published' ? '#1e7b4e' : '#64748b'}>{data.course.status === 'published' ? `v${data.course.major} live` : 'Draft'}</Chip>
-            <span className="kb-meta">{saving ? 'Saving' : dirty ? 'Unsaved' : 'Saved'}</span>
-            <button type="button" className="kb-btn sm" onClick={() => goKb('course', data.course.id)}>Preview</button>
+            <span className="kb-meta">{words || 'Saved'}</span>
+            {data.course.major > 0 && <button type="button" className="kb-btn sm" title="As learners see it now, without the unpublished edits" onClick={() => goKb('course', data.course.id)}>See the Live Course</button>}
             <button type="button" className="kb-btn sm pri" disabled={!draft.lessons.length} onClick={() => { setPublishOpen(true); }}><Check />{data.course.status === 'published' ? `Publish v${data.course.major + 1}` : 'Publish'}</button>
           </div>
-          {data.dirty && <Banner kind="amber" icon={AlertTriangle}><b>v{data.course.major} stays live</b> while you edit. People mid-course finish the version they started. <button type="button" className="kb-btn sm ghost" onClick={async () => { if (await dialog.confirm('Discard the unpublished edits?', { title: 'Discard Edits', confirmText: 'Discard', danger: true })) api.kbDiscardCourseDraft(data.course.id).then((d) => { setData(d); setDraft(d.draft); }).catch((e) => toast(errText(e), 'err')); }}>Discard Edits</button></Banner>}
+          {data.dirty && <Banner kind="amber" icon={AlertTriangle}><b>v{data.course.major} stays live</b> while you edit. People mid-course finish the version they started. <button type="button" className="kb-btn sm ghost" onClick={async () => { if (await dialog.confirm('Discard the unpublished edits?', { title: 'Discard Edits', confirmText: 'Discard', danger: true })) api.kbDiscardCourseDraft(data.course.id).then(show).catch((e) => toast(errText(e), 'err')); }}>Discard Edits</button></Banner>}
           {/* Keeps Up (Neil, 11/07/2026): What's New released something about a module this course teaches since it was last reviewed. */}
           {data.course.review_flag?.changes?.length > 0 && (
             <Banner kind="amber" icon={AlertTriangle}>
@@ -294,7 +304,7 @@ export default function CourseBuilder({ id, me }) {
                   <div className="kb-field"><label>Tries</label><div style={{ display: 'flex', alignItems: 'center', gap: 8 }}><input type="number" min="1" max="10" className="kb-input" style={{ width: 90 }} value={quiz.maxTries} onChange={(e) => setQuiz({ maxTries: Number(e.target.value) || 3 })} /><span className="kb-meta">then a manager unlocks</span></div></div>
                   <label className="kb-check"><input type="checkbox" checked={quiz.shuffle !== false} onChange={(e) => setQuiz({ shuffle: e.target.checked })} />Shuffle questions and options</label>
                   {invalid > 0 && <div className="kb-banner amber"><AlertTriangle /><div>{invalid} question{invalid === 1 ? ' is' : 's are'} incomplete and will be dropped on publish.</div></div>}
-                  <div className="kb-meta">Learners never see the right answers. A miss shows the question and where to reread.</div>
+                  <div className="kb-meta">Someone who passes sees what they missed, the right answer and your why. Someone who still has to pass sees the miss and where to reread, not the answer.</div>
                 </section>
               </aside>
             </div>
@@ -343,15 +353,15 @@ export default function CourseBuilder({ id, me }) {
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}><h3 className="kb-h3">Assigned</h3><span className="kb-meta">{assignments ? plural(assignments.length, 'person', 'people') : ''}</span>
                     <span style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}><button type="button" className="kb-btn sm" onClick={() => setRuleOpen(true)}><Users />Assign by Audience</button><button type="button" className="kb-btn sm pri" disabled={data.course.status !== 'published'} onClick={() => setAssignOpen(true)}><Plus />Assign People</button></span></div>
                   {data.course.status !== 'published' && <div className="kb-meta" style={{ marginBottom: 8 }}>Publish the course before assigning it.</div>}
-                  {data.rules.map((r) => <div key={r.id} className="kb-row"><Chip color="#2b6cb0">Rule</Chip><div className="kb-grow"><div className="kb-title">{r.audience_text}</div><div className="kb-meta">due {r.due_days} days after start{r.renew_months ? `, renews every ${r.renew_months} months` : ''} · {r.matches} match now{r.active ? '' : ' · off'}</div></div><button type="button" className="kb-btn sm ghost" onClick={() => api.kbDeleteRule(r.id).then(load)}>Turn Off</button></div>)}
-                  {(assignments || []).map((a) => <div key={a.id} className="kb-row"><Av name={a.name} email={a.email} size={24} /><div className="kb-grow"><div className="kb-title">{a.name}</div><div className="kb-meta">{a.source}{a.due_date ? ` · due ${fmtDate(a.due_date)}` : ''}</div></div><TrainingChip status={a.status} /><button type="button" className="kb-btn sm ghost" aria-label="Remove" onClick={() => api.kbRemoveAssignment(a.id).then(loadAssignments)}><X /></button></div>)}
+                  {data.rules.map((r) => <div key={r.id} className="kb-row"><Chip color="#2b6cb0">Rule</Chip><div className="kb-grow"><div className="kb-title">{r.audience_text}</div><div className="kb-meta">{r.due_date ? `due by ${fmtDate(r.due_date)}` : `due ${plural(r.due_days, 'day')} after start`} · {r.matches} match now{r.active ? '' : ' · off'}</div></div><button type="button" className="kb-btn sm ghost" onClick={async () => { if (await dialog.confirm('New people are no longer assigned by this rule. Anyone already assigned keeps the course.', { title: 'Turn Off Rule', confirmText: 'Turn Off' })) api.kbDeleteRule(r.id).then(load).catch((e) => toast(errText(e), 'err')); }}>Turn Off</button></div>)}
+                  {(assignments || []).map((a) => <div key={a.id} className="kb-row"><Av name={a.name} email={a.email} size={24} /><div className="kb-grow"><div className="kb-title">{a.name}</div><div className="kb-meta">{a.source}{a.due_date ? ` · due ${fmtDate(a.due_date)}` : ''}</div></div><TrainingChip status={a.status} /><button type="button" className="kb-btn sm ghost" aria-label={`Remove ${a.name}`} onClick={async () => { if (await dialog.confirm(`${a.name} no longer has to take this course.`, { title: 'Remove Assignment', confirmText: 'Remove' })) api.kbRemoveAssignment(a.id).then(loadAssignments).catch((e) => toast(errText(e), 'err')); }}><X /></button></div>)}
                 </section>
               </div>
             </div>
           )}
 
           {tab === 'report' && (
-            <AsyncSection loading={!report}>
+            <AsyncSection loading={!report && !reportErr} error={reportErr ? new Error(reportErr) : null} errorMessage={reportErr} onRetry={readReport}>
               {report && (
                 <div className="kb-page">
                   <div className="kb-stats"><Stat value={report.stats.assigned} label="assigned" /><Stat value={report.stats.completed} label="completed" color="#1e7b4e" /><Stat value={report.stats.overdue} label="overdue" color={report.stats.overdue ? '#dc2626' : undefined} /><Stat value={report.stats.locked} label="locked out" color={report.stats.locked ? '#b45309' : undefined} /><Stat value={`${report.stats.avg_score}%`} label="average score" /></div>
@@ -404,9 +414,9 @@ export default function CourseBuilder({ id, me }) {
               </div>
             </Modal>
           )}
-          {ruleOpen && <AudienceModal rule value={normalizeAudience({})} title="Assign by Audience" dueLabel="Due" renewLabel="Renew every" onClose={() => setRuleOpen(false)} onChange={(a) => api.kbCreateRule({ kind: 'course', target_id: data.course.id, audience: a, due_days: a.due_days, renew_months: a.renew_months, due_date: a.due_date || '', new_hires_only: !!a.new_hires_only, escalate_days: a.escalate_days || 0 }).then(() => { toast('Rule saved. Matching people are assigned now and new hires as they start.'); load(); setAssignments(null); }).catch((e) => toast(errText(e), 'err'))} />}
+          {ruleOpen && <AudienceModal rule value={normalizeAudience({})} title="Assign by Audience" dueLabel="Due" onClose={() => setRuleOpen(false)} onChange={(a) => api.kbCreateRule({ kind: 'course', target_id: data.course.id, audience: a, due_days: a.due_days, due_date: a.due_date || '', new_hires_only: !!a.new_hires_only, escalate_days: a.escalate_days || 0 }).then(() => { toast('Rule saved. Matching people are assigned now and new hires as they start.'); load(); setAssignments(null); }).catch((e) => toast(errText(e), 'err'))} />}
           {publishOpen && (
-            <Modal title={data.course.status === 'published' ? `Publish v${data.course.major + 1}` : 'Publish the Course'} onClose={() => setPublishOpen(false)} minHeight="30vh" footer={<div className="kb" style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}><button type="button" className="kb-btn" onClick={() => setPublishOpen(false)}>Cancel</button><button type="button" className="kb-btn pri" onClick={publish}><Check />Publish</button></div>}>
+            <Modal title={data.course.status === 'published' ? `Publish v${data.course.major + 1}` : 'Publish the Course'} onClose={() => setPublishOpen(false)} minHeight="30vh" footer={<div className="kb" style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}><button type="button" className="kb-btn" onClick={() => setPublishOpen(false)}>Cancel</button><LoadingButton className="kb-btn pri" onClick={publish} busyLabel="Publishing…" doneLabel="Published">Publish</LoadingButton></div>}>
               <div className="kb" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                 <div className="kb-meta">{draft.lessons.length} lessons, {quiz.questions.length - invalid} questions{quiz.drawCount ? ` (${quiz.drawCount} drawn per try)` : ''}, {quiz.passPct}% to pass. {data.course.status === 'published' ? 'People mid-course finish the version they started; new learners get this one.' : 'Assign it afterward under Who Takes It.'}</div>
                 <div className="kb-field"><label>What changed</label><input className="kb-input" value={publishNote} onChange={(e) => setPublishNote(e.target.value)} placeholder="Shown in the version list" /></div>

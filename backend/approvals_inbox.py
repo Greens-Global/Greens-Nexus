@@ -1829,7 +1829,7 @@ def _credvault_requests(db: Session, user: dict, ctx: dict) -> list:
 def _kb_reviews(db: Session, user: dict, ctx: dict) -> list:
     """Pages and revisions waiting for the caller's approval (kb._review_queue
     - kb_access.can_approve: the named reviewer, the collection owner or a
-    Knowledge Base manager, never the author) that were SENT to the caller:
+    Knowledge Base manager, never the author unless a Super Administrator) that were SENT to the caller:
     the named reviewer, else the collection's owner - the person the "Waiting
     for Your Review" bell goes to. Any manager may approve any page, but the
     queue in Help Center > Manage is where they do that; listing every page

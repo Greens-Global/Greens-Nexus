@@ -14,6 +14,7 @@ import { Chip, SectionHead } from '../components/Chips';
 import AudienceModal, { normalizeAudience } from '../components/AudienceModal';
 import { PeopleMultiPick } from '../components/PeoplePick';
 import { useToast, errText } from '../components/Toast';
+import { dialog } from '../../ui/dialog';
 import { goKb, plural, fmtDate, PATH_KINDS, pathKindMeta, minutesText } from '../lib';
 import { KindChip, LevelChip } from '../training/cards';
 import { suggestPaths } from '../training/catalogModel';
@@ -54,7 +55,7 @@ function PlanModal({ plan, seed, courses, policies, onClose, onSaved }) {
       <span className="kb-meta kb-grow">{plural(form.items.length, 'item')}{minutes ? ` · about ${minutesText(minutes)}` : ''}</span>
       <button type="button" className="kb-btn" onClick={onClose}>Cancel</button>
       <button type="button" className="kb-btn pri" disabled={busy || !form.name.trim() || !form.items.length} onClick={save}>Save Path</button></div>}>
-      <div className="kb" style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) minmax(0,1fr)', gap: 18 }}>
+      <div className="kb kb-two" style={{ gap: 18 }}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div className="kb-field"><label>What Kind of Path</label>
             <div className="kb-types" role="radiogroup" aria-label="Kind of path">
@@ -105,7 +106,7 @@ function PlanModal({ plan, seed, courses, policies, onClose, onSaved }) {
           <div className="kb-help">Only published courses can go on a path. A course in the catalog that is not here can still be taken on its own.</div>
         </div>
       </div>
-      {aud && <AudienceModal value={normalizeAudience(form.audience || {})} title="Who Gets This Path" dueLabel="Due" onClose={() => setAud(false)} onChange={(a) => set({ audience: a, due_days: a.due_days || form.due_days })} />}
+      {aud && <AudienceModal value={normalizeAudience({ ...(form.audience || {}), due_days: form.due_days })} title="Who Gets This Path" dueLabel="Due" onClose={() => setAud(false)} onChange={(a) => set({ audience: a, due_days: a.due_days || form.due_days })} />}
     </Modal>
   );
 }
@@ -131,7 +132,8 @@ export default function Plans() {
   const [policies, setPolicies] = useState([]);
   const [options, setOptions] = useState(null);
   const [edit, setEdit] = useState(null);     // null | { plan } | { seed }
-  const load = () => { api.kbPlans().then(setPlans).catch((e) => toast(errText(e), 'err')); api.kbRules().then(setRules).catch(() => setRules([])); };
+  const [err, setErr] = useState('');
+  const load = () => { setErr(''); api.kbPlans().then(setPlans).catch((e) => setErr(errText(e))); api.kbRules().then(setRules).catch(() => setRules([])); };
   useEffect(() => { load(); api.kbCourses(true).then(setCourses).catch(() => {}); api.kbPages({ status: 'approved' }).then((rows) => setPolicies(rows.filter((p) => p.require_ack))).catch(() => {}); api.kbAudienceOptions().then(setOptions).catch(() => setOptions({})); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const groups = useMemo(() => KIND_ORDER.map((k) => ({ kind: k, plans: (plans || []).filter((p) => (p.kind || 'custom') === k) })).filter((g) => g.plans.length), [plans]);
   const suggestions = useMemo(() => suggestPaths(options, plans), [options, plans]);
@@ -152,7 +154,7 @@ export default function Plans() {
       </div>
       <div className="kb-cols">
         <div className="kb-main">
-          <AsyncSection loading={!plans} isEmpty={plans && plans.length === 0} emptyContent={<section className="kb-card soft kb-empty">No paths yet. Start with the onboarding track for new hires, then one path per job title - the suggestions on the right are one click each.</section>}>
+          <AsyncSection loading={!plans && !err} error={err ? new Error(err) : null} errorMessage={err} onRetry={load} isEmpty={plans && plans.length === 0} emptyContent={<section className="kb-card soft kb-empty">No paths yet. Start with the onboarding track for new hires, then one path per job title - the suggestions on the right are one click each.</section>}>
             {groups.map((g) => {
               const m = pathKindMeta(g.kind);
               return (
@@ -182,8 +184,8 @@ export default function Plans() {
             <AsyncSection loading={!rules} isEmpty={rules && rules.length === 0} emptyContent={<div className="kb-empty">Rules are made from a course's Who Takes It tab.</div>}>
               {(rules || []).map((r) => (
                 <div key={r.id} className="kb-row" style={{ alignItems: 'flex-start' }}>
-                  <div className="kb-grow"><div className="kb-title"><a href="#b" onClick={(e) => { e.preventDefault(); goKb(r.kind === 'course' ? 'builder' : 'plans', r.target_id); }}>{r.target}</a>{!r.active && <Chip color="#9ca3af" style={{ marginLeft: 6 }}>Off</Chip>}</div><div className="kb-meta">{r.audience_text}{r.new_hires_only ? ' · new hires only' : ''} · {r.due_date ? `due by ${fmtDate(r.due_date)}, ${r.due_days} days of grace` : `due ${r.due_days} days`}{r.renew_months ? ` · renews every ${r.renew_months} months` : ''}{r.escalate_days ? ` · escalates after ${r.escalate_days} days overdue` : ''} · {r.matches} match</div></div>
-                  {r.active && <button type="button" className="kb-ibtn" style={{ width: 28, height: 28 }} aria-label="Turn off" onClick={() => api.kbDeleteRule(r.id).then(load)}><Trash2 size={14} /></button>}
+                  <div className="kb-grow"><div className="kb-title"><a href="#b" onClick={(e) => { e.preventDefault(); goKb(r.kind === 'course' ? 'builder' : 'plans', r.target_id); }}>{r.target}</a>{!r.active && <Chip color="#9ca3af" style={{ marginLeft: 6 }}>Off</Chip>}</div><div className="kb-meta">{r.audience_text}{r.new_hires_only ? ' · new hires only' : ''} · {r.due_date ? `due by ${fmtDate(r.due_date)}, ${r.due_days} days of grace` : `due ${r.due_days} days`}{r.escalate_days ? ` · escalates after ${r.escalate_days} days overdue` : ''} · {r.matches} match</div></div>
+                  {r.active && <button type="button" className="kb-ibtn" style={{ width: 28, height: 28 }} aria-label="Turn off" onClick={async () => { if (await dialog.confirm('New people are no longer assigned by this rule. Anyone already assigned keeps the course.', { title: 'Turn Off Rule', confirmText: 'Turn Off' })) api.kbDeleteRule(r.id).then(load).catch((e) => toast(errText(e), 'err')); }}><Trash2 size={14} /></button>}
                 </div>
               ))}
             </AsyncSection>

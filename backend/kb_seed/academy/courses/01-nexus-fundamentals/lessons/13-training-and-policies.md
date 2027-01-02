@@ -38,8 +38,8 @@ A course opens on its home page: what you will learn, the lessons, the checkpoin
 
 | Result | What happens |
 |---|---|
-| You passed | Your certificate is issued. **See Your Certificate** or **Download Certificate**. |
-| Not quite | **Reread these before you try again** lists the lessons your misses came from. Then **Try Again**. |
+| You passed | Your certificate shows at once, with what you missed and why under it. **Download Certificate** keeps a copy; HR gets one too. |
+| Not quite | **Reread These Before You Try Again** shows each question you missed, your answer, why, and the lesson to open. Then **Try Again**. |
 | No tries left | Your manager can unlock another round. |
 
 > [!TIP]

@@ -107,7 +107,7 @@ export default function Home({ me }) {
   const [err, setErr] = useState('');
   const [request, setRequest] = useState(false);
   const recent = readRecent();
-  const load = () => api.kbHome().then(setData).catch((e) => setErr(e.message || 'Could not load the Library'));
+  const load = () => { setErr(''); return api.kbHome().then(setData).catch((e) => setErr(e.message || 'Could not load the Library')); };
   useEffect(() => { load(); }, []);
   const waiting = data ? data.waiting.policies.length + data.waiting.training.length + data.waiting.reviews.length : 0;
   const cols = data?.collections || [];

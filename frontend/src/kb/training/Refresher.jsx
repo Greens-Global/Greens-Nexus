@@ -2,7 +2,8 @@
 // Up to three questions a day from the banks of courses the person has
 // passed, asked again on a widening schedule (the server keeps it:
 // GET /kb/refresher/today, POST /kb/refresher/answer). A right answer says
-// so and moves on; a wrong one shows the explanation and the right answer.
+// so and why; a wrong one shows the right answer too. The person moves on
+// when they have read it (01/01/2027: it used to leave by itself in 4 seconds).
 // Nothing here changes a score or a certificate. Shown at the top of My
 // Learning and as the Dashboard's Refresher widget; with nothing due it is
 // one quiet line (what it is and when it starts), so it never nags.
@@ -12,20 +13,21 @@ import { api } from '../../api';
 import { OrderAnswer, ShortAnswer, hasAnswer } from './QuestionInputs';
 import { plural } from '../lib';
 
-function Question({ item, onAnswered }) {
+function Question({ item, last, onAnswered, onNext }) {
   const q = item.question;
   const [value, setValue] = useState(q.type === 'order' ? q.options.map((_, i) => i) : q.type === 'short' ? '' : []);
   const [result, setResult] = useState(null);
+  const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const pick = (pos) => setValue((v) => (q.type === 'multi' ? (v.includes(pos) ? v.filter((x) => x !== pos) : [...v, pos]) : [pos]));
   const send = async () => {
-    setBusy(true);
+    setBusy(true); setErr('');
     try {
       const r = await api.kbRefresherAnswer(item.item_id, { answer: value, order: item.order });
       setResult(r);
       onAnswered(r);
     } catch (e) {
-      setResult({ error: e?.message || 'Could not check that answer' });
+      setErr(e?.message || 'Could not check that answer. Try again.');
     } finally {
       setBusy(false);
     }
@@ -46,15 +48,16 @@ function Question({ item, onAnswered }) {
           <button type="button" className="kb-btn sm pri" style={{ alignSelf: 'flex-start' }} disabled={busy || !hasAnswer(value)} onClick={send}>Check</button>
         </>
       )}
-      {result && !result.error && (
+      {result && (
         <div className={`kb-refresher-result ${result.correct ? 'ok' : 'miss'}`}>
           <b>{result.correct ? <><Check size={14} /> Right.</> : <><X size={14} /> Not this time.</>}</b>
           {!result.correct && result.answer && <span>The answer: {result.answer.join(result.answer.length > 2 ? ' → ' : ' and ')}.</span>}
           {result.explanation && <span>{result.explanation}</span>}
           <span className="kb-meta">You will see this one again in {plural(result.next_in_days, 'day')}.</span>
+          <button type="button" className="kb-btn sm" style={{ alignSelf: 'flex-start', marginTop: 6 }} onClick={onNext}>{last ? 'Done' : 'Next Question'}</button>
         </div>
       )}
-      {result?.error && <div className="kb-meta" style={{ color: 'var(--dk-red-ink, #b91c1c)' }}>{result.error}</div>}
+      {err && <div className="kb-meta" role="alert" style={{ color: 'var(--dk-red-ink, #b91c1c)' }}>{err}</div>}
     </div>
   );
 }
@@ -88,7 +91,7 @@ export default function Refresher({ compact = false }) {
         <span className="kb-meta">{finished ? 'Done for today' : `${plural(data.items.length - done, 'question')} from the courses you passed`}</span>
         {streak > 1 && <span className="kb-refresher-streak"><Flame size={13} />{plural(streak, 'day')} in a row</span>}
       </div>
-      {!finished && data.items.slice(done, done + 1).map((it) => <Question key={it.item_id} item={it} onAnswered={(r) => { setStreak(r.streak || streak); setTimeout(() => setDone((d) => d + 1), r.correct ? 900 : 4500); }} />)}
+      {!finished && data.items.slice(done, done + 1).map((it) => <Question key={it.item_id} item={it} last={done + 1 >= data.items.length} onAnswered={(r) => setStreak(r.streak || streak)} onNext={() => setDone((d) => d + 1)} />)}
       {finished && <div className="kb-meta">That is today's three. The ones you missed come back tomorrow; the ones you knew wait longer each time.</div>}
     </section>
   );

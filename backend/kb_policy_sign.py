@@ -195,6 +195,19 @@ def void_older(db: Session, d: models.KbDocument, *, actor: str = "nexus") -> in
     return n
 
 
+def void_open(db: Session, d: models.KbDocument, *, actor: str, why: str) -> int:
+    """The page is not signed this way any more (archived, signing turned off,
+    signed in the page instead): its open envelopes go. The caller commits."""
+    from routers.esign import _log
+    n = 0
+    for r in envelopes(db, d):
+        if r.status in OPEN:
+            r.status = "voided"
+            _log(db, r.id, "voided", f"by {actor}: {d.title} {why}")
+            n += 1
+    return n
+
+
 def signs_in_nexus_sign(d: models.KbDocument) -> bool:
     return kb_core.NEXUS_SIGN_FOR_POLICIES and d.signing == "nexus_sign" and kb_core.is_live(d) and bool(d.require_ack)
 
@@ -263,6 +276,8 @@ def on_completed(db: Session, req) -> None:
                               user_name=name, typed_name=typed[:200], signed_at=kb_core.now(), content_text=text,
                               content_hash=kb_core.content_hash(text), method="nexus_sign"))
     kb_core.event(db, kind="signed", actor=email, doc_id=d.id, version=version, actor_name=name, note="Nexus Sign")
+    from routers.kb_training import complete_plans
+    complete_plans(db, email)
 
 
 def on_declined(db: Session, req, party=None, reason: str = "") -> None:

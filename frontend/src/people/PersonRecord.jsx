@@ -26,6 +26,7 @@ import EgnytePersonFolder from '../egnyte/EgnytePersonFolder';
 import StatusChangeSheet from './StatusChangeSheet';
 import AccessTab from './AccessTab';
 import Certifications from './Certifications';
+import PersonTraining from './PersonTraining';
 import { ChecklistSection } from '../components/HrChecklists';
 import { PersonReimbursements } from '../components/Reimbursements';
 import OverviewTab from './OverviewTab';
@@ -598,6 +599,8 @@ export function EmployeeDetail({ e, employees, companyName = '', canSeeComp = fa
               <PersonPerformanceSection email={e.workEmail} name={fullName(e)} toastOk={toastOk} toastErr={toastErr} />
             </Suspense>
           ))}
+          {/* Training and its certificates, for HR and their managers (Neil, 01/01/2027) - both have this tab. */}
+          {shownTab === 'performance' && !isRemoved && e.workEmail && <PersonTraining employeeId={e.id} toastErr={toastErr} />}
 
           {shownTab === 'assets' && <AssetsSection employee={e} />}
 

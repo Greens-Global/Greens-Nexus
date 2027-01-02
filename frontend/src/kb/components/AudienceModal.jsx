@@ -25,7 +25,7 @@ export function normalizeAudience(a) {
 // (within N days, or by one date for everyone with N days of grace for a
 // late joiner), the onboarding-only switch and the escalation limit
 // (Sagar, 11/03/2026).
-export default function AudienceModal({ value, onChange, onClose, title = 'Who This Applies To', timing = true, dueLabel = 'Due', renewLabel = 'Renew every', rule = false }) {
+export default function AudienceModal({ value, onChange, onClose, title = 'Who This Applies To', timing = true, dueLabel = 'Due', rule = false }) {
   const [a, setA] = useState(normalizeAudience(value));
   const [opts, setOpts] = useState(null);
   const [preview, setPreview] = useState(null);
@@ -44,7 +44,7 @@ export default function AudienceModal({ value, onChange, onClose, title = 'Who T
   const addRow = (k) => { if (!rows.includes(k)) setRows([...rows, k]); setA((x) => ({ ...x, everyone: false })); };
   const removeRow = (k) => { setRows(rows.filter((r) => r !== k)); setList(k, []); };
   const everyone = a.everyone || (!rows.length && !a.people.length);
-  const save = () => { onChange({ ...a, everyone: everyone && !a.people.length }); onClose(); };
+  const save = () => { onChange({ ...a, everyone }); onClose(); };
 
   return (
     <Modal title={title} onClose={onClose}
@@ -52,7 +52,7 @@ export default function AudienceModal({ value, onChange, onClose, title = 'Who T
              <span className="kb-meta kb-grow">{preview ? <><b>{preview.count}</b> people match now. {preview.description}.</> : 'Counting...'}</span>
              <button type="button" className="kb-btn" onClick={onClose}>Cancel</button>
              <button type="button" className="kb-btn pri" onClick={save}>Save Audience</button></div>}>
-      <div className="kb" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.4fr) minmax(0, 1fr)', gap: 20 }}>
+      <div className="kb kb-two wide" style={{ gap: 20 }}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           <label className={`kb-radio${everyone ? ' on' : ''}`}>
             <input type="radio" checked={everyone} onChange={() => { setRows([]); setA((x) => ({ ...x, everyone: true, companies: [], departments: [], job_titles: [], locations: [], managers: [], employment_types: [] })); }} />
@@ -99,12 +99,11 @@ export default function AudienceModal({ value, onChange, onClose, title = 'Who T
                   {a.due_date && <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 6 }}><DateField value={a.due_date} onChange={(v) => setA((x) => ({ ...x, due_date: v || '' }))} noPast style={{ minHeight: 40, borderRadius: 10, width: 200 }} /><span className="kb-meta">The same date for the whole company or department.</span></div>}
                 </div>
               )}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+              <div>
                 <div className="kb-field"><label>{rule && a.due_date ? 'Grace for a late joiner' : dueLabel}</label><div style={{ display: 'flex', alignItems: 'center', gap: 8 }}><input type="number" min="0" className="kb-input" style={{ width: 90 }} value={a.due_days} onChange={(e) => setA((x) => ({ ...x, due_days: Number(e.target.value) || 0 }))} /><span className="kb-meta">{rule && a.due_date ? 'days from their start date, for someone who joins after the date' : 'days after start date (or today)'}</span></div></div>
-                <div className="kb-field"><label>{renewLabel}</label><div style={{ display: 'flex', alignItems: 'center', gap: 8 }}><input type="number" min="0" className="kb-input" style={{ width: 90 }} value={a.renew_months} onChange={(e) => setA((x) => ({ ...x, renew_months: Number(e.target.value) || 0 }))} /><span className="kb-meta">months (0 = never)</span></div></div>
               </div>
               {rule && (
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                <div className="kb-two">
                   <label className="kb-check" style={{ alignItems: 'flex-start' }}><input type="checkbox" checked={!!a.new_hires_only} onChange={(e) => setA((x) => ({ ...x, new_hires_only: e.target.checked }))} style={{ marginTop: 3 }} /><span>New hires only<div className="kb-help">An onboarding track: only people who start on or after today, due from their start date. Nobody already here is assigned.</div></span></label>
                   <div className="kb-field"><label>Escalate to the supervisor</label><div style={{ display: 'flex', alignItems: 'center', gap: 8 }}><input type="number" min="0" className="kb-input" style={{ width: 90 }} value={a.escalate_days} onChange={(e) => setA((x) => ({ ...x, escalate_days: Number(e.target.value) || 0 }))} /><span className="kb-meta">days overdue (0 = never). Their manager, else the HR contact, then weekly.</span></div></div>
                 </div>

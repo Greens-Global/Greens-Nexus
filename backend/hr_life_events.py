@@ -4835,6 +4835,12 @@ async def life_events_loop():
         except Exception as e:
             print(f"[life-events] hire document filing failed: {e}")
         try:
+            # Training certificates into each person's Egnyte folder (kb_certificate.py, 01/01/2027).
+            import kb_certificate
+            await asyncio.to_thread(kb_certificate.process_filing)
+        except Exception as e:
+            print(f"[life-events] training certificate filing failed: {e}")
+        try:
             # Leave year end (Oct 27 2026): once a day, settle each person's
             # last closed leave year - leave_year_end.py. Idempotent.
             import leave_year_end

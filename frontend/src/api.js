@@ -3292,6 +3292,7 @@ export const api = {
   kbRevision: (rid) => req(`/kb/revisions/${rid}`),
   kbUpdateRevision: (rid, data) => req(`/kb/revisions/${rid}`, { method: "PATCH", body: JSON.stringify(data) }),
   kbSubmitRevision: (rid, data = {}) => req(`/kb/revisions/${rid}/submit`, { method: "POST", body: JSON.stringify(data) }),
+  kbWithdrawRevision: (rid) => req(`/kb/revisions/${rid}/withdraw`, { method: "POST" }),
   kbReviewRevision: (rid, data) => req(`/kb/revisions/${rid}/review`, { method: "POST", body: JSON.stringify(data) }),
   kbDiscardRevision: (rid) => req(`/kb/revisions/${rid}/discard`, { method: "POST" }),
   // extra: { time_zone, version } - the signer's own zone (their local date is kept) and the version on their screen.
@@ -3334,6 +3335,7 @@ export const api = {
   kbMarkLessonDone: (cid, lid) => req(`/kb/courses/${cid}/lessons/${lid}/done`, { method: "POST" }),
   kbQuizStart: (cid) => req(`/kb/courses/${cid}/quiz/start`, { method: "POST" }),
   kbQuizSubmit: (aid, answers) => req(`/kb/quiz/${aid}/submit`, { method: "POST", body: JSON.stringify({ answers }) }),
+  kbQuizReview: (cid) => req(`/kb/courses/${cid}/quiz/review`),
   kbCheckpointStart: (cid, lid) => req(`/kb/courses/${cid}/lessons/${lid}/checkpoint/start`, { method: "POST" }),
   kbCheckpointSubmit: (aid, answers) => req(`/kb/checkpoint/${aid}/submit`, { method: "POST", body: JSON.stringify({ answers }) }),
   kbUnlockQuiz: (cid, email, note = "") => req(`/kb/courses/${cid}/unlock`, { method: "POST", body: JSON.stringify({ email, note }) }),
@@ -3363,6 +3365,7 @@ export const api = {
   kbAssignPlan: (id, emails) => req(`/kb/plans/${id}/assign`, { method: "POST", body: JSON.stringify({ emails }) }),
   kbGenerateCourse: (cid, data) => req(`/kb/courses/${cid}/generate`, { method: "POST", body: JSON.stringify(data) }),
   kbCertificateLookup: (serial) => req(`/kb/certificates/lookup?serial=${encodeURIComponent(serial)}`),
+  kbPersonTraining: (employeeId) => req(`/kb/people/${employeeId}/training`),   // HR and their managers
   kbCertificatePdf: (id) => reqBlob(`/kb/certificates/${id}/pdf`),
   kbCompliance: (params = {}) => req(`/kb/compliance?${new URLSearchParams(Object.fromEntries(Object.entries(params).filter(([, v]) => v !== "" && v != null))).toString()}`),
   kbComplianceNudge: (emails) => req("/kb/compliance/nudge", { method: "POST", body: JSON.stringify({ emails }) }),

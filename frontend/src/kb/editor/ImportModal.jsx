@@ -146,7 +146,7 @@ export default function ImportModal({ onClose, onOpenInEditor, defaultCollection
   };
   useEffect(() => {
     if (!job || job.status === 'done' || job.status === 'failed') return undefined;
-    const t = setTimeout(() => api.kbJob(job.id).then(setJob).catch(() => {}), 1500);
+    const t = setTimeout(() => api.kbJob(job.id).then(setJob).catch(() => setJob((j) => ({ ...j }))), 1500)   /* a lost answer: ask again */;
     return () => clearTimeout(t);
   }, [job]);
 
@@ -258,7 +258,7 @@ export default function ImportModal({ onClose, onOpenInEditor, defaultCollection
         {job && !result && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: '20px 0' }}>
             {job.status === 'failed' ? (
-              <div className="kb-banner red"><AlertTriangle /><div><b>The import failed.</b> {job.error} Your text is still here: close this and try again, or paste it into a blank page.</div></div>
+              <div className="kb-banner red"><AlertTriangle /><div><b>The import failed.</b> {job.error} Press Start Over to try again with the same text, or paste it into a blank page. <button type="button" className="kb-btn sm" onClick={() => setJob(null)}>Start Over</button></div></div>
             ) : (
               <>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}><Loader2 size={18} className="kb-spin" style={{ color: 'var(--kb-green-ink)' }} /><span className="kb-title">Nexus is reading it{job.total > 1 ? ` in ${job.total - 1} sections` : ''}</span></div>

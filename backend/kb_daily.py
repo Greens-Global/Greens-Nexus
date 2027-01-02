@@ -75,11 +75,19 @@ def _mail(db, to: str, subject: str, lines: list[str], link_sub: str = "training
 # ----------------------------------------------------------------- rules
 
 def _assign_course(db, course: models.KbCourse, emp: models.NexusEmployee, *, due: str, source: str,
-                   rule_id: str = "", plan_id: str = "", by: str = "rule") -> bool:
+                   rule_id: str = "", plan_id: str = "", by: str = "rule", since: str = "") -> bool:
+    """`since`: when the rule or the path first covered them. An assignment
+    somebody took off after that stays off; it used to come back every night."""
     email = (emp.work_email or "").lower()
     have = db.query(models.KbCourseAssignment).filter(models.KbCourseAssignment.course_id == course.id,
                                                       models.KbCourseAssignment.user_email == email).first()
     if have:
+        if due and not have.due_date:   # started on their own, now required: the date (and whose rule escalates it) lands on the copy they have
+            have.due_date = due
+            have.rule_id = have.rule_id or rule_id
+        return False
+    if since and db.query(models.KbEvent.id).filter(models.KbEvent.kind == "assignment_removed", models.KbEvent.course_id == course.id,
+                                                    models.KbEvent.note == email, models.KbEvent.created_at > since).first():
         return False
     db.add(models.KbCourseAssignment(id=kb_core.new_id("asn"), course_id=course.id, user_email=email,
                                      user_name=(emp.display_name or f"{emp.first_name} {emp.last_name}").strip(),
@@ -139,7 +147,7 @@ def run_rules(db) -> int:
             for emp in members:
                 if rule.new_hires_only and not _new_hire(emp, rule):
                     continue
-                if _assign_course(db, c, emp, due=_due_for(db, emp, rule.due_days, rule.due_date or ""), source="rule", rule_id=rule.id):
+                if _assign_course(db, c, emp, due=_due_for(db, emp, rule.due_days, rule.due_date or ""), source="rule", rule_id=rule.id, since=rule.created_at or ""):
                     made += 1
         elif rule.kind == "plan":
             plan = db.query(models.KbTrainingPlan).filter(models.KbTrainingPlan.id == rule.target_id, models.KbTrainingPlan.active.is_(True)).first()
@@ -161,6 +169,10 @@ def run_rules(db) -> int:
                 continue
             if assign_plan(db, plan, emp, due_days=plan.due_days, source="rule", by="rule", due_date=plan.due_date or ""):
                 made += 1
+    # a path whose last piece was done outside a quiz (a policy signed, everything done before it was given) is closed here at the latest
+    from routers.kb_training import complete_plans
+    for (email,) in db.query(models.KbPlanAssignment.user_email).filter(models.KbPlanAssignment.completed_at == "").distinct().all():
+        complete_plans(db, email)
     db.commit()
     return made
 
@@ -180,32 +192,42 @@ def _late_courses(db, plan: models.KbTrainingPlan, emp: models.NexusEmployee, ha
     for it in items:
         c = (db.query(models.KbCourse).filter(models.KbCourse.id == it.get("id"), models.KbCourse.status == "published").first()
              if isinstance(it, dict) and it.get("kind") == "course" else None)
-        if c and _assign_course(db, c, emp, due=due, source="plan", plan_id=plan.id, by=by, rule_id=rule_id):
+        if c and _assign_course(db, c, emp, due=due, source="plan", plan_id=plan.id, by=by, rule_id=rule_id, since=have.created_at or ""):
             made = True
     if made and have.completed_at:
         have.completed_at = ""
     return made
 
 
-def assign_plan(db, plan: models.KbTrainingPlan, emp: models.NexusEmployee, *, due_days: int, source: str, by: str,
-                due_date: str = "", rule_id: str = "") -> bool:
-    email = (emp.work_email or "").lower()
-    have = db.query(models.KbPlanAssignment).filter(models.KbPlanAssignment.plan_id == plan.id, models.KbPlanAssignment.user_email == email).first()
-    if have:
-        return _late_courses(db, plan, emp, have, by=by, rule_id=rule_id)
-    due = _due_for(db, emp, due_days, due_date)
-    db.add(models.KbPlanAssignment(id=kb_core.new_id("pa"), plan_id=plan.id, user_email=email,
-                                   user_name=(emp.display_name or f"{emp.first_name} {emp.last_name}").strip(), due_date=due,
-                                   source=source, assigned_by=by, created_at=kb_core.now()))
+def _path_courses(db, plan: models.KbTrainingPlan) -> list[models.KbCourse]:
+    """The path's published courses, in its order."""
     try:
         items = json.loads(plan.items or "[]")
     except ValueError:
         items = []
-    for it in items:
-        if isinstance(it, dict) and it.get("kind") == "course":
-            c = db.query(models.KbCourse).filter(models.KbCourse.id == it.get("id"), models.KbCourse.status == "published").first()
-            if c:
-                _assign_course(db, c, emp, due=due, source="plan", plan_id=plan.id, by=by, rule_id=rule_id)
+    ids = [it.get("id") for it in items if isinstance(it, dict) and it.get("kind") == "course"]
+    rows = {c.id: c for c in db.query(models.KbCourse).filter(models.KbCourse.id.in_(ids), models.KbCourse.status == "published").all()} if ids else {}
+    return [rows[i] for i in ids if i in rows]
+
+
+def assign_plan(db, plan: models.KbTrainingPlan, emp: models.NexusEmployee, *, due_days: int, source: str, by: str,
+                due_date: str = "", rule_id: str = "") -> bool:
+    email = (emp.work_email or "").lower()
+    have = db.query(models.KbPlanAssignment).filter(models.KbPlanAssignment.plan_id == plan.id, models.KbPlanAssignment.user_email == email).first()
+    due = _due_for(db, emp, due_days, due_date)
+    if have:
+        if due and not have.due_date and not have.completed_at:   # they started it themselves; now it is required by a day
+            have.due_date = due
+            for c in _path_courses(db, plan):
+                mine = db.query(models.KbCourseAssignment).filter(models.KbCourseAssignment.course_id == c.id, models.KbCourseAssignment.user_email == email).first()
+                if mine:
+                    _assign_course(db, c, emp, due=due, source="plan", plan_id=plan.id, by=by, rule_id=rule_id)
+        return _late_courses(db, plan, emp, have, by=by, rule_id=rule_id)
+    db.add(models.KbPlanAssignment(id=kb_core.new_id("pa"), plan_id=plan.id, user_email=email,
+                                   user_name=(emp.display_name or f"{emp.first_name} {emp.last_name}").strip(), due_date=due,
+                                   source=source, assigned_by=by, created_at=kb_core.now()))
+    for c in _path_courses(db, plan):
+        _assign_course(db, c, emp, due=due, source="plan", plan_id=plan.id, by=by, rule_id=rule_id)
     kb_core.notify(db, recipient=email, ntype="kb_plan_assigned", title="Training Plan Assigned",
                    body=f"{plan.name}" + (f" - due {_us(due)}" if due else ""), ref_id=plan.id, item_name=plan.name,
                    sub="training", dedupe_today=True)
@@ -215,37 +237,41 @@ def assign_plan(db, plan: models.KbTrainingPlan, emp: models.NexusEmployee, *, d
 # ----------------------------------------------------------------- renewals
 
 def run_renewals(db) -> int:
+    """Everyone whose completion stops counting within RENEW_BEFORE_DAYS starts
+    the course over. Worked out from the course as it is now (kb_core.expiry_of,
+    what their screen says), not the date printed on the certificate: a renewal
+    period added later used to leave past finishers Expired with no way to
+    retake it, and one taken off kept renewing them."""
     made = 0
     horizon = kb_core.add_days(kb_core.today(), RENEW_BEFORE_DAYS)
-    for cert in db.query(models.KbCertificate).filter(models.KbCertificate.expires_at != "", models.KbCertificate.revoked_at == "").all():
-        if cert.expires_at > horizon:
+    courses = {c.id: c for c in db.query(models.KbCourse).filter(models.KbCourse.status == "published", models.KbCourse.recert_months > 0).all()}
+    rows = db.query(models.KbCourseProgress).filter(models.KbCourseProgress.course_id.in_(list(courses)), models.KbCourseProgress.completed_at != "").all() if courses else []
+    for prog in rows:
+        c, email = courses[prog.course_id], prog.user_email
+        expires = kb_core.expiry_of(db, c, prog)
+        if not expires or expires > horizon:
             continue
-        c = db.query(models.KbCourse).filter(models.KbCourse.id == cert.course_id, models.KbCourse.status == "published").first()
-        if not c:
+        cert = db.get(models.KbCertificate, prog.certificate_id) if prog.certificate_id else None
+        if cert is not None and cert.revoked_at:
             continue
-        prog = kb_core.progress_of(db, c, cert.user_email)
-        if not prog or prog.certificate_id != cert.id:
-            continue   # already renewed (a newer completion / certificate exists)
-        emp = db.query(models.NexusEmployee).filter(models.NexusEmployee.work_email == cert.user_email,
+        emp = db.query(models.NexusEmployee).filter(models.NexusEmployee.work_email == email,
                                                     models.NexusEmployee.status.in_(("onboarding", "active"))).first()
         if not emp:
             continue
-        asn = db.query(models.KbCourseAssignment).filter(models.KbCourseAssignment.course_id == c.id,
-                                                         models.KbCourseAssignment.user_email == cert.user_email).first()
+        due = expires if expires >= kb_core.today() else horizon   # long past when the period was added: a month to do it, not overdue at once
+        asn = db.query(models.KbCourseAssignment).filter(models.KbCourseAssignment.course_id == c.id, models.KbCourseAssignment.user_email == email).first()
         if asn:
-            asn.due_date = cert.expires_at
-            asn.source = "renewal"
-            asn.created_at = kb_core.now()
+            asn.due_date, asn.source, asn.created_at, asn.escalated_at = due, "renewal", kb_core.now(), ""
         else:
-            db.add(models.KbCourseAssignment(id=kb_core.new_id("asn"), course_id=c.id, user_email=cert.user_email, user_name=cert.user_name,
-                                             due_date=cert.expires_at, assigned_by="renewal", created_at=kb_core.now(), source="renewal"))
+            db.add(models.KbCourseAssignment(id=kb_core.new_id("asn"), course_id=c.id, user_email=email, user_name=kb_core.person_name(db, email),
+                                             due_date=due, assigned_by="renewal", created_at=kb_core.now(), source="renewal"))
         # progress starts over; the certificate row stays as the record
         prog.lessons_done, prog.quiz_score, prog.passed, prog.started_at, prog.completed_at = "[]", None, False, "", ""
         prog.certificate_id = ""
         prog.course_major = c.major or 0
         prog.unlock_rounds = 0
-        kb_core.notify(db, recipient=cert.user_email, ntype="kb_course_recert", title="Training Renewal Due",
-                       body=f"{c.title} expires {_us(cert.expires_at)}. Take it again to stay current.", ref_id=c.id,
+        kb_core.notify(db, recipient=email, ntype="kb_course_recert", title="Training Renewal Due",
+                       body=f"{c.title} expires {_us(expires)}. Take it again by {_us(due)} to stay current.", ref_id=c.id,
                        item_name=c.title, sub=f"course:{c.id}", dedupe_today=True)
         made += 1
     db.commit()
@@ -440,7 +466,7 @@ def run_escalations(db) -> int:
     (Sagar, 11/03/2026: "otherwise escalation to supervisor"). The first
     escalation is stamped on the assignment so Compliance can show it."""
     cfg = kb_reminder_config.get_config(db)["managers"]
-    rules = {r.id: r for r in db.query(models.KbAssignmentRule).filter(models.KbAssignmentRule.escalate_days > 0).all()}
+    rules = {r.id: r for r in db.query(models.KbAssignmentRule).filter(models.KbAssignmentRule.escalate_days > 0, models.KbAssignmentRule.active.is_(True)).all()}
     if not rules:
         return 0
     sent = 0

@@ -8804,6 +8804,12 @@ class KbCertificate(Base):
     assignment_id = Column(String, default="")
     revoked_at    = Column(String, default="")
     legacy        = Column(Boolean, default=False)     # issued by the migration for an old completion
+    # Filed in the person's Egnyte folder, Training and Certificates (Neil, 01/01/2027, kb_certificate.py).
+    filing_status   = Column(String, default="")       # '' not tried | failed (tried again) | filed
+    filing_path     = Column(String, default="")
+    filing_error    = Column(String, default="")
+    filing_attempts = Column(Integer, default=0)
+    filing_next_at  = Column(String, default="")       # '' = now
 
 
 class KbAssignmentRule(Base):

@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 import auth  # noqa: E402
 import cache  # noqa: E402
 import database  # noqa: E402
+import kb_core  # noqa: E402
 import main  # noqa: E402
 import models  # noqa: E402
 
@@ -264,10 +265,10 @@ class KbTrainingCase(unittest.TestCase):
         self.assertEqual(me["plans"][0]["total"], 2)
         self.assertEqual(me["plans"][0]["done"], 0)
         self._pass(cid, LRN)
-        self.client.post(f"/kb/pages/{pol['id']}/sign", json={"typed_name": "Lee Learner"})
-        me = self.client.get("/kb/training/me").json()
-        self.assertEqual(me["plans"][0]["done"], 2)
-        self.assertTrue(me["plans"][0]["completed_at"] or True)
+        self.client.post(f"/kb/pages/{pol['id']}/sign", json={"typed_name": "Lee Learner", "version": "1.0"})
+        mine = next(p for p in self.client.get("/kb/training/me").json()["plans"] if p["id"] == plan["id"])
+        self.assertEqual(mine["done"], 2)
+        self.assertTrue(mine["completed_at"])   # the signature was the last step
 
     # ── learning paths and the catalog (Neil, 11/07/2026) ───────────────────
     def test_path_keeps_kind_stages_and_each_items_stage(self):
@@ -368,7 +369,10 @@ class KbTrainingCase(unittest.TestCase):
         try:
             cert = db.query(models.KbCertificate).filter(models.KbCertificate.course_id == cid).first()
             self.assertTrue(cert.expires_at)
-            cert.expires_at = "2026-10-25"   # within 30 days
+            soon = kb_core.add_days(kb_core.today(), 20)   # within 30 days
+            prog = db.query(models.KbCourseProgress).filter(models.KbCourseProgress.course_id == cid).first()
+            prog.completed_at = kb_core.add_months(soon, -12) + "T12:00:00+00:00"
+            expires = kb_core.expiry_of(db, db.get(models.KbCourse, cid), prog)
             db.commit()
         finally:
             db.close()
@@ -378,7 +382,7 @@ class KbTrainingCase(unittest.TestCase):
             self.assertEqual(kb_daily.run_renewals(db), 1)
             asn = db.query(models.KbCourseAssignment).filter(models.KbCourseAssignment.course_id == cid, models.KbCourseAssignment.user_email == LRN).first()
             self.assertEqual(asn.source, "renewal")
-            self.assertEqual(asn.due_date, "2026-10-25")
+            self.assertEqual(asn.due_date, expires)
             prog = db.query(models.KbCourseProgress).filter(models.KbCourseProgress.course_id == cid).first()
             self.assertFalse(prog.passed)
             self.assertEqual(prog.completed_at, "")

@@ -265,6 +265,18 @@ def _edit1(a: str, b: str) -> bool:
 
 # ----------------------------------------------------------------- query
 
+_CODE = re.compile(r"^[a-z]{2,8}-?\d{1,5}$")
+
+
+def _code_score(q: str, code: str) -> float:
+    """"OPS-005" (or "ops005") is a page's own code: that page first."""
+    want, have = (q or "").strip().lower(), code.lower()
+    if not have or not _CODE.match(want):
+        return 0.0
+    want, have = want.replace("-", ""), have.replace("-", "")
+    return 100.0 if want == have else 20.0 if have.startswith(want) else 0.0
+
+
 def search(db: Session, pages: list[models.KbDocument], q: str, limit: int = 30) -> dict:
     """Rank the given (already walled, already published-filtered) pages.
     Returns {results:[{id, score, snippet}], also_matched:[...], did_you_mean}."""
@@ -275,7 +287,7 @@ def search(db: Session, pages: list[models.KbDocument], q: str, limit: int = 30)
         title = d.title or ""
         body = d.content_text or ""
         vocab.update(_WORD.findall(title.lower()))
-        sc = _score_text(title, d.summary or "", body, base, syn, d.verified_at or "", d.views or 0)
+        sc = _score_text(title, d.summary or "", body, base, syn, d.verified_at or "", d.views or 0) + _code_score(q, d.doc_code or "")
         if sc > 0:
             results.append((sc, d))
     results.sort(key=lambda x: (-x[0], (x[1].title or "").lower()))
@@ -294,13 +306,15 @@ def pg_candidates(db: Session, q: str, limit: int = 200) -> list[str] | None:
     terms = [t for t in base if t]
     if not terms:
         return []
+    code = (q or "").strip().lower()
+    code = code.replace("-", "") + "%" if _CODE.match(code) else ""
     parts = [f"{t}:*" for t in terms] + [f"{s.split()[0]}:*" for s in syn if s]
     tsq = " | ".join(dict.fromkeys(parts))
     try:
         rows = db.execute(sql_text(
-            "SELECT id FROM kb_documents WHERE status = 'approved' AND "
+            "SELECT id FROM kb_documents WHERE status = 'approved' AND ((:code <> '' AND replace(lower(coalesce(doc_code,'')), '-', '') LIKE :code) OR "
             "to_tsvector('english', coalesce(title,'') || ' ' || coalesce(summary,'') || ' ' || coalesce(content_text,'')) "
-            "@@ to_tsquery('english', :q) LIMIT :n"), {"q": tsq, "n": limit}).fetchall()
+            "@@ to_tsquery('english', :q)) LIMIT :n"), {"q": tsq, "n": limit, "code": code}).fetchall()
         return [r[0] for r in rows]
     except Exception:  # noqa: BLE001 - a bad tsquery falls back to Python ranking
         db.rollback()

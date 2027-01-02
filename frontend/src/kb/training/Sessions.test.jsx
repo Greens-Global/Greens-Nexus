@@ -16,14 +16,18 @@ vi.mock('../../api', () => {
 });
 
 const { default: Sessions } = await import('./Sessions');
+const { dialog } = await import('../../ui/dialog');
 afterEach(() => { cleanup(); calls.length = 0; });
 
 describe('Sessions tab', () => {
   it('marks a person attended', async () => {
     render(<Sessions course={{ id: 'crs_1', status: 'published', delivery: 'in_person' }} />);
     expect(await screen.findByText('11/03/2026 9:30 AM')).toBeTruthy();
+    // it issues a certificate: held, or - a click with no press behind it - asked first (01/01/2027)
+    const ask = vi.spyOn(dialog, 'confirm').mockResolvedValue(true);
     fireEvent.click(screen.getByRole('button', { name: /Attended/ }));
     await waitFor(() => expect(calls).toEqual([['ses_1', 'lee@x.com', 'attended']]));
+    expect(ask).toHaveBeenCalled();
     expect(await screen.findByText('Attended')).toBeTruthy();
   });
 

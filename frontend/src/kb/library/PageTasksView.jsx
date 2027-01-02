@@ -5,7 +5,8 @@ import AsyncSection from '../../components/AsyncState';
 import { Chip, Av } from '../components/Chips';
 import { errText } from '../components/Toast';
 import { useTrailCrumbs } from '../../components/PageTrail';
-import { goKb, goView, fmtDate, fmtDateTime } from '../lib';
+import { goKb, fmtDate, fmtDateTime } from '../lib';
+import { openTaskAnywhere } from '../../tasks/openTask';
 
 export default function PageTasksView({ id }) {
   const [page, setPage] = useState(null);
@@ -22,7 +23,7 @@ export default function PageTasksView({ id }) {
             <h3 className="kb-h3" style={{ marginBottom: 8 }}>Tasks</h3>
             {data.tasks.length === 0 && <div className="kb-empty">This page has not been started as a task yet.</div>}
             {data.tasks.map((t) => (
-              <div key={t.task_id} className="kb-row link" onClick={() => { goView('tasks', 'mine'); setTimeout(() => window.dispatchEvent(new CustomEvent('nexus:open-task', { detail: { taskId: t.task_id } })), 0); }}>
+              <div key={t.task_id} className="kb-row link" role="link" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter') openTaskAnywhere(t.task_id); }} onClick={() => openTaskAnywhere(t.task_id)}>
                 <Chip color={t.completed ? '#1e7b4e' : '#2b6cb0'}>{t.completed ? 'Done' : 'Open'}</Chip>
                 <div className="kb-grow"><div className="kb-title">{t.code ? `${t.code} · ` : ''}{t.title}</div><div className="kb-meta">{t.assignee_name}{t.due_on ? ` · due ${fmtDate(t.due_on)}` : ''} · {t.checklist_done} of {t.checklist_total} steps · v{t.version}{t.recurring ? ' · repeats' : ''}</div></div>
               </div>

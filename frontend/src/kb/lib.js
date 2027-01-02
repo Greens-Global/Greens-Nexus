@@ -102,7 +102,7 @@ export function subFor(screen, id) {
 export const TAB_OF = {
   home: 'library', search: 'library', page: 'library', collection: 'library', editor: 'library', revision: 'library', review: 'library', signatures: 'library', tasks: 'library',
   training: 'training', courses: 'training', 'training-compliance': 'training', course: 'training', builder: 'training', certificates: 'training',
-  catalog: 'training', path: 'training',
+  catalog: 'training', path: 'training', 'training-team': 'training',
   health: 'manage', compliance: 'manage', collections: 'manage', plans: 'manage', migrate: 'manage',
 };
 
@@ -155,8 +155,9 @@ export function docText(doc) {
   const walk = (n) => {
     if (!n) return;
     if (n.type === 'text') { out.push(n.text || ''); return; }
+    if (n.type === 'step' && n.attrs?.title) out.push(n.attrs.title, '\n');
     (n.content || []).forEach(walk);
-    if (n.type === 'paragraph' || n.type === 'heading') out.push('\n');
+    if (n.type === 'paragraph' || n.type === 'heading' || n.type === 'checkItem') out.push('\n');
   };
   walk(doc);
   return out.join('').replace(/\n{2,}/g, '\n').trim();

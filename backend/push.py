@@ -226,7 +226,7 @@ TYPE_LABELS = {
     "kb_course_recert": "Recertification Due", "kb_sign_required": "Policy to Sign",
     "kb_training_reminder": "Training Reminder", "kb_team_training": "Team Training Behind",
     "kb_course_complete": "Course Completed", "kb_plan_assigned": "Training Plan Assigned",
-    "kb_quiz_unlocked": "Quiz Unlocked", "kb_flag": "Page Reported", "kb_flag_resolved": "Page Fixed",
+    "kb_quiz_unlocked": "Quiz Unlocked", "kb_quiz_locked": "Out of Quiz Tries", "kb_flag": "Page Reported", "kb_flag_resolved": "Page Fixed",
     "kb_owner_digest": "Pages Need You", "kb_page_request": "Page Requested", "kb_request_done": "Page Request Done",
     "kb_sign_declined": "Policy Signature Declined", "kb_session_invite": "Training Session",
     "kb_photo_review": "Photo to Review", "whats_new": "What's New", "announcement": "Announcement",

@@ -12,7 +12,8 @@ import StartTaskModal from '../components/StartTaskModal';
 import PeoplePick, { usePeopleList } from '../components/PeoplePick';
 import { useToast, errText } from '../components/Toast';
 import { useTrailCrumbs } from '../../components/PageTrail';
-import { goKb, goView, fmtDate, fmtDateTime, pageUrl, copyText, typeMeta, plural, subFor } from '../lib';
+import { goKb, goView, fmtDate, fmtDateTime, pageUrl, copyText, typeMeta, plural, subFor, docText } from '../lib';
+import { LOCAL_TZ } from '../../lib/worldClockZones';
 import { dialog } from '../../ui/dialog';
 import MentionedIn from '../../components/MentionedIn';
 
@@ -63,7 +64,7 @@ function SignBlock({ page, onSigned }) {
   }
   const sign = async () => {
     setBusy(true);
-    try { onSigned(await api.kbSign(page.id, name)); toast('Signed. Thank you.'); } catch (e) { toast(errText(e), 'err'); } finally { setBusy(false); }
+    try { onSigned(await api.kbSign(page.id, name, { time_zone: LOCAL_TZ, version: page.version })); toast('Signed. Thank you.'); } catch (e) { toast(errText(e), 'err'); } finally { setBusy(false); }
   };
   return (
     <div id="sign" className="kb-card soft" style={{ background: 'var(--kb-paper)' }}>
@@ -226,7 +227,7 @@ export default function PageView({ id, me }) {
                 <AnchoredMenu anchorRef={shareRef} open={shareOpen} onClose={() => setShareOpen(false)} minWidth={220}>
                   <div className="kb" style={{ padding: 6, display: 'flex', flexDirection: 'column' }}>
                     <button type="button" className="kb-btn ghost" style={{ justifyContent: 'flex-start' }} onClick={() => { copyText(pageUrl(page.id)); toast('Link copied'); setShareOpen(false); }}><Link2 />Copy Link</button>
-                    <button type="button" className="kb-btn ghost" style={{ justifyContent: 'flex-start' }} onClick={() => { copyText(`${page.title}\n\n${(page.steps || []).map((s, i) => `${i + 1}. ${s.title}`).join('\n')}`); toast('Copied as text'); setShareOpen(false); }}><Copy />Copy as Text</button>
+                    <button type="button" className="kb-btn ghost" style={{ justifyContent: 'flex-start' }} onClick={() => { copyText(`${page.title}\n\n${docText(page.blocks)}`); toast('Copied as text'); setShareOpen(false); }}><Copy />Copy as Text</button>
                     <a className="kb-btn ghost" style={{ justifyContent: 'flex-start' }} href={api.kbPrintUrl(page.id)} target="_blank" rel="noopener noreferrer" onClick={() => setShareOpen(false)}><Printer />Print</a>
                   </div>
                 </AnchoredMenu>
@@ -248,7 +249,7 @@ export default function PageView({ id, me }) {
                   </div>
                 )}
                 <span style={{ marginLeft: 'auto', display: 'flex', gap: 8, alignItems: 'center' }}>
-                  {page.can_edit && page.status === 'approved' && <button type="button" className="kb-btn" onClick={() => goKb('editor', page.id)}><Pencil />{page.open_revision ? 'Continue Revision' : 'Edit'}</button>}
+                  {page.can_edit && page.status === 'approved' && <button type="button" className="kb-btn" onClick={() => (page.open_revision?.status === 'in_review' ? goKb('revision', page.open_revision.id) : goKb('editor', page.id))}><Pencil />{page.open_revision?.status === 'in_review' ? 'See the Revision' : page.open_revision ? 'Continue Revision' : 'Edit'}</button>}
                   {page.can_edit && page.status !== 'approved' && page.status !== 'archived' && page.status !== 'in_review' && <button type="button" className="kb-btn pri" onClick={() => goKb('editor', page.id)}><Pencil />Edit Draft</button>}
                   {page.can_review && page.status === 'in_review' && <button type="button" className="kb-btn pri" onClick={() => goKb('review', page.id)}>Review</button>}
                   {page.can_edit && (

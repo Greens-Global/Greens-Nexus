@@ -197,6 +197,8 @@ def jobs() -> list[dict]:
         _job("timesheet_filing", "Time Sheet Filing",
              "Retries signed Time Sheets whose Egnyte filing failed; off means they wait.", "Every minute"),
         _job("hr_letter_filing", "HR Letter Filing", "Files issued HR letters; off means they wait.", "Every minute"),
+        _job("kb_certificate_filing", "Training Certificate Filing",
+             "Files training certificates in each person's Egnyte folder; off means they wait.", "Every minute"),
         _job("leave_year_end", "Leave Year End", "Settles each person's last closed leave year.", "Daily"),
         _job("ca_vacation", "California Vacation",
              "Posts vacation for pay periods that ended and recalculates corrected ones. Nothing until the policy is saved.",

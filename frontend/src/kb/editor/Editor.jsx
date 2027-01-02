@@ -2,7 +2,7 @@
 // a revision (readers keep the live version until it is approved).
 // Autosaves, warns before leaving, prompts for missing sections, shows
 // Nexus suggestions one at a time.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useEditor, EditorContent } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import Placeholder from '@tiptap/extension-placeholder';
@@ -14,7 +14,6 @@ import AsyncSection from '../../components/AsyncState';
 import AnchoredMenu from '../../components/AnchoredMenu';
 import { Modal, DateField } from '../../tasks/components';
 import { supabase } from '../../lib/supabase';
-import UnsavedChangesPrompt from '../../components/UnsavedChangesPrompt';
 import Blocks from '../components/Blocks';
 import { Chip, TypeChip, Banner } from '../components/Chips';
 import PeoplePick from '../components/PeoplePick';
@@ -24,8 +23,7 @@ import ImportModal from './ImportModal';
 import { KB_NODES } from './extensions.jsx';
 import { PAGE_TYPES, EXPECTED_SECTIONS, goKb, blankDoc, sectionNames, isDocBlank, readAsDataUrl, fmtDateTime } from '../lib';
 import { dialog } from '../../ui/dialog';
-
-const AUTOSAVE_MS = 1500;
+import useAutosave from '../useAutosave';
 
 function PagePickerModal({ onPick, onClose }) {
   const [q, setQ] = useState('');
@@ -71,12 +69,13 @@ function SubmitModal({ page, revision, me, onClose, onDone }) {
       }
     } catch (e) { toast(errText(e), 'err'); } finally { setBusy(false); }
   };
-  const needsReviewer = !canPublishDirect || (revision && !direct);
+  const needsReviewer = (!canPublishDirect || (revision && !direct)) && !me?.self_approve;
   return (
     <Modal title={revision ? 'Submit the Revision' : canPublishDirect ? 'Publish' : 'Submit for Review'} onClose={onClose} minHeight="40vh"
            footer={<div className="kb" style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
              <button type="button" className="kb-btn" onClick={onClose}>Cancel</button>
-             {!revision && canPublishDirect && <button type="button" className="kb-btn pri" disabled={busy} onClick={() => go(true)}><Check />Publish Now</button>}
+             {!revision && canPublishDirect && !direct && reviewer && <button type="button" className="kb-btn pri" disabled={busy} onClick={() => go(false)}><Send />Send for Review</button>}
+             {!revision && canPublishDirect && <button type="button" className={`kb-btn${direct || !reviewer ? ' pri' : ''}`} disabled={busy} onClick={() => go(true)}><Check />Publish Now</button>}
              {(revision || !canPublishDirect) && <button type="button" className="kb-btn pri" disabled={busy || (needsReviewer && !reviewer && !page?.collection?.length)} onClick={() => go(false)}><Send />{revision && direct ? 'Publish Revision' : 'Send for Review'}</button>}
            </div>}>
       <div className="kb" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -87,9 +86,9 @@ function SubmitModal({ page, revision, me, onClose, onDone }) {
             <label className={`kb-radio${kind === 'major' ? ' on' : ''}`}><input type="radio" checked={kind === 'major'} onChange={() => setKind('major')} /><span><b>Real change</b> → v{Number(page.version.split('.')[0]) + 1}.0<div className="kb-help">Steps added or removed, rules changed.{page.require_ack ? ' Everyone signs again.' : ''}</div></span></label>
           </div>
         )}
-        {!direct && <div className="kb-field"><label>Reviewer</label><PeoplePick value={reviewer} onChange={setReviewer} preferManagers placeholder="Who approves this" /><div className="kb-help">Someone other than you: a {PAGE_TYPES[page.page_type]?.label || 'page'} needs a second person. The collection owner can always approve.</div></div>}
+        {!direct && <div className="kb-field"><label>Reviewer</label><PeoplePick value={reviewer} onChange={setReviewer} preferManagers placeholder="Who approves this" /><div className="kb-help">{me?.self_approve ? 'Leave it empty to approve it yourself on the next screen, or pick someone to look at it first.' : `Someone other than you: a ${PAGE_TYPES[page.page_type]?.label || 'page'} needs a second person. The collection owner can always approve.`}</div></div>}
         <div className="kb-field"><label>{revision ? 'What changed' : 'Note'}</label><textarea className="kb-textarea" style={{ minHeight: 80 }} value={note} onChange={(e) => setNote(e.target.value)} placeholder={revision ? 'Shown in the version list and, for a policy, in the re-sign notice' : 'Anything the reviewer should know'} /></div>
-        {!revision && canPublishDirect && <div className="kb-help">{direct ? `A ${PAGE_TYPES[page.page_type].label} goes live as soon as you publish it.` : 'As a Knowledge Base manager you can publish directly, or send it to someone for a second look.'}</div>}
+        {!revision && canPublishDirect && <div className="kb-help">{direct ? `A ${PAGE_TYPES[page.page_type].label} goes live as soon as you publish it.` : 'As a Knowledge Base manager you can publish it now, or pick a reviewer and send it to them first.'}</div>}
       </div>
     </Modal>
   );
@@ -102,9 +101,7 @@ export default function Editor({ id, me }) {
   const [page, setPage] = useState(null);
   const [revision, setRevision] = useState(null);
   const [err, setErr] = useState('');
-  const [dirty, setDirty] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [savedAt, setSavedAt] = useState('');
+  const touchRef = useRef(null);   // useAutosave's, for the editor made before it
   const [preview, setPreview] = useState(false);
   const [submitOpen, setSubmitOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(isImport);
@@ -112,7 +109,6 @@ export default function Editor({ id, me }) {
   const [audienceOpen, setAudienceOpen] = useState(false);
   const [readersOpen, setReadersOpen] = useState(false);   // WP 5.3: who may read the page
   const [blockMenu, setBlockMenu] = useState(false);
-  const [leaving, setLeaving] = useState(null);
   const [dismissed, setDismissed] = useState([]);
   const [instruction, setInstruction] = useState('');
   const [suggestions, setSuggestions] = useState(null);
@@ -129,7 +125,6 @@ export default function Editor({ id, me }) {
   const [newDeptInput, setNewDeptInput] = useState('');
   const [loadedDoc, setLoadedDoc] = useState(null);   // what the editor shows once both it and the page exist
   const plusRef = useRef(null);
-  const saveTimer = useRef(null);
   const latestDoc = useRef(null);
 
   const target = revision || page;   // what the editor writes to
@@ -164,7 +159,7 @@ export default function Editor({ id, me }) {
         return true;
       },
     },
-    onUpdate: ({ editor: ed }) => { latestDoc.current = ed.getJSON(); setDirty(true); },
+    onUpdate: ({ editor: ed }) => { latestDoc.current = ed.getJSON(); touchRef.current?.(); },
   });
 
   // ── load ──
@@ -179,6 +174,12 @@ export default function Editor({ id, me }) {
       let doc = p.blocks;
       if (p.status === 'approved') {
         const r = await api.kbOpenRevision(p.id);
+        // One revision at a time: one in review opened here as if it were the
+        // writer's own, and every save was refused (Neil, 01/01/2027).
+        if (r.status === 'in_review' && !r.can_fix) {
+          setErr(`${r.mine ? 'Your' : `${r.author_name}'s`} revision of this page is in review. It has to be approved or sent back before the page can change again.`);
+          return;
+        }
         setRevision(r);
         doc = r.blocks;
         setSettings((s) => ({ ...s, title: r.title, summary: r.summary }));
@@ -188,7 +189,6 @@ export default function Editor({ id, me }) {
       }
       latestDoc.current = doc || blankDoc();
       setLoadedDoc({ doc: latestDoc.current });
-      setDirty(false);
     } catch (e) { setErr(errText(e)); }
   }, [id, isNew, isImport]);
   useEffect(() => { load(); }, [load]);
@@ -196,43 +196,26 @@ export default function Editor({ id, me }) {
   // mount replaces it once), so the content is set whenever both are ready.
   useEffect(() => {
     if (!editor || editor.isDestroyed || !loadedDoc) return;
-    editor.commands.setContent(loadedDoc.doc);
+    editor.commands.setContent(loadedDoc.doc, { emitUpdate: false });   // putting it on the screen is not an edit
   }, [editor, loadedDoc]);
   useEffect(() => { api.kbCollections().then(setCollections).catch(() => {}); api.kbTags().then(setTags).catch(() => {}); }, []);
 
-  // ── save ──
-  const save = useCallback(async (silent = true) => {
+  // ── save (useAutosave.js) ──
+  const rev = useRef('');   // the version the next save replaces
+  const words = useRef({});
+  useLayoutEffect(() => { words.current = { title: settings.title, summary: settings.summary }; });
+  useLayoutEffect(() => { rev.current = (revision || page)?.updated_at || ''; }, [revision, page]);
+  const send = async () => {
     if (!target || !editor || editor.isDestroyed) return null;
-    const doc = latestDoc.current || editor.getJSON();
-    setSaving(true);
-    try {
-      let out;
-      if (revision) {
-        out = await api.kbUpdateRevision(revision.id, { blocks: doc, title: settings.title, summary: settings.summary, rev: revision.updated_at });
-        setRevision(out);
-      } else {
-        out = await api.kbUpdatePage(page.id, { blocks: doc, title: settings.title, summary: settings.summary, rev: page.updated_at });
-        setPage(out);
-      }
-      setDirty(false); setSavedAt(new Date().toISOString());
-      if (!silent) toast('Saved');
-      return out;
-    } catch (e) {
-      if (e.status === 409) toast(errText(e), 'err'); else if (!silent) toast(errText(e, 'Could not save'), 'err');
-      return null;
-    } finally { setSaving(false); }
-  }, [target, editor, revision, page, settings.title, settings.summary, toast]);
-  useEffect(() => {
-    if (!dirty || !target) return undefined;
-    clearTimeout(saveTimer.current);
-    saveTimer.current = setTimeout(() => save(true), AUTOSAVE_MS);
-    return () => clearTimeout(saveTimer.current);
-  }, [dirty, settings.title, settings.summary, target, save]);
-  useEffect(() => {
-    const onUnload = (e) => { if (dirty) { e.preventDefault(); e.returnValue = ''; } };
-    window.addEventListener('beforeunload', onUnload);
-    return () => window.removeEventListener('beforeunload', onUnload);
-  }, [dirty]);
+    const body = { blocks: latestDoc.current || editor.getJSON(), ...words.current, rev: rev.current };
+    const out = await (revision ? api.kbUpdateRevision(revision.id, body) : api.kbUpdatePage(page.id, body));
+    rev.current = out.updated_at;
+    (revision ? setRevision : setPage)(out);
+    return out;
+  };
+  const auto = useAutosave(send, { key: 'kb-editor', label: 'Page', onError: (e) => toast(errText(e, 'Could not save'), 'err') });
+  const { dirty, saving, savedAt, touch, save } = auto;
+  useLayoutEffect(() => { touchRef.current = touch; });
 
   // settings save on change (not content)
   const patchSettings = async (patch) => {
@@ -253,10 +236,8 @@ export default function Editor({ id, me }) {
     } catch (e) { toast(errText(e), 'err'); }
   };
 
-  const leave = () => {
-    const back = () => (page ? goKb('page', page.id) : goKb('home'));
-    if (dirty) setLeaving(() => back); else back();
-  };
+  // unsaved words: the app's own question asks (useAutosave.js), with a Save that saves
+  const leave = () => (page ? goKb('page', page.id) : goKb('home'));
 
   // ── missing sections ──
   const doc = latestDoc.current || editor?.getJSON();
@@ -285,7 +266,7 @@ export default function Editor({ id, me }) {
       else if (s.action === 'delete') content.splice(s.index, 1);
       editor.commands.setContent({ type: 'doc', content });
       latestDoc.current = editor.getJSON();
-      setDirty(true);
+      touch();
       // later indexes shift by one after an insert/delete
       setSuggestions((list) => list.filter((x) => x !== s).map((x) => (s.action === 'insert_after' && x.index > s.index ? { ...x, index: x.index + 1 } : s.action === 'delete' && x.index > s.index ? { ...x, index: x.index - 1 } : x)));
       return;
@@ -402,6 +383,13 @@ export default function Editor({ id, me }) {
     );
   }
 
+  const inReview = revision?.status === 'in_review';   // a Super Administrator correcting it before they approve it
+  // Nothing is sent on words the server did not take.
+  const submit = async () => {
+    const saved = dirty ? await save() : true;
+    if (!saved) { toast('Your last changes could not be saved, so nothing was sent. Try again.', 'err'); return; }
+    if (inReview) goKb('revision', revision.id); else setSubmitOpen(true);
+  };
   const status = revision ? `Revision of v${page?.version}` : page ? page.status.replace('_', ' ') : '';
   return (
     <AsyncSection loading={!page && !err} error={err ? new Error(err) : null} errorMessage={err} onRetry={load}>
@@ -413,21 +401,21 @@ export default function Editor({ id, me }) {
             <TypeChip type={settings.page_type} />
             <Chip color={revision ? '#b45309' : '#64748b'}>{status}</Chip>
             <span className="kb-meta" style={{ marginLeft: 'auto', display: 'inline-flex', gap: 6, alignItems: 'center' }}>
-              {saving ? <><Loader2 size={13} className="kb-spin" />Saving</> : dirty ? 'Unsaved changes' : savedAt ? `Saved ${fmtDateTime(savedAt)}` : ''}
+              {saving ? <><Loader2 size={13} className="kb-spin" />Saving</> : auto.words ? auto.words : savedAt ? `Saved ${fmtDateTime(savedAt)}` : ''}
             </span>
-            <button type="button" className="kb-btn sm" onClick={() => save(false)} disabled={saving || !dirty}><Save />Save</button>
+            <button type="button" className="kb-btn sm" onClick={save} disabled={saving || !dirty}><Save />Save</button>
             <button type="button" className={`kb-btn sm${preview ? ' on' : ''}`} onClick={() => setPreview(!preview)}><Eye />{preview ? 'Back to Editing' : 'Preview'}</button>
-            <button type="button" className="kb-btn sm pri" onClick={async () => { await save(true); setSubmitOpen(true); }} disabled={isDocBlank(doc || {})}><Send />{revision ? 'Submit Revision' : (settings.page_type === 'how_to' || settings.page_type === 'reference' || me?.can_manage) ? 'Publish' : 'Submit for Review'}</button>
+            <button type="button" className="kb-btn sm pri" onClick={submit} disabled={saving || isDocBlank(doc || {})}>{inReview ? <Check /> : <Send />}{inReview ? 'Save and Review' : revision ? 'Submit Revision' : (settings.page_type === 'how_to' || settings.page_type === 'reference' || me?.can_manage) ? 'Publish' : 'Submit for Review'}</button>
           </div>
 
-          {revision && <Banner kind="amber" icon={AlertTriangle}><b>Readers still see v{page.version}.</b> This revision goes live after it is approved. {revision.status === 'changes_requested' && revision.review_note ? `Reviewer asked: "${revision.review_note}"` : ''}
+          {revision && <Banner kind="amber" icon={AlertTriangle}><b>Readers still see v{page.version}.</b> {inReview ? `${revision.mine ? 'You sent this revision' : `${revision.author_name} sent this revision`} for review. What you change here goes into it; you approve it on the next screen.` : 'This revision goes live after it is approved.'} {revision.status === 'changes_requested' && revision.review_note ? `Reviewer asked: "${revision.review_note}"` : ''}
             <button type="button" className="kb-btn sm ghost" style={{ marginLeft: 8 }} onClick={async () => { if (await dialog.confirm('Discard this revision? The live page is untouched.', { title: 'Discard Revision', confirmText: 'Discard', danger: true })) api.kbDiscardRevision(revision.id).then(() => goKb('page', page.id)).catch((e) => toast(errText(e), 'err')); }}><Trash2 />Discard Revision</button></Banner>}
           {page.status === 'changes_requested' && page.review_note && !revision && <Banner kind="amber" icon={AlertTriangle}><b>Changes requested:</b> {page.review_note}</Banner>}
 
           <div className="kb-cols" style={{ gap: 24 }}>
             <div className="kb-card kb-article" style={{ padding: '24px 32px 32px' }}>
-              <input className="kb-bare kb-h1" style={{ width: '100%', border: 0, background: 'transparent', color: 'inherit', padding: 0, margin: '0 0 6px' }} value={settings.title} onChange={(e) => { setSettings({ ...settings, title: e.target.value }); setDirty(true); }} placeholder="Page title" aria-label="Title" />
-              <input className="kb-input" style={{ border: 0, padding: 0, fontSize: 15, color: 'var(--kb-dim)', background: 'transparent', marginBottom: 12 }} value={settings.summary} onChange={(e) => { setSettings({ ...settings, summary: e.target.value }); setDirty(true); }} placeholder="One line on what this page is for (shown in search results)" aria-label="Summary" />
+              <input className="kb-bare kb-h1" style={{ width: '100%', border: 0, background: 'transparent', color: 'inherit', padding: 0, margin: '0 0 6px' }} value={settings.title} onChange={(e) => { setSettings({ ...settings, title: e.target.value }); touch(); }} placeholder="Page title" aria-label="Title" />
+              <input className="kb-input" style={{ border: 0, padding: 0, fontSize: 15, color: 'var(--kb-dim)', background: 'transparent', marginBottom: 12 }} value={settings.summary} onChange={(e) => { setSettings({ ...settings, summary: e.target.value }); touch(); }} placeholder="One line on what this page is for (shown in search results)" aria-label="Summary" />
 
               {missing.length > 0 && !preview && (
                 <div className="kb-banner amber" style={{ marginBottom: 12, alignItems: 'center', flexWrap: 'wrap' }}><AlertTriangle />
@@ -507,7 +495,7 @@ export default function Editor({ id, me }) {
                     </div></div>
                   <div className="kb-field"><label>Goes Live On</label>
                     <DateField value={page.live_from || ''} noPast placeholder="As soon as it is approved" style={{ minHeight: 40, borderRadius: 10 }}
-                      onChange={(v) => api.kbUpdatePage(page.id, { live_from: v || '' }).then((p) => setPage((x) => ({ ...x, live_from: p.live_from, is_live: p.is_live }))).catch((e) => toast(errText(e), 'err'))} />
+                      onChange={(v) => api.kbUpdatePage(page.id, { live_from: v || '' }).then((p) => setPage((x) => ({ ...x, live_from: p.live_from, is_live: p.is_live, updated_at: p.updated_at }))).catch((e) => toast(errText(e), 'err'))} />
                     <div className="kb-help">Until then only the page's editors see it, and a policy asks nobody to sign.</div></div>
                   <div className="kb-meta">Who can read: <b>{page.readers_text || 'Everyone in the company'}</b> <a href="#readers" onClick={(e) => { e.preventDefault(); setReadersOpen(true); }}>Change</a></div>
                   <label className="kb-check"><input type="checkbox" checked={!!settings.require_ack} onChange={(e) => patchSettings({ require_ack: e.target.checked })} />People must sign this page</label>
@@ -543,12 +531,11 @@ export default function Editor({ id, me }) {
             </aside>
           </div>
 
-          {submitOpen && <SubmitModal page={page} revision={revision} me={me} onClose={() => setSubmitOpen(false)} onDone={(kind, out) => { setSubmitOpen(false); setDirty(false); goKb(kind === 'page' ? 'page' : 'revision', kind === 'page' ? page.id : out.id); }} />}
+          {submitOpen && <SubmitModal page={page} revision={revision} me={me} onClose={() => setSubmitOpen(false)} onDone={(kind, out) => { setSubmitOpen(false); auto.clean(); goKb(kind === 'page' ? 'page' : 'revision', kind === 'page' ? page.id : out.id); }} />}
           {pickPage && <PagePickerModal onClose={() => setPickPage(false)} onPick={(p) => editor?.chain().focus().insertContent({ type: 'embedPage', attrs: { docId: p.id, title: p.title } }).run()} />}
           {readersOpen && <AudienceModal value={normalizeAudience(page.readers)} timing={false} title="Who Can Read" onClose={() => setReadersOpen(false)}
-            onChange={(a) => api.kbUpdatePage(page.id, { readers: a }).then((p) => setPage((x) => ({ ...x, readers: p.readers, readers_text: p.readers_text }))).catch((e) => toast(errText(e), 'err'))} />}
-          {audienceOpen && <AudienceModal value={normalizeAudience(settings.audience)} onClose={() => setAudienceOpen(false)} onChange={(a) => patchSettings({ audience: a })} title="Who Must Sign" dueLabel="Sign within" renewLabel="Sign again every" />}
-          {leaving && <UnsavedChangesPrompt onKeepEditing={() => setLeaving(null)} onDiscard={() => { setDirty(false); leaving(); }} onSave={async () => { await save(false); leaving(); }} saving={saving} />}
+            onChange={(a) => api.kbUpdatePage(page.id, { readers: a }).then((p) => setPage((x) => ({ ...x, readers: p.readers, readers_text: p.readers_text, updated_at: p.updated_at }))).catch((e) => toast(errText(e), 'err'))} />}
+          {audienceOpen && <AudienceModal value={normalizeAudience(settings.audience)} onClose={() => setAudienceOpen(false)} onChange={(a) => patchSettings({ audience: a })} title="Who Must Sign" dueLabel="Sign within" />}
         </div>
       )}
     </AsyncSection>

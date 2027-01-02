@@ -13,6 +13,7 @@ from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
+from functools import lru_cache
 from types import SimpleNamespace
 
 import code_sequence
@@ -366,16 +367,31 @@ def policy_audience_emails(db: Session, d: models.KbDocument) -> set[str]:
     import kb_handbook
     if kb_handbook.is_handbook(d):
         return kb_handbook.signers(db)
-    emails = kb_audience.member_emails(db, kb_audience.loads(d.audience))
-    for plan in db.query(models.KbTrainingPlan).filter(models.KbTrainingPlan.active.is_(True)).all():
-        try:
-            items = json.loads(plan.items or "[]")
-        except ValueError:
-            items = []
-        if any(i.get("kind") == "policy" and i.get("id") == d.id for i in items if isinstance(i, dict)):
-            for pa in db.query(models.KbPlanAssignment).filter(models.KbPlanAssignment.plan_id == plan.id).all():
-                emails.add((pa.user_email or "").lower())
-    return emails
+    return kb_audience.member_emails(db, kb_audience.loads(d.audience)) | set(_path_signers(db).get(d.id, {}))
+
+
+def _path_signers(db: Session) -> dict[str, dict[str, str]]:
+    """{policy id: {email: the day their path first asked it of them}} over
+    every active learning path, read once per request."""
+    def load():
+        plans = {}
+        for plan in db.query(models.KbTrainingPlan).filter(models.KbTrainingPlan.active.is_(True)).all():
+            try:
+                items = json.loads(plan.items or "[]")
+            except ValueError:
+                items = []
+            ids = [i.get("id") for i in items if isinstance(i, dict) and i.get("kind") == "policy"]
+            if ids:
+                plans[plan.id] = ids
+        out: dict[str, dict[str, str]] = {}
+        rows = db.query(models.KbPlanAssignment.plan_id, models.KbPlanAssignment.user_email, models.KbPlanAssignment.created_at).filter(
+            models.KbPlanAssignment.plan_id.in_(list(plans))).all() if plans else []
+        for pid, email, at in rows:
+            for doc_id in plans[pid]:
+                mine, e, day = out.setdefault(doc_id, {}), (email or "").lower(), (at or "")[:10]
+                mine[e] = min(mine.get(e) or day, day)
+        return out
+    return request_memo.get(db, "kb.path_signers", load)
 
 
 def _person_signs(db: Session, email: str) -> dict:
@@ -388,6 +404,21 @@ def _person_signs(db: Session, email: str) -> dict:
                 "acks": db.query(A).filter(func.lower(A.user_email) == email).all(),
                 "emp": db.query(models.NexusEmployee).filter(models.NexusEmployee.work_email == email).first()}
     return request_memo.get(db, f"kb.person_signs:{email}", load)
+
+
+def preload_signs(db: Session, people: list) -> None:
+    """Fill `_person_signs` for a list of People rows in two statements."""
+    S, A = models.KbSignature, models.KbAcknowledgement
+    emps = {(e.work_email or "").lower(): e for e in people if e.work_email}
+    got = {e: {"sigs": [], "acks": [], "emp": emp} for e, emp in emps.items()}
+    if not got:
+        return
+    for s in db.query(S).filter(S.user_email.in_(list(got))).order_by(S.signed_at.desc()).all():
+        got[s.user_email]["sigs"].append(s)
+    for a in db.query(A).filter(func.lower(A.user_email).in_(list(got))).all():
+        got[(a.user_email or "").lower()]["acks"].append(a)
+    for e, v in got.items():
+        request_memo.get(db, f"kb.person_signs:{e}", lambda v=v: v)
 
 
 def signature_for(db: Session, d: models.KbDocument, email: str):
@@ -420,23 +451,40 @@ def signed_day(db: Session, sig, email: str) -> str:
     return day_in(zone_for(db, email), at)
 
 
+def _major_since(db: Session) -> dict[tuple[str, int], str]:
+    """{(page, major): the day its first version came out}, once per request."""
+    def load():
+        V = models.KbPageVersion
+        return {(i, m or 0): (at or "")[:10] for i, m, at in db.query(V.doc_id, V.major, func.min(V.published_at)).filter(V.published_at != "").group_by(V.doc_id, V.major).all()}
+    return request_memo.get(db, "kb.major_since", load)
+
+
 def signature_due(db: Session, d: models.KbDocument, emp: models.NexusEmployee | None) -> str:
     """Due = (published date, or the person's start date if later) + the
-    audience's due window (default 14 days)."""
-    a = kb_audience.loads(d.audience)
-    due_days = 14
+    audience's due window (default 14 days). Someone asked only because a
+    learning path lists the policy is asked from the day they were put on the
+    path: counted from its publish date, they joined already overdue."""
+    due_days, asked_from = 14, ""
     try:
         raw = json.loads(d.audience) if d.audience else {}
         due_days = int(raw.get("due_days") or 14)
+        asked_from = str(raw.get("asked_from") or "")[:10]
     except (ValueError, TypeError):
         pass
     import kb_handbook
     base = (d.published_at or d.effective_date or today())[:10]
     if kb_handbook.is_handbook(d):
         base = kb_handbook.asked_on(db, d) or base
+    else:
+        # the day this MAJOR version came out (a small fix started everyone's clock again), the day it
+        # went live if it was scheduled, and the day signing was turned on if the page is older than that
+        base = max(_major_since(db).get((d.id, d.major or 0)) or base, (getattr(d, "live_from", "") or "")[:10], asked_from)
     if emp and emp.start_date and emp.start_date[:10] > base:
         base = emp.start_date[:10]
-    _ = a
+    if emp and not kb_handbook.is_handbook(d):
+        asked = _path_signers(db).get(d.id, {}).get((emp.work_email or "").lower(), "")
+        if asked > base and not kb_audience.matches(emp, kb_audience.loads(d.audience)):
+            base = asked
     return add_days(base, due_days)
 
 
@@ -445,13 +493,16 @@ def is_live(d: models.KbDocument) -> bool:
     return d.status == "approved" and (not (getattr(d, "live_from", "") or "") or d.live_from <= today())
 
 
-def signoff_state(db: Session, d: models.KbDocument, email: str) -> dict:
-    """{required, signed, signed_at, due, overdue_days, version_signed}"""
+def signoff_state(db: Session, d: models.KbDocument, email: str, required: bool | None = None) -> dict:
+    """{required, signed, signed_at, due, overdue_days, version_signed}.
+    `required`: already worked out by a caller that has the audience in hand."""
     email = (email or "").lower()
     if d.status != "approved" or not d.require_ack or not is_live(d):
         return {"required": False, "signed": False, "signed_at": "", "signed_on": "", "due": "", "overdue_days": 0, "version_signed": ""}
     import kb_handbook
-    if kb_handbook.is_handbook(d):
+    if required is not None:
+        pass
+    elif kb_handbook.is_handbook(d):
         required = kb_handbook.must_sign(db, email)
     else:
         required = (kb_audience.is_everyone(kb_audience.loads(d.audience)) and bool(email)) or email in policy_audience_emails(db, d)
@@ -513,22 +564,30 @@ def expiry_of(db: Session, c: models.KbCourse, prog: models.KbCourseProgress | N
     return add_months(prog.completed_at[:10], int(c.recert_months))
 
 
+@lru_cache(maxsize=256)
+def _shape(lessons: str, quiz: str) -> tuple[tuple, bool]:
+    """(lesson ids, has a quiz) of a course's stored JSON. A course is 100 KB
+    or more and the team report asks about it once per person."""
+    probe = SimpleNamespace(lessons=lessons, quiz=quiz)
+    return tuple(L.get("_id") for L in lessons_of(probe)), bool(course_settings(probe)["questions"])
+
+
 def training_status(db: Session, c: models.KbCourse, prog: models.KbCourseProgress | None, due_date: str = "", email: str = "") -> dict:
     """One rule for every screen: {status: Completed|In Progress|Not Started|Expired|Overdue,
     pct, expires, days_overdue}."""
-    lessons = lessons_of(c)
+    lessons, quiz = _shape(c.lessons or "", c.quiz or "")
     done = set()
     if prog:
         try:
             done = set(json.loads(prog.lessons_done or "[]"))
         except ValueError:
             done = set()
-    total = len(lessons) + (1 if course_settings(c)["questions"] else 0)
-    did = len([L for L in lessons if L.get("_id") in done]) + (1 if (prog and prog.passed) else 0)
+    total = len(lessons) + (1 if quiz else 0)
+    did = len([x for x in lessons if x in done]) + (1 if (prog and prog.passed) else 0)
     pct = int(round(100 * did / total)) if total else (100 if prog and prog.completed_at else 0)
     expires = expiry_of(db, c, prog)
     day = today_for(db, email or (getattr(prog, "user_email", "") if prog else ""))
-    if prog and prog.completed_at and (prog.passed or not course_settings(c)["questions"]):
+    if prog and prog.completed_at and (prog.passed or not quiz):
         if expires and expires < day:
             return {"status": "Expired", "pct": 100, "expires": expires, "days_overdue": days_between(expires, day)}
         return {"status": "Completed", "pct": 100, "expires": expires, "days_overdue": 0}
@@ -544,9 +603,18 @@ def tries_allowed(c: models.KbCourse, prog: models.KbCourseProgress | None) -> i
 
 
 def attempts_used(db: Session, c: models.KbCourse, email: str) -> int:
-    return db.query(models.KbQuizAttempt).filter(
-        models.KbQuizAttempt.course_id == c.id, models.KbQuizAttempt.user_email == (email or "").lower(),
-        models.KbQuizAttempt.status == "graded", models.KbQuizAttempt.course_major == (c.major or 0)).count()
+    """Graded tries on this version, this time round: a renewal starts the
+    course over, so tries from before the last certificate do not count (they
+    locked a person out of the renewal - 01/01/2027)."""
+    A, X = models.KbQuizAttempt, models.KbCertificate
+    email = (email or "").lower()
+    q = db.query(A).filter(A.course_id == c.id, A.user_email == email, A.status == "graded", A.course_major == (c.major or 0))
+    prog = progress_of(db, c, email)
+    if prog is not None and not prog.passed:
+        last = db.query(func.max(X.issued_at)).filter(X.course_id == c.id, X.user_email == email).scalar()
+        if last:
+            q = q.filter(A.created_at > last)
+    return q.count()
 
 
 def issue_certificate(db: Session, c: models.KbCourse, prog: models.KbCourseProgress, *, score: int,

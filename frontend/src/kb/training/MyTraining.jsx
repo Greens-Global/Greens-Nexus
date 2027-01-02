@@ -19,6 +19,7 @@ import { useToast, errText } from '../components/Toast';
 import { goKb, fmtDate, plural, minutesText } from '../lib';
 import MyCompliance from './MyCompliance';
 import Catalog from './Catalog';
+import Compliance from '../manage/Compliance';
 import ProgressTrack from '../../ui/ProgressTrack';
 import { PathRow, LevelChip } from './cards';
 import { shelfOf, courseAction, isStarted, itemFraction, pathOrder, blurb } from './catalogModel';
@@ -118,7 +119,7 @@ export function standingLine(data, todo) {
   if (courses) parts.push(plural(courses, 'course'));
   if (policies) parts.push(`${policies} ${policies === 1 ? 'policy' : 'policies'}`);
   const togo = parts.length ? `${parts.join(' and ')} to go` : 'Nothing to do';
-  const overdue = data.stats?.overdue || 0;
+  const overdue = todo.filter((t) => t.overdue > 0).length;   // policies too: the rows under this line say theirs
   return `${togo} · ${overdue ? `${overdue} overdue` : 'nothing overdue'}`;
 }
 
@@ -171,10 +172,12 @@ export default function MyTraining({ me, seg: initialSeg = 'me' }) {
   const [courses, setCourses] = useState(null);
   const [serial, setSerial] = useState('');
   const [lookup, setLookup] = useState(null);
+  const [coursesErr, setCoursesErr] = useState('');
+  const loadCourses = () => { setCoursesErr(''); api.kbCourses(true).then(setCourses).catch((e) => setCoursesErr(errText(e))); };
   const load = () => { setErr(''); api.kbTrainingMe().then(setData).catch((e) => setErr(errText(e))); };
   useEffect(() => { load(); }, []);
   useEffect(() => { setSeg(initialSeg); }, [initialSeg]);
-  useEffect(() => { if (seg === 'courses' && !courses) api.kbCourses(true).then(setCourses).catch((e) => toast(errText(e), 'err')); }, [seg, courses, toast]);
+  useEffect(() => { if (seg === 'courses' && !courses) loadCourses(); }, [seg, courses]);
   const download = async (cert) => {
     try { saveBlob(await api.kbCertificatePdf(cert.id), `${cert.serial}.pdf`); } catch (e) { toast(errText(e, 'Could not download'), 'err'); }
   };
@@ -182,7 +185,7 @@ export default function MyTraining({ me, seg: initialSeg = 'me' }) {
     if (!serial.trim()) return;
     try { setLookup(await api.kbCertificateLookup(serial.trim())); } catch (e) { toast(errText(e), 'err'); }
   };
-  const go = (k) => { setSeg(k); goKb(k === 'me' ? 'training' : k === 'catalog' ? 'catalog' : k === 'compliance' ? 'training-compliance' : 'courses'); };
+  const go = (k) => { setSeg(k); goKb(k === 'me' ? 'training' : k === 'catalog' ? 'catalog' : k === 'compliance' ? 'training-compliance' : k === 'team' ? 'training-team' : 'courses'); };
 
   return (
     <div className="kb-page">
@@ -192,6 +195,7 @@ export default function MyTraining({ me, seg: initialSeg = 'me' }) {
           <button type="button" role="tab" aria-selected={seg === 'me'} className={seg === 'me' ? 'on' : ''} onClick={() => go('me')}>My Learning</button>
           <button type="button" role="tab" aria-selected={seg === 'catalog'} className={seg === 'catalog' ? 'on' : ''} onClick={() => go('catalog')}>Catalog</button>
           <button type="button" role="tab" aria-selected={seg === 'compliance'} className={seg === 'compliance' ? 'on' : ''} onClick={() => go('compliance')}>Compliance</button>
+          {me?.has_team && <button type="button" role="tab" aria-selected={seg === 'team'} className={seg === 'team' ? 'on' : ''} onClick={() => go('team')}>My Team</button>}
           {me?.can_author && <button type="button" role="tab" aria-selected={seg === 'courses'} className={seg === 'courses' ? 'on' : ''} onClick={() => go('courses')}>Courses</button>}
         </div>
         {seg === 'courses' && me?.can_author && (
@@ -203,6 +207,7 @@ export default function MyTraining({ me, seg: initialSeg = 'me' }) {
       </div>
 
       {seg === 'compliance' && <MyCompliance me={me} />}
+      {seg === 'team' && <Compliance me={me} embedded />}
       {seg === 'catalog' && <Catalog me={me} />}
       {seg === 'me' && (
         <AsyncSection loading={!data && !err} error={err ? new Error(err) : null} errorMessage={err} onRetry={load}>
@@ -290,7 +295,7 @@ export default function MyTraining({ me, seg: initialSeg = 'me' }) {
       )}
 
       {seg === 'courses' && (
-        <AsyncSection loading={!courses} isEmpty={courses && courses.length === 0} emptyContent={<div className="kb-card soft kb-empty"><GraduationCap size={24} /><div style={{ marginTop: 6 }}>No courses yet. Build one from Library pages, or let Nexus draft it.</div></div>}>
+        <AsyncSection loading={!courses && !coursesErr} error={coursesErr ? new Error(coursesErr) : null} errorMessage={coursesErr} onRetry={loadCourses} isEmpty={courses && courses.length === 0} emptyContent={<div className="kb-card soft kb-empty"><GraduationCap size={24} /><div style={{ marginTop: 6 }}>No courses yet. Build one from Library pages, or let Nexus draft it.</div></div>}>
           <section className="kb-card">
             <SideScroll><table className="kb-table"><thead><tr><th>Course</th><th>Status</th><th>Department</th><th>Level</th><th>Lessons</th><th>Questions</th><th>Learners</th><th>Done</th><th /></tr></thead><tbody>
               {(courses || []).map((c) => (

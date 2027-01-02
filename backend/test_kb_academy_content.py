@@ -41,7 +41,7 @@ def _quiz(cfg, fn):
 
 CASES = {
     "missing page": (lambda c: c["lessons"].__setitem__(1, {"page": "nope", "title": "Nope", "summary": "s"}), "does not exist"),
-    "answer out of range": (lambda c: c["quiz"]["questions"][0].update(answer=[5]), "normalizer changes"),
+    "answer out of range": (lambda c: c["quiz"]["questions"][0].update(answer=[5]), "normalizer"),
     "multi one answer": (lambda c: c["quiz"]["questions"][0].update(type="multi"), "multi question needs"),
     "order one item": (lambda c: c["quiz"]["questions"][0].update(type="order", options=["A"], answer=[]), "normalizer"),
     "checkpoint over 10": (lambda c: c["lessons"][2].update(questions=[_q(i) for i in range(11)]), "more than 10"),

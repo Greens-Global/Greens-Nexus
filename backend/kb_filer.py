@@ -75,7 +75,9 @@ def departments_for(title: str, text: str, known: list[str], mine: str = "") -> 
         n = _norm(name)
         if not n or len(n) < 2:
             continue
-        m = re.search(r"(?<![a-z0-9])" + re.escape(n) + r"(?![a-z0-9])", hay)
+        # "IT" is a department and "it" is in every sentence: a short all-capitals name is matched as written
+        short = name.isupper() and len(name) <= 3
+        m = re.search(r"(?<![A-Za-z0-9])" + re.escape(name if short else n) + r"(?![A-Za-z0-9])", f"{title} \n {text[:_TEXT_LIMIT]}" if short else hay)
         if m:
             found.append((m.start(), name))
     found.sort()

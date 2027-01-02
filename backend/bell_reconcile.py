@@ -132,7 +132,11 @@ def _kb_sign(db, row, memo):
         return False
     if kb_handbook.is_handbook(d) and not kb_handbook.must_sign(db, row.recipient):
         return False   # moved out of California, or left: its yellow bar has no X to close
-    return not kb_core.signature_for(db, d, row.recipient)
+    if kb_core.signature_for(db, d, row.recipient):
+        return False
+    if not kb_core.is_live(d):
+        return None    # approved for a later day
+    return bool(kb_core.signoff_state(db, d, row.recipient)["required"])   # signing turned off, or no longer theirs to sign
 
 
 _TRAINING_LIVE = ("Overdue", "To Sign", "Not Started", "In Progress", "Expired")

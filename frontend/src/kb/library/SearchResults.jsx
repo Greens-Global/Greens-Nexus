@@ -1,6 +1,6 @@
 // Search and Ask Nexus. The sub is "search:<q>"; "search:?<q>" asks.
 import { useEffect, useState } from 'react';
-import { Sparkles, ThumbsUp, ThumbsDown, ShieldCheck } from 'lucide-react';
+import { Sparkles, ShieldCheck } from 'lucide-react';
 import { api } from '../../api';
 import AsyncSection from '../../components/AsyncState';
 import PageRow from '../components/PageCard';
@@ -18,7 +18,6 @@ export default function SearchResults({ query, me }) {
   const [err, setErr] = useState('');
   const [answer, setAnswer] = useState(null);
   const [askBusy, setAskBusy] = useState(false);
-  const [vote, setVote] = useState('');
   const [request, setRequest] = useState(false);
   const [collections, setCollections] = useState([]);
 
@@ -40,7 +39,7 @@ export default function SearchResults({ query, me }) {
       showCrisisSupport();
       return () => { live = false; };
     }
-    setAskBusy(true); setAnswer(null); setVote('');
+    setAskBusy(true); setAnswer(null);
     api.kbAsk(q).then((a) => {
       if (!live) return;
       if (a?.crisis) showCrisisSupport({ resources: a.crisis.resources });
@@ -73,7 +72,7 @@ export default function SearchResults({ query, me }) {
       {res?.did_you_mean && <div className="kb-meta">Did you mean <a href="#dym" onClick={(e) => { e.preventDefault(); goKb('search', res.did_you_mean); }}><b>{res.did_you_mean}</b></a>?</div>}
 
       {(asking || answer) && (
-        <section className="kb-card" style={{ borderLeft: '3px solid var(--kb-green)' }}>
+        <section className="kb-card">
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}><Sparkles size={16} style={{ color: 'var(--kb-green-ink)' }} /><span className="kb-title">Nexus</span><span className="kb-meta">answers only from published pages</span></div>
           {askBusy && <div className="kb-meta">Reading the pages that match...</div>}
           {!askBusy && answer && answer.answer && (
@@ -86,10 +85,6 @@ export default function SearchResults({ query, me }) {
                     [{i + 1}] {s.verified_at && <ShieldCheck size={13} style={{ color: 'var(--kb-green-ink)' }} />}{s.code || s.title}
                   </button>
                 ))}
-                <span style={{ marginLeft: 'auto', display: 'flex', gap: 4, alignItems: 'center' }} className="kb-meta">Helpful?
-                  <button type="button" className={`kb-ibtn${vote === 'up' ? ' on' : ''}`} style={{ width: 28, height: 28 }} aria-label="Helpful" onClick={() => setVote('up')}><ThumbsUp size={14} /></button>
-                  <button type="button" className={`kb-ibtn${vote === 'down' ? ' on' : ''}`} style={{ width: 28, height: 28 }} aria-label="Not helpful" onClick={() => setVote('down')}><ThumbsDown size={14} /></button>
-                </span>
               </div>
               {!answer.grounded && <div className="kb-meta" style={{ marginTop: 8 }}>Nexus was not sure the pages cover this. Read the sources before you act on it.</div>}
             </>
@@ -116,9 +111,9 @@ export default function SearchResults({ query, me }) {
         emptyContent={(
           <div className="kb-card soft kb-empty">
             <div style={{ fontWeight: 600, color: 'var(--kb-ink)', marginBottom: 6 }}>Nothing matches "{q}"</div>
-            <div style={{ marginBottom: 12 }}>Try other words, or ask Nexus, which reads every published page.</div>
+            <div style={{ marginBottom: 12 }}>{me?.ai ? 'Try other words, or ask Nexus, which reads every published page.' : 'Try other words, or ask for a page about it.'}</div>
             <div style={{ display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap' }}>
-              {!asking && <button type="button" className="kb-btn pri" onClick={() => goKb('search', `?${q}`)}><Sparkles />Ask Nexus</button>}
+              {!asking && me?.ai && <button type="button" className="kb-btn pri" onClick={() => goKb('search', `?${q}`)}><Sparkles />Ask Nexus</button>}
               <button type="button" className="kb-btn" onClick={() => setRequest(true)}>Request a Page</button>
             </div>
           </div>

@@ -103,7 +103,7 @@ def today(db, email: str) -> dict:
         if len(items) >= max(0, DAILY - answered_today):
             break
         c = courses.get(r.course_id) or db.get(models.KbCourse, r.course_id)
-        if c is None:
+        if c is None or c.status != "published":
             continue
         courses[r.course_id] = c
         q = next((x for x in _settings(c) if x["_id"] == r.question_id), None)

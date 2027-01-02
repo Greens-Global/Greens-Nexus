@@ -24,6 +24,10 @@ The asks, what each `ref_id` names and when nobody owes a move any more:
       (the first ask, for everyone but that writer) / to another writer
   kb_photo_review "Photo to Review"                          the course - no
       photo answer on it is waiting
+  kb_quiz_locked "Out of Quiz Tries"                         the learner's
+      progress (prg_...) - unlocked, passed, or the course is gone
+  kb_team_training "Training Escalated to You"               the assignment
+      (asn_...) - done, taken off, or the course is gone
   kb_owner_digest "Pages That Need You"                      "health" - the
       person no longer has a page due for review, an open report or an open
       request (kb_daily.owner_asks, the digest's own rule)
@@ -198,6 +202,30 @@ check("kb_flag", lambda N: N.type == FLAG)(flag_owed)
 check("kb_page_request", lambda N: N.type == REQUEST)(request_owed)
 check("kb_photo_review", lambda N: N.type == PHOTO)(photo_owed)
 check("kb_owner_digest", lambda N: N.type == DIGEST)(digest_owed)
+
+
+@check("kb_quiz_locked", lambda N: N.type == "kb_quiz_locked")
+def quiz_locked(db, row, memo=None):
+    """ref_id = the learner's progress (prg_...): owed while they still have no try."""
+    import kb_core
+    import models
+    prog = db.get(models.KbCourseProgress, row.ref_id)
+    c = db.get(models.KbCourse, prog.course_id) if prog is not None else None
+    if c is None or c.status != "published" or prog.passed:
+        return False
+    return kb_core.attempts_used(db, c, prog.user_email) >= kb_core.tries_allowed(c, prog)
+
+
+@check("kb_escalated", lambda N: (N.type == "kb_team_training") & N.title.like("Training Escalated to You%"))
+def escalated(db, row, memo=None):
+    """ref_id = the assignment: owed until the course is done or nobody asks for it."""
+    import kb_core
+    import models
+    asn = db.get(models.KbCourseAssignment, row.ref_id)
+    c = db.get(models.KbCourse, asn.course_id) if asn is not None else None
+    if c is None or c.status != "published":
+        return False
+    return kb_core.training_status(db, c, kb_core.progress_of(db, c, asn.user_email), asn.due_date, asn.user_email)["status"] != "Completed"
 
 
 # ── The routes' choke points ─────────────────────────────────────────────────

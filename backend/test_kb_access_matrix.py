@@ -73,7 +73,10 @@ ROUTES = {
     ("POST", "/kb/courses/{cid}/lessons/{lid}/checkpoint/start"): "wall",
     ("POST", "/kb/courses/{cid}/lessons/{lid}/done"): "wall",
     ("POST", "/kb/courses/{cid}/publish"): "wall",
+    ("GET", "/kb/courses/{cid}/quiz/review"): "wall",
     ("POST", "/kb/courses/{cid}/quiz/start"): "wall",
+    ("GET", "/kb/people/{employee_id}/training"): "wall",
+    ("POST", "/kb/revisions/{rid}/withdraw"): "wall",
     ("GET", "/kb/courses/{cid}/report"): "wall",
     ("POST", "/kb/courses/{cid}/unlock"): "wall",
     ("GET", "/kb/courses/{cid}/versions"): "wall",
@@ -176,7 +179,7 @@ BODIES = {
     "/kb/pages/{doc_id}/feedback": {"helpful": True},
     "/kb/pages/{doc_id}/flag": {"text": "out of date"},
     "/kb/pages/{doc_id}/review": {"decision": "approve"},
-    "/kb/pages/{doc_id}/sign": {"typed_name": "P Two"},
+    "/kb/pages/{doc_id}/sign": {"typed_name": "P Two", "version": "1.0"},
     "/kb/pages/{doc_id}/suggest": {"instruction": "shorter"},
     "/kb/pages/{doc_id}/translate": {"lang": "es"},
     "/kb/plans/{pid}/assign": {"emails": [ALRN]},
@@ -323,6 +326,7 @@ class KbAccessMatrixCase(unittest.TestCase):
             fill["{aid}"] = i["aid_quiz"]
         elif path.startswith("/kb/checkpoint/"):
             fill["{aid}"] = i["aid_chk"]
+        fill["{employee_id}"] = "e-kbm-1"   # A's reader
         for k, v in fill.items():
             path = path.replace(k, v)
         assert "{" not in path, path

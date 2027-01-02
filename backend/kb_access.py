@@ -19,12 +19,14 @@ from __future__ import annotations
 
 from typing import Iterable
 
-from fastapi import HTTPException
+from fastapi import Depends, HTTPException
 from sqlalchemy.orm import Session
 
 import auth
 import models
+import request_memo
 from auth import get_current_user, require_module_grant
+from database import get_db
 
 MODULE = "sop"
 DRAFT_STATES = ("draft", "in_review", "changes_requested")
@@ -37,6 +39,14 @@ require_manage = require_module_grant(MODULE, "full", bypass_level="manager")
 
 def is_author(user: dict, db: Session) -> bool:
     return user.get("level", 0) >= LEVEL_MANAGER or auth._module_level(user["email"], MODULE, db) >= auth._MODULE_LEVEL_RANK["editor"]
+
+
+def require_keeper(user: dict = Depends(get_current_user), db: Session = Depends(get_db)) -> dict:
+    """An author, or the owner of a collection: what readers ask and report
+    about its pages goes to them, so the screen that answers has to open."""
+    if is_author(user, db) or db.query(models.KbCollection.id).filter(models.KbCollection.owner_email == _email(user)).first():
+        return user
+    raise HTTPException(403, "Only Knowledge Base editors and collection owners can do that")
 
 
 def is_manage(user: dict, db: Session) -> bool:
@@ -154,7 +164,8 @@ def may_read(d: models.KbDocument, user: dict, db: Session, who: "_Reader | None
         return False
     if kb_audience.matches(who.emp, a):
         return True
-    return bool(d.require_ack and d.audience and kb_audience.matches(who.emp, kb_audience.loads(d.audience)))
+    # whoever is asked to sign it can open it - the audience AND a learning path that lists it (kb_core, the one rule)
+    return bool(d.require_ack) and who.email in kb_core.policy_audience_emails(db, d)
 
 
 def readable(rows: Iterable[models.KbDocument], user: dict, db: Session) -> list[models.KbDocument]:
@@ -232,14 +243,27 @@ def assert_edit(d: models.KbDocument, user: dict, db: Session) -> None:
         raise HTTPException(403, "You can't edit this page")
 
 
+SUPER_LEVEL = 5
+
+
+def self_approves(user: dict) -> bool:
+    """A Super Administrator, as themselves: under Act As the approval would
+    carry the other person's name."""
+    return user.get("level", 0) >= SUPER_LEVEL and not user.get("acting_as")
+
+
 def can_approve(d: models.KbDocument, author_email: str, reviewer_email: str, user: dict, db: Session) -> tuple[bool, str]:
     """Second-person approval: the named reviewer, the collection owner or
-    Manage - and never the author of the change."""
+    Manage - and never the author of the change, except a Super Administrator
+    (Neil, 01/01/2027: "I couldn't accept my own revision"), the handbook's
+    rule since 12/31/2026."""
     import kb_handbook
     if kb_handbook.is_handbook(d):
         return kb_handbook.may_approve(user)
     me = _email(user)
     if me and me == (author_email or "").lower():
+        if self_approves(user):
+            return True, ""
         return False, "You can't approve your own change. Ask the reviewer or the collection owner."
     if me == (reviewer_email or "").lower() and reviewer_email:
         return True, ""
@@ -292,15 +316,21 @@ def display_name(db: Session, email: str) -> str:
     e = (email or "").lower().strip()
     if not e:
         return ""
-    emp = db.query(models.NexusEmployee).filter(models.NexusEmployee.work_email == e).first()
-    if emp:
-        n = (emp.display_name or f"{emp.first_name or ''} {emp.last_name or ''}").strip()
-        if n:
-            return n
-    r = db.query(models.NexusRole).filter(models.NexusRole.email == e).first()
-    if r and r.display_name:
-        return r.display_name
-    return e
+    return _names(db).get(e) or e
+
+
+def _names(db: Session) -> dict[str, str]:
+    """Everyone's name in two statements, once per request: a list asked for
+    each owner, reviewer and signer one by one."""
+    def load():
+        E, R = models.NexusEmployee, models.NexusRole
+        out = {(e or "").lower(): n for e, n in db.query(R.email, R.display_name).all() if n}
+        for e, shown, first, last in db.query(E.work_email, E.display_name, E.first_name, E.last_name).filter(E.work_email != "").all():
+            n = (shown or f"{first or ''} {last or ''}").strip()
+            if n:
+                out[(e or "").lower()] = n
+        return out
+    return request_memo.get(db, "kb.names", load)
 
 
 def manager_of(db: Session, email: str) -> str:
