@@ -165,6 +165,12 @@ def send_code(phone: str, code: str) -> tuple[bool, str]:
                                  "It expires in 10 minutes. Never share it.")
 
 
+def send_screen_pin_code(phone: str, code: str) -> tuple[bool, str]:
+    """The code that lets a person set their screen lock PIN (01/01/2027)."""
+    return send_otp(phone, code, f"{code} is your code to set your Greens Nexus PIN. "
+                                 "It expires in 10 minutes. Never share it.")
+
+
 def send_vault_code(phone: str, code: str) -> tuple[bool, str]:
     """Credential Vault reveal/share code."""
     return send_otp(phone, code, f"{code} is your Greens Nexus Credential Vault code. "

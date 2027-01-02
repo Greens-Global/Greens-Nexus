@@ -30,6 +30,9 @@ from routers import timeclock  # noqa: E402
 NEIL, MIA, ANA, ANN, BO = (f"{n}@greensglobal.com" for n in ("neil", "mia", "ana", "ann", "bo"))
 TODAY = H.today()
 YDAY = TODAY - timedelta(days=1)
+# A shift left open "yesterday" is still running in the first hours after midnight
+# (the 16-hour rule), so these failed every night until morning. Two days ago it never is.
+LEFT_OPEN = TODAY - timedelta(days=2)
 WHY = "Forgot to clock out"
 
 
@@ -198,8 +201,8 @@ def test_add_a_shift_with_a_break_then_a_missing_clock_out():
     got = _read(person=ANA)
     assert (got["days"][0]["worked"], got["totalWorked"]) == ("8h 00m", "8h 00m")
     assert "rate" not in str(got).lower() and "pay" not in str(got).lower()
-    _punch(ANN, YDAY, "in", "09:00")
-    said, _ = _do("time_sheet_add", person="Ann Ray", date=YDAY.isoformat(), end="17:00", why=WHY)
+    _punch(ANN, LEFT_OPEN, "in", "09:00")
+    said, _ = _do("time_sheet_add", person="Ann Ray", date=LEFT_OPEN.isoformat(), end="17:00", why=WHY)
     assert "missing clock-out at 5:00 PM" in said
     assert _read(person=ANN)["days"][0]["worked"] == "8h 00m"
 
@@ -320,8 +323,8 @@ def test_a_bare_eleven_to_three_is_never_sixteen_hours():
     import nexus_mcp_args as A
     bare = lambda t: A.tidy(W.BY_NAME["time_sheet_add"]["inputSchema"], {"start": t})["start"]  # noqa: E731
     assert "overnight" in _no("time_sheet_add", person=ANA, date=YDAY.isoformat(), start=bare("11:00"), end=bare("3:00"), why=WHY)[1]
-    _punch(ANN, YDAY, "in", "13:00")
-    assert "overnight" in _no("time_sheet_add", person=ANN, date=YDAY.isoformat(), end=bare("5:00"), why=WHY)[1]
+    _punch(ANN, LEFT_OPEN, "in", "13:00")
+    assert "overnight" in _no("time_sheet_add", person=ANN, date=LEFT_OPEN.isoformat(), end=bare("5:00"), why=WHY)[1]
 
 
 def test_an_india_contractors_sick_day_says_it_is_paid_and_reopens_the_sheet(monkeypatch):

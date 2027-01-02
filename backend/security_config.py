@@ -54,6 +54,10 @@ SETTINGS: dict[str, dict] = {
                          "env": "NEXUS_STEPUP_MAX_AGE"},
     # Sessions
     "webSessionIdleDays": {"type": "int", "default": 30, "min": 1, "max": 30, "unit": "days", "env": None},
+    # The screen lock on a shared computer (Neil, 01/01/2027, screen_lock.py).
+    "screenLock":         {"type": "bool", "default": True, "env": None},
+    "screenLockMin":      {"type": "int", "default": 60, "min": 5, "max": 240, "unit": "minutes", "env": None},
+    "screenLockTries":    {"type": "int", "default": 5, "min": 3, "max": 10, "unit": "tries", "env": None},
     "actAsMinutes":       {"type": "int", "default": 240, "min": 15, "max": 480, "unit": "minutes", "env": None},
     # 15 min (Neil, Oct 14 2026: was 5 - people were re-asked for a code on
     # almost every reveal). The screen shows "Verified until <time>".

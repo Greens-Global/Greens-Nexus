@@ -230,6 +230,7 @@ TELEMETRY_PATTERNS: list[str] = [
     r"^/task-notifications/([^/]+/read|read-all)$",        # bell read markers
     r"^/notifications/[^/]+/read$",
     r"^/notifications/read-all$",
+    r"^/screen-lock/(lock|unlock|ready)$",                 # the screen lock (a PIN set, changed or shut off is its own row)
 ]
 _TELEMETRY_RE = re.compile("|".join(f"(?:{p})" for p in TELEMETRY_PATTERNS))
 

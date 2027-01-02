@@ -1,0 +1,114 @@
+/* The screen lock (Neil, 01/01/2027). Design and motion as he approved them:
+   https://claude.ai/artifact/KAo8RqVmphMZrRooUw5uB5 - midnight with the sign-in
+   green, a ring with one piece for each digit, nothing of the page behind it. */
+@property --nxlk-r { syntax: '<length>'; inherits: false; initial-value: 0px; }
+
+/* Under the lock the page is not drawn at all - not blurred, which can be
+   undone - and it cannot be printed, clicked or reached by the Tab key (inert). */
+html.nxlk-on body > *:not(#nx-screen-lock) { opacity: 0 !important; pointer-events: none !important; }
+/* The room the page keeps for its scroll bar belongs to the lock while it is up;
+   the body keeps the same width, so nothing behind it moves. */
+html.nxlk-up { overflow: hidden; scrollbar-gutter: auto; }
+html.nxlk-up body { padding-right: var(--nxlk-gap, 0px); }
+@media print { html.nxlk-on body > *, html.nxlk-up body > * { display: none !important; } }
+
+.nxlk {
+  --out: cubic-bezier(.16, 1, .3, 1); --io: cubic-bezier(.65, 0, .35, 1);
+  --soft: #d8e3ee; --bad: #ff8f8f; --done: #3ddc97;
+  position: fixed; inset: 0; z-index: 2147483000; overflow: hidden; color: #fff; color-scheme: dark;
+  font: var(--fs-read, 14px)/1.5 Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased;
+  background:
+    radial-gradient(58% 74% at 0% 100%, #248047, rgba(36, 128, 71, 0) 74%),
+    radial-gradient(120% 92% at 12% 112%, #1a6d39 22%, rgba(26, 109, 57, 0) 78%),
+    radial-gradient(54% 70% at 100% 0%, #2a5ad2, rgba(42, 90, 210, 0) 74%),
+    radial-gradient(46% 32% at 36% 14%, #0a1735, rgba(10, 23, 53, 0) 100%),
+    #142b57;
+  animation: nxlk-in .35s var(--out) both;
+}
+.nxlk.is-boot { animation: none; }
+@keyframes nxlk-in { from { opacity: 0; } }
+.nxlk button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+.nxlk :focus-visible { outline: 2px solid #fff; outline-offset: 3px; border-radius: 8px; }
+
+.nxlk-brand { position: absolute; top: 36px; left: 44px; display: flex; align-items: center; gap: 11px; font-size: var(--fs-section, 18px); font-weight: 700; letter-spacing: -.015em; }
+.nxlk-brand i { width: 34px; height: 34px; border-radius: 9px; background: #fff; display: grid; place-items: center; }
+.nxlk-brand img { width: 22px; height: 22px; object-fit: contain; }
+.nxlk-clock { position: absolute; left: 44px; bottom: 36px; }
+.nxlk-time { display: block; font-size: clamp(56px, 6.4vw, 104px); font-weight: 300; letter-spacing: -.025em; line-height: .95; margin-left: -.05em; } /* type-ok: the clock, read from across a room */
+.nxlk-time small { font-size: .26em; font-weight: 450; letter-spacing: 0; margin-left: .5em; } /* type-ok: a share of the clock */
+.nxlk-date { display: block; margin-top: 14px; font-size: var(--fs-section, 18px); font-weight: 450; }
+.nxlk-now { display: flex; align-items: center; gap: 26px; margin: 12px 0 0; min-height: 23px; font-size: var(--fs-title, 15px); }
+.nxlk-now b { font-weight: 600; margin-right: 7px; }
+.nxlk-now i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 9px; background: #5af0b0; }
+.nxlk-now i.break { background: #ffc766; }
+.nxlk-now i.out { background: #c3cfdd; }
+.nxlk-ways { position: absolute; right: 32px; bottom: 30px; display: flex; gap: 4px; }
+.nxlk-ways button, .nxlk-quiet { min-height: 44px; padding: 0 12px; border-radius: 8px; font-weight: 500; color: var(--soft); transition: color .15s, background .15s; }
+.nxlk-ways button:hover, .nxlk-quiet:hover { color: #fff; background: rgba(255, 255, 255, .09); }
+
+.nxlk-me { position: absolute; inset: 0; margin: auto; width: 340px; height: max-content; display: flex; flex-direction: column; align-items: center; text-align: center; }
+.nxlk-halo { position: relative; width: 184px; height: 184px; }
+.nxlk-halo svg { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.nxlk-halo circle { fill: none; stroke-width: 8; transform-origin: 92px 92px; }
+.nxlk-track { stroke: rgba(255, 255, 255, .17); stroke-dasharray: var(--arc) 360; }
+.nxlk-seg { stroke: var(--c); stroke-dasharray: 0 360; opacity: 0; transition: stroke-dasharray .3s var(--out), stroke .2s, opacity 0s .3s; }
+.nxlk-seg.on { stroke-dasharray: var(--arc) 360; opacity: 1; transition: stroke-dasharray .2s var(--out), stroke .2s, opacity 0s; }
+.nxlk-tick { fill: none; stroke: #fff; stroke-width: 9; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1 2; stroke-dashoffset: 1.1; opacity: 0; }
+.nxlk-face { position: absolute; inset: 20px; border-radius: 50%; display: grid; place-items: center; overflow: hidden; font-size: 46px; font-weight: 600; letter-spacing: -.03em; background: linear-gradient(150deg, #2a5496, #16305c 62%, #0f1f3d); box-shadow: 0 18px 44px rgba(5, 12, 28, .45); } /* type-ok: initials in a 144px circle */
+.nxlk-face img { width: 100%; height: 100%; object-fit: cover; }
+.nxlk-face > span, .nxlk-face > img { transition: opacity .12s linear, transform .18s cubic-bezier(.55, 0, .85, .36); }
+.nxlk-face::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: #1f8a4c; transform: scale(0); opacity: 0; }
+.nxlk-words { display: flex; flex-direction: column; align-items: center; }
+.nxlk h1 { margin: 26px 0 0; font-size: var(--fs-page, 24px); font-weight: 650; letter-spacing: -.025em; line-height: 1.15; color: #fff; }
+.nxlk-say { margin: 8px 0 0; min-height: 21px; color: var(--soft); }
+.nxlk-pin { margin-top: 24px; width: 272px; height: 54px; padding: 0 20px; border-radius: 14px; border: 1px solid rgba(255, 255, 255, .24); background: rgba(8, 18, 40, .34); color: #fff; text-align: center; font: 500 var(--fs-title, 15px) Inter, system-ui, sans-serif; caret-color: #fff; outline: 0; box-shadow: inset 0 1px 2px rgba(5, 12, 28, .35); transition: border-color .15s, background .15s; }
+.nxlk-pin:not(:placeholder-shown) { font-size: 26px; letter-spacing: .34em; padding-left: 29px; } /* type-ok: dots, not letters */
+.nxlk-pin::placeholder { color: #c3cfe6; letter-spacing: 0; opacity: 1; }
+.nxlk-pin.is-dots { -webkit-text-security: disc; }
+.nxlk-pin:hover { border-color: rgba(255, 255, 255, .4); }
+.nxlk-pin:focus { border-color: rgba(255, 255, 255, .78); background: rgba(8, 18, 40, .46); outline: 0; }
+.nxlk-go { display: inline-flex; align-items: center; justify-content: center; gap: 11px; margin-top: 24px; width: 272px; height: 54px; }
+.nxlk button.nxlk-go { border-radius: 14px; background: #fff; color: #16305c; font-size: var(--fs-title, 15px); font-weight: 600; transition: background .15s; }
+.nxlk button.nxlk-go:hover { background: #e9eef8; }
+
+.nxlk.is-wrong .nxlk-seg.on { stroke: var(--bad); }
+.nxlk.is-wrong .nxlk-say, .nxlk.is-out .nxlk-say { color: #ffb4b4; }
+.nxlk.is-wrong .nxlk-pin { border-color: var(--bad); }
+.nxlk.is-wrong .nxlk-me { animation: nxlk-no .42s var(--out); }
+@keyframes nxlk-no { 20% { transform: translateX(-9px); } 45% { transform: translateX(7px); } 70% { transform: translateX(-4px); } }
+.nxlk.is-checking .nxlk-seg.on { animation: nxlk-wait .9s ease-in-out .25s infinite; }
+@keyframes nxlk-wait { 50% { opacity: .45; } }
+
+/* Land (0 - 265ms): the ring shuts, the check is struck, a small breath in. */
+.nxlk.is-ok .nxlk-halo { animation: nxlk-land .27s both; }
+@keyframes nxlk-land { 0% { transform: scale(1); animation-timing-function: cubic-bezier(.3, 0, .2, 1); } 52% { transform: scale(1.045); animation-timing-function: cubic-bezier(.4, 0, .6, 1); } 100% { transform: scale(.955); } }
+.nxlk.is-ok .nxlk-seg { stroke: var(--done); stroke-dasharray: var(--shut) 360; transition: stroke-dasharray .13s var(--io), stroke .13s linear; }
+.nxlk.is-ok .nxlk-track { opacity: 0; }
+.nxlk.is-ok .nxlk-face > span, .nxlk.is-ok .nxlk-face > img { opacity: 0; transform: scale(.7); }
+.nxlk.is-ok .nxlk-face::after { opacity: 1; transform: scale(1); transition: transform .17s cubic-bezier(.2, .9, .25, 1) .03s, opacity 0s .03s; }
+.nxlk.is-ok .nxlk-tick { opacity: 1; stroke-dashoffset: 0; transition: stroke-dashoffset .14s cubic-bezier(.3, 0, .1, 1) .08s, opacity 0s .08s; }
+.nxlk.is-ok:not(.is-told) :is(.nxlk-words, .nxlk-ways, .nxlk-clock) { opacity: 0; transition: opacity .12s linear; }
+.nxlk.is-told :is(.nxlk-pin, .nxlk-quiet) { visibility: hidden; }
+
+/* Pull (265 - 705ms): the lock speeds past as the page comes up behind it and
+   settles. The browser's own pictures of the two (a view transition), so the
+   page itself is never scaled: its fixed menu and header would jump. */
+html.nxlk-pull .nxlk-halo { view-transition-name: nxlk-ring; }
+html.nxlk-pull::view-transition { background: var(--wk-bg, #f6f7fb); }
+html.nxlk-pull::view-transition-image-pair(root) { isolation: auto; }
+html.nxlk-pull::view-transition-old(root) {
+  z-index: 2; mix-blend-mode: normal; transform-origin: var(--nxlk-x) var(--nxlk-y);
+  -webkit-mask: radial-gradient(circle at var(--nxlk-x) var(--nxlk-y), transparent var(--nxlk-r), #000 calc(var(--nxlk-r) + 62vmax));
+  mask: radial-gradient(circle at var(--nxlk-x) var(--nxlk-y), transparent var(--nxlk-r), #000 calc(var(--nxlk-r) + 62vmax));
+  animation: nxlk-open .25s cubic-bezier(.5, 0, .9, .55) both;
+}
+@keyframes nxlk-open { from { --nxlk-r: -46vmax; transform: scale(1); } to { --nxlk-r: 74vmax; transform: scale(1.35); } }
+html.nxlk-pull::view-transition-new(root) { z-index: 1; mix-blend-mode: normal; transform-origin: var(--nxlk-x) var(--nxlk-y); animation: nxlk-arrive .4s cubic-bezier(.2, .62, .16, 1) .04s both; }
+@keyframes nxlk-arrive { from { transform: scale(.86); filter: blur(5px); } 40% { filter: blur(0); } to { transform: none; } }
+html.nxlk-pull::view-transition-group(nxlk-ring) { z-index: 3; animation: none; }
+html.nxlk-pull::view-transition-old(nxlk-ring) { animation: nxlk-past .2s cubic-bezier(.5, 0, .9, .55) both; }
+@keyframes nxlk-past { to { transform: scale(1.9); opacity: 0; } }
+
+@media (max-width: 760px) { .nxlk-clock { display: none; } .nxlk-ways { left: 0; right: 0; justify-content: center; } .nxlk-brand { top: 20px; left: 20px; } }
+@media (max-height: 620px) { .nxlk-halo { width: 132px; height: 132px; } .nxlk-face { inset: 15px; font-size: 34px; } .nxlk h1 { margin-top: 16px; } .nxlk-pin, .nxlk-go { margin-top: 14px; } } /* type-ok: smaller initials on a short window */
+@media (prefers-reduced-motion: reduce) { .nxlk, .nxlk *, .nxlk *::after { animation-duration: .01s !important; transition-duration: .01s !important; transition-delay: 0s !important; } }

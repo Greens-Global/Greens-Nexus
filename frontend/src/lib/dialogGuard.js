@@ -97,7 +97,7 @@ function isSearchLike(el) {
 // stack (lib/sheetStack.js, [data-nx-under]) is a sheet waiting under another
 // one - still open, its work still unsaved.
 function isShut(el) {
-  if (el.closest('[inert]:not([data-nx-under]), [hidden]')) return true;
+  if (el.closest('[inert]:not([data-nx-under]):not([data-nxlk]), [hidden]')) return true;
   const cs = getComputedStyle(el);
   return cs.display === 'none' || cs.visibility === 'hidden';
 }

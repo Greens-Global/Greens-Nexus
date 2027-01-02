@@ -355,12 +355,12 @@ def _verify_password(password: str, stored: str) -> bool:
     return _secrets.compare_digest(dk.hex(), hexhash)
 
 
-def _send_sms_or_stub(phone: str, code: str) -> str:
+def _send_sms_or_stub(phone: str, code: str, about: str = "") -> str:
     """Sends via sent.dm when configured. Returns the code when it instead ran
     the dev stub (so local testing works without a live SMS account) - the
     caller surfaces that as `devCode`; empty string means a real send happened."""
     if _sentdm.configured():
-        ok, err = _sentdm.send_vault_code(phone, code)
+        ok, err = (_sentdm.send_screen_pin_code if about else _sentdm.send_vault_code)(phone, code)
         if not ok:
             print(f"[credvault] sent.dm SMS failed: {err}")
             raise HTTPException(502, "Could not send the SMS code - please try Email instead.")
@@ -379,7 +379,7 @@ NO_REPLIES = ("<p style='font-size:12px;color:#6b7280'>Replies to this email are
               "Use Passwords in Nexus instead.</p>")
 
 
-def _send_email_otp(to_email: str, code: str) -> str:
+def _send_email_otp(to_email: str, code: str, about: str = "") -> str:
     """Sends via Microsoft Graph when configured. Returns the code when it
     instead ran the dev stub (Graph app-only creds absent locally); empty
     string means a real send happened."""
@@ -387,10 +387,10 @@ def _send_email_otp(to_email: str, code: str) -> str:
         try:
             graph_mail.send_mail(
                 from_email=graph_mail.DEFAULT_FROM_EMAIL, to=[to_email], cc=None,
-                subject="Your Passwords Verification Code",
-                html=(f"<p>Your Greens Nexus Passwords verification code is:</p>"
+                subject="Your Nexus Verification Code" if about else "Your Passwords Verification Code",
+                html=(f"<p>{f'Your code to set your Nexus {about} is:' if about else 'Your Greens Nexus Passwords verification code is:'}</p>"
                       f"<p style='font-size:28px;font-weight:700;letter-spacing:6px'>{code}</p>"
-                      f"<p>This code expires in 10 minutes. If you didn't request this, you can ignore this email.</p>{NO_REPLIES}"),
+                      f"<p>This code expires in 10 minutes. If you didn't request this, you can ignore this email.</p>{'' if about else NO_REPLIES}"),
             )
         except graph_mail.GraphMailError as e:
             print(f"[credvault] OTP email failed: {e}")
@@ -417,8 +417,8 @@ def _hourly_cap(db: Session, email: str, purpose: str) -> None:
         raise HTTPException(429, "Too many codes in the last hour - try again later.")
 
 
-def _create_otp_challenge(db: Session, email: str, purpose: str, channel: str) -> dict:
-    """Shared by /otp/request and /personal/lock/forgot. Raises on send failure
+def _create_otp_challenge(db: Session, email: str, purpose: str, channel: str, about: str = "") -> dict:
+    """Shared by /otp/request, /personal/lock/forgot and the screen lock's PIN (`about`: what the email says it is for). Raises on send failure
     (nothing is persisted in that case) or if a resend is requested too soon."""
     _hourly_cap(db, email, purpose)
     recent = (db.query(models.VaultOtpChallenge)
@@ -434,14 +434,14 @@ def _create_otp_challenge(db: Session, email: str, purpose: str, channel: str) -
     phone = ""
     if channel == "sms":
         emp = db.query(models.NexusEmployee).filter(models.NexusEmployee.work_email == email).first()
-        phone = (emp.phone if emp else "").strip()
+        phone = ((emp.phone if emp else "") or "").strip()
         if not phone:
             raise HTTPException(400, "No phone number on file for SMS - use Email instead, or ask HR to add one.")
-        dev_code = _send_sms_or_stub(phone, code)
+        dev_code = _send_sms_or_stub(phone, code, about) if about else _send_sms_or_stub(phone, code)
         target, masked = phone, _mask_phone(phone)
     else:
         channel = "email"
-        dev_code = _send_email_otp(email, code)
+        dev_code = _send_email_otp(email, code, about) if about else _send_email_otp(email, code)
         target, masked = email, _mask_email(email)
 
     db.add(models.VaultOtpChallenge(
@@ -2342,7 +2342,7 @@ def otp_targets(user: dict = Depends(get_current_user), db: Session = Depends(ge
     """Which channels are available for THIS user, with masked destinations,
     so the frontend can show "Text •••• 4821" instead of asking blind."""
     emp = db.query(models.NexusEmployee).filter(models.NexusEmployee.work_email == user["email"]).first()
-    phone = (emp.phone if emp else "").strip()
+    phone = ((emp.phone if emp else "") or "").strip()
     return {
         "email": {"available": True, "masked": _mask_email(user["email"])},
         "sms": {"available": bool(phone), "masked": _mask_phone(phone) if phone else ""},

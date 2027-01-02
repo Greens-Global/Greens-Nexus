@@ -220,7 +220,10 @@ KNOWN_PUBLIC = {
     "/careers/apply/{opening_id}",
 }
 
-_AUTH_DEP_NAMES = ("get_current_user", "_check", "get_agent_device", "get_addin_user")
+# browser_session / open_session (routers/screen_lock.py, 01/01/2027): the browser's
+# own session row, a 401 without one - read past get_current_user on purpose, so a
+# locked browser can reach its PIN and Act As never answers for somebody else.
+_AUTH_DEP_NAMES = ("get_current_user", "_check", "get_agent_device", "get_addin_user", "browser_session", "open_session")
 
 
 def _route_dep_names(route):

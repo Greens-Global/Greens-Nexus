@@ -64,7 +64,7 @@ EMPTY = {
     "act_as_sessions", "stepup_sessions", "live_view_sessions", "track_sessions",
     "external_login_codes", "hr_sign_otp_challenges", "egnyte_user_tokens", "egnyte_oauth_states",
     "asana_user_tokens", "asana_oauth_states", "marketing_integration_tokens", "dev_note_tokens",
-    "nexus_mcp_tokens", "nexus_mcp_grants", "teams_subscriptions", "vault_gate_passkeys",
+    "nexus_mcp_tokens", "nexus_mcp_grants", "teams_subscriptions", "vault_gate_passkeys", "nexus_screen_pins",
     # waiting to be sent
     "task_email_queue", "nexus_push_outbox", "nexus_push_subscriptions", "nexus_apns_devices",
     "ticket_teams_message",

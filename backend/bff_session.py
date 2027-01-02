@@ -70,7 +70,7 @@ def new_pkce() -> tuple[str, str]:
     return verifier, challenge
 
 
-def authorize_url(redirect_uri: str, state: str, challenge: str, login_hint: str = "") -> str:
+def authorize_url(redirect_uri: str, state: str, challenge: str, login_hint: str = "", again: bool = False) -> str:
     params = {
         "client_id": CLIENT_ID,
         "response_type": "code",
@@ -86,7 +86,9 @@ def authorize_url(redirect_uri: str, state: str, challenge: str, login_hint: str
         # into his work account and never got to pick the invited Gmail. This
         # is the sign-in redirect only; server-side session refresh uses the
         # refresh-token grant and is unaffected.
-        "prompt": "select_account",
+        # `again`: from a LOCKED screen (screen_lock.py) the password itself is
+        # asked for - a live Microsoft session must not walk past the lock.
+        "prompt": "login" if again else "select_account",
     }
     # Preselect the account tile inside the picker when the client remembers
     # who last signed in on this browser. Entra still authenticates fully - the
@@ -269,7 +271,7 @@ def get_session(db, sid: str):
     if not sid:
         return None
     row = db.query(ServerSession).filter(ServerSession.id == sid).first()
-    if not row:
+    if not row or not row.csrf_token:    # no CSRF token: signed out while locked, only the fact is kept (screen_lock.end_session)
         return None
     if _idle_expired(row, db):
         db.delete(row)
@@ -319,6 +321,12 @@ def get_session(db, sid: str):
     except Exception:
         stale = True
     if stale:
+        import screen_lock
+        try:
+            screen_lock.lock_if_gone(db, row)     # before "seen now" hides how long nobody was here
+        except Exception as e:   # noqa: BLE001 - never turns into "signed out"
+            db.rollback()
+            print(f"[screen-lock] hour not checked: {type(e).__name__}: {e}")
         row.last_seen = _iso()
         db.commit()
     return row
@@ -368,7 +376,7 @@ def graph_token_for_email(db, email: str, scopes: str = GRAPH_CHAT_SCOPES) -> st
     if not configured() or not email:
         return ""
     rows = (db.query(ServerSession)
-            .filter(ServerSession.user_email == email.lower())
+            .filter(ServerSession.user_email == email.lower(), ServerSession.csrf_token != "")
             .order_by(ServerSession.last_seen.desc()).limit(3).all())
     for row in rows:
         try:
@@ -399,5 +407,6 @@ def delete_session(db, sid: str) -> None:
         return
     row = db.query(ServerSession).filter(ServerSession.id == sid).first()
     if row:
-        db.delete(row)
+        import screen_lock
+        screen_lock.end_session(db, row)
         db.commit()

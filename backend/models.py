@@ -5051,6 +5051,15 @@ class ServerSession(Base):
     user_agent        = Column(String, default="")
     ua_summary        = Column(String, default="")
     location          = Column(String, default="")
+    # The screen lock (Neil, 01/01/2027, screen_lock.py): when this browser
+    # locked ('' = open), wrong PINs since and how many are left (-1 = shut, the
+    # person told), whether its page said it is a computer, and when a sign-in
+    # from the locked screen let the person pick a new PIN.
+    locked_at         = Column(String, default="")
+    lock_tries        = Column(Integer, default=0)
+    lock_left         = Column(Integer, default=0)
+    lock_ready        = Column(Integer, default=0)
+    pin_reset_at      = Column(String, default="")
 
 
 class M365SyncRun(Base):
@@ -12096,3 +12105,16 @@ class AccountingEntryTemplate(Base):
     created_at  = Column(String, default="")
     updated_at  = Column(String, default="")
     deleted_at  = Column(String, default="", index=True)
+
+
+class NexusScreenPin(Base):
+    """A person's screen lock PIN and how soon their computers lock (Neil,
+    01/01/2027, screen_lock.py). One PIN for every computer; no row = no lock.
+    `pin_enc` is a salted, stretched hash encrypted with the server's key -
+    nobody can read a PIN back. New table - RLS on dev and prod."""
+    __tablename__ = "nexus_screen_pins"
+    email      = Column(String, primary_key=True)
+    pin_enc    = Column(String, default="")
+    minutes    = Column(Integer, nullable=True)      # the person's own, shorter time; None = the company's
+    created_at = Column(String, default="")
+    updated_at = Column(String, default="")
