@@ -317,6 +317,31 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(len(self.calls), 1)                                    # ready: nobody waited
         self.assertFalse(asyncio.run(store.tick(status, accounting.read_live)))  # asked once a minute at most
 
+    def test_a_read_that_keeps_failing_is_left_alone_until_somebody_asks(self):
+        """01/01/2027: one report past the time limit failed again after every sync, all day."""
+        store._days = lambda: [date(2026, 12, 28), date(2026, 12, 29)]      # California and India: one question, two days
+        ok, bad = {"to": "2026-12-28", "location": "1"}, {"to": "2026-12-28", "location": "2"}
+        store.note(PNL, ok)
+        store.note(PNL, bad)
+        broken, asked = {"2"}, []
+
+        async def read(path, params):
+            asked.append(params["location"])
+            if params["location"] in broken:
+                raise TimeoutError
+            store.took(path, params, 10)
+
+        def sync():
+            asked.clear()
+            asyncio.run(store.warm(read))
+            return sorted(set(asked))
+        self.assertEqual([sync(), sync(), sync(), sync()], [["1", "2"], ["1", "2"], ["1"], ["1"]])
+        store._noted.clear()
+        store.note(PNL, bad)                                                # somebody opens it again
+        self.assertEqual(sync(), ["1", "2"])
+        broken.clear()
+        self.assertEqual([sync(), sync(), sync()], [["1", "2"]] * 3)        # it works: the failures are forgotten
+
     def test_one_worker_prepares_and_an_idle_day_prepares_nothing(self):
         self.assertTrue(store._claim())
         self.assertFalse(store._claim())
