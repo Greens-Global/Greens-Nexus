@@ -141,6 +141,27 @@ describe('public/sw.js - push', () => {
     expect(ctx.self.clients.openWindow).not.toHaveBeenCalled();
   });
 
+  it('an open window that goes there itself is never loaded again, so nothing being written is lost', async () => {
+    const asked = [];
+    const client = { url: `${ORIGIN}/construction`, focus: vi.fn(() => Promise.resolve()), navigate: vi.fn(() => Promise.resolve()),
+      postMessage: (m, [port]) => { asked.push(m); port.postMessage({ ok: true }); } };
+    ctx.clients.push(client);
+    await waitUntil(ctx.handlers.notificationclick, { notification: { close: vi.fn(), data: { url: '/tickets/42' } } });
+    expect(asked).toEqual([{ type: 'nexus:open', url: `${ORIGIN}/tickets/42` }]);
+    expect(client.focus).toHaveBeenCalled();
+    expect(client.navigate).not.toHaveBeenCalled();
+  });
+
+  it('a window that says no, or nothing at all, is loaded at the screen', async () => {
+    for (const answer of [(port) => port.postMessage({ ok: false }), () => {}]) {
+      ctx = boot();
+      const client = { url: `${ORIGIN}/login`, focus: vi.fn(() => Promise.resolve()), navigate: vi.fn(() => Promise.resolve()), postMessage: (_, [port]) => answer(port) };
+      ctx.clients.push(client);
+      await waitUntil(ctx.handlers.notificationclick, { notification: { close: vi.fn(), data: { url: '/tickets/42' } } });
+      expect(client.navigate).toHaveBeenCalledWith(`${ORIGIN}/tickets/42`);
+    }
+  });
+
   it('a url off this origin - absolute or protocol-relative - opens Nexus home, never the other site', async () => {
     for (const url of ['https://evil.example/x', '//evil.example/x', 'javascript:alert(1)']) {
       ctx = boot();

@@ -11,6 +11,7 @@ import { Spinner } from '../components/AsyncState';
 import { prefersReducedMotion } from '../lib/motion';
 import PublicIntake from './PublicIntake';
 import { formatPhone } from '../lib/phone';
+import { openFile } from '../lib/openFile';
 
 // ── Nexus Sign - public signing page, /sign/{token} ───────────────────────────
 // Renders OUTSIDE the MSAL gate (external signers have no login); the URL token
@@ -204,10 +205,8 @@ export default function PublicSign({ token }) {
   async function download() {
     setBusy(true);
     setActionError('');
-    try {
-      const r = await pfetch(`/esign/public/${token}/download`, { code });
-      window.open(r.url, '_blank', 'noopener');
-    } catch (e) { setActionError(e.message); }
+    try { await openFile(() => pfetch(`/esign/public/${token}/download`, { code })); }
+    catch (e) { setActionError(e.message); }
     setBusy(false);
   }
 

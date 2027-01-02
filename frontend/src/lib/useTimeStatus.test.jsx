@@ -1,8 +1,10 @@
 // The shared /timeclock/status read: however many screens watch it, it is one
 // request per poll, re-read once on a punch, and a failed refresh keeps the
 // last good answer.
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, act } from '@testing-library/react';
+import 'fake-indexeddb/auto';
+import { IDBFactory } from 'fake-indexeddb';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render, screen, waitFor, act, cleanup } from '@testing-library/react';
 
 const apiMock = vi.hoisted(() => ({ timeStatus: vi.fn() }));
 vi.mock('../api', () => ({ api: apiMock }));
@@ -11,7 +13,10 @@ vi.mock('./pollWhileVisible', () => ({
   pollWhileVisible: (fn, ms) => { pollMock.calls.push({ fn, ms }); return () => { pollMock.stops += 1; }; },
 }));
 
-import { useTimeStatus, patchTimeStatus, withPunch, applyPunch } from './useTimeStatus';
+import { useTimeStatus, patchTimeStatus, withPunch, applyPunch, asSaved, savedLine } from './useTimeStatus';
+import { queryClient } from './queryClient';
+import { _setIdentity } from './offline/identity';
+import { _resetDb } from './offline/idb';
 
 function Watcher({ name, pollMs }) {
   const { status, failed } = useTimeStatus({ pollMs });
@@ -112,5 +117,66 @@ describe('useTimeStatus', () => {
     await screen.findByText('a: in');
     act(() => { patchTimeStatus(() => answer('break_start')); });
     expect(await screen.findByText('b: break_start')).toBeTruthy();
+  });
+});
+
+// 01/01/2027: an app opened with no signal had no Punch In at all.
+describe('opened with no signal', () => {
+  const at = (minsAgo) => new Date(Date.now() - minsAgo * 60000).toISOString().slice(0, 19);
+  const noAnswer = () => Object.assign(new Error("Can't reach Nexus"), { isNetworkError: true });
+  const seen = vi.fn();
+  function Saved() { const { status } = useTimeStatus(); seen(status); return <div>{status ? `${(status.allowed || []).join(',')}|${savedLine(status) ? 'saved' : 'live'}` : 'pending'}</div>; }
+  const fresh = async () => { cleanup(); queryClient.clear(); await new Promise((r) => setTimeout(r, 30)); };
+
+  beforeEach(async () => { globalThis.indexedDB = new IDBFactory(); _resetDb(); queryClient.clear(); _setIdentity({ email: 'crew@x.com' }); });
+  afterEach(() => { cleanup(); _setIdentity(undefined); queryClient.clear(); });
+
+  it('starts from this person\'s last answer, and goes live when the server answers', async () => {
+    apiMock.timeStatus.mockResolvedValue({ lastPunch: { kind: 'in', at: at(60) }, allowed: ['out', 'break_start'] });
+    render(<Saved />);
+    await screen.findByText('out,break_start|live');
+    await fresh();
+    apiMock.timeStatus.mockRejectedValue(noAnswer());
+    render(<Saved />);
+    await screen.findByText('out,break_start|saved');
+    // A failed poll keeps it; an answer replaces it.
+    apiMock.timeStatus.mockResolvedValue({ lastPunch: { kind: 'out', at: at(1) }, allowed: ['in'] });
+    act(() => { window.dispatchEvent(new CustomEvent('nexus:timeclock-changed')); });
+    await screen.findByText('in|live');
+  });
+
+  it('never shows it to the next person, or under Act As', async () => {
+    apiMock.timeStatus.mockResolvedValue({ lastPunch: { kind: 'in', at: at(60) }, allowed: ['out'] });
+    render(<Saved />);
+    await screen.findByText('out|live');
+    apiMock.timeStatus.mockRejectedValue(noAnswer());
+    for (const who of [{ email: 'next@x.com' }, { email: 'crew@x.com', actAs: 's1' }]) {
+      await fresh();
+      _setIdentity(who);
+      render(<Saved />);
+      await new Promise((r) => setTimeout(r, 60));
+      expect(screen.getByText('pending')).toBeTruthy();
+    }
+  });
+
+  it('a refusal is never covered up by it', async () => {
+    apiMock.timeStatus.mockResolvedValue({ lastPunch: null, allowed: ['in'] });
+    render(<Saved />);
+    await screen.findByText('in|live');
+    await fresh();
+    apiMock.timeStatus.mockRejectedValue(Object.assign(new Error('no'), { status: 403 }));
+    render(<Saved />);
+    await new Promise((r) => setTimeout(r, 60));
+    expect(screen.getByText('pending')).toBeTruthy();
+  });
+
+  it('brings the copy up to now: a shift past 16 hours, a new day, a held punch out', () => {
+    const now = Date.parse('2026-12-30T17:00:00Z');
+    const yesterday = { lastPunch: { kind: 'in', at: '2026-12-29T16:00:00' }, allowed: ['out', 'break_start'], eodRequired: true, todayShifts: [{}], earlyWarning: {} };
+    expect(asSaved(yesterday, '2026-12-29T16:05:00Z', now)).toMatchObject({ allowed: ['in'], staleOpenShift: true, bodRequired: true, eodRequired: false, todayShifts: [], earlyWarning: null });
+    const today = { lastPunch: { kind: 'in', at: '2026-12-30T15:00:00' }, allowed: ['out', 'break_start'], eodRequired: true };
+    expect(asSaved(today, '2026-12-30T15:05:00Z', now)).toMatchObject({ allowed: ['out', 'break_start'], staleOpenShift: false, eodRequired: true });
+    expect(asSaved({ ...today, scheduledOut: { at: '2026-12-30T16:30:00' } }, '2026-12-30T15:05:00Z', now)).toMatchObject({ allowed: ['in'], lastPunch: { kind: 'out', at: '2026-12-30T16:30:00' }, scheduledOut: null });
+    expect(asSaved({ lastPunch: null, allowed: ['in'], bodExempt: true }, '2026-12-29T15:05:00Z', now).bodRequired).toBe(false);
   });
 });

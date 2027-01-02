@@ -3,6 +3,7 @@ import { replayPendingBods } from './bodQueue';
 import { punchCostCodeFields } from './punchCostCode';
 import { formatDate, formatTime } from './datetime';
 import { NEXT_ALLOWED } from './useTimeStatus';
+import { identityKey } from './offline/identity';
 
 // ── A punch must never be lost ────────────────────────────────────────────────
 // The day-message gate posts to Teams BEFORE the punch (BodModal.send() ->
@@ -32,8 +33,18 @@ import { NEXT_ALLOWED } from './useTimeStatus';
 // sign in - and the punch went with it. Now the punch is HELD on the device
 // from the moment it is committed (holdPunch, before the location wait), a
 // 401 keeps it parked, and the replay after sign-in lands it at the pressed time.
+//
+// A phone locked right after the press freezes this page mid-flight and carries
+// on hours later (01/01/2027: out at 3:30 PM, recorded at 8:00 PM when the app
+// was next opened). Every punch now sends the moment it was pressed, and its
+// age is checked before each try: past the server's window it is never sent as
+// an ordinary punch - which would be stamped with the time it arrives - but
+// goes the way a parked one does, at its own time.
 
 const KEY = 'nexus:pendingPunch';
+// A parked punch is its owner's (the account, and the Act As session when one
+// is on): on a shared tablet the next person never sends it as their own.
+const slot = () => { const who = identityKey(); return who ? `${KEY}:${who}` : KEY; };
 const ATTEMPTS = 3;
 // The server honors clicked_at up to 15 minutes back; stay comfortably inside it.
 const CLICKED_AT_WINDOW_SEC = 14 * 60;
@@ -44,21 +55,29 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
 // One slot, not a queue: while a punch is parked the server's state is still the
 // one BEFORE it, so the only punch the employee can make next is that same one -
-// which is the retry. A second parked punch can't arise.
+// which is the retry. A second parked punch can't arise. (The plain key is where
+// an older build kept it.)
 export function readPending() {
   try {
-    const raw = localStorage.getItem(KEY);
+    const raw = localStorage.getItem(slot()) || localStorage.getItem(KEY);
     const p = raw ? JSON.parse(raw) : null;
     return p && p.kind && p.at ? p : null;
   } catch { return null; }
 }
 export function clearPending() {
-  try { localStorage.removeItem(KEY); } catch { /* private mode - nothing to clear */ }
+  try { localStorage.removeItem(slot()); localStorage.removeItem(KEY); } catch { /* private mode - nothing to clear */ }
+  changed();
 }
 function writePending(entry) {
-  try { localStorage.setItem(KEY, JSON.stringify(entry)); return true; }
-  catch { return false; }   // storage full/blocked: the caller still surfaces the failure
+  try { localStorage.setItem(slot(), JSON.stringify(entry)); } catch { return false; }   // storage full/blocked: the caller still surfaces the failure
+  changed();
+  return true;
 }
+// Whoever draws or retries a saved punch (lib/useParkedPunch.js) hears when one
+// is kept, sent or given up.
+const watchers = new Set();
+export function subscribeParked(fn) { watchers.add(fn); return () => watchers.delete(fn); }
+function changed() { watchers.forEach((fn) => { try { fn(); } catch { /* a surface that went away */ } }); }
 
 // A network error carries no status; a 5xx may or may not have committed. Both
 // are "unknown", which is what makes a retry worth attempting. A 4xx is a real
@@ -70,6 +89,8 @@ const msOf = (at) => Date.parse(`${String(at || '').slice(0, 19)}Z`);
 // The server stamps a punch with its own clock when it cannot credit ours, so
 // the same punch may read a little earlier than the press.
 const SAME_PUNCH_MS = 2 * 60 * 1000;
+// Pressed too long ago for the server to credit it as an ordinary punch.
+const tooOld = (at) => Date.now() - msOf(at) > CLICKED_AT_WINDOW_SEC * 1000;
 const MAX_SHIFT_MS = 16 * 3600 * 1000;   // the server's 16-hour pairing guard (staleOpenShift)
 
 // How far this device's clock runs ahead of the server's (0 when it does not, or
@@ -110,19 +131,31 @@ function placeOf(p, status) {
  * Returns { ok: true, punch, allowed, recovered? }
  *      or { ok: false, error, unreachable?, queued? } - unreachable means the
  *      server never gave an answer, queued means it is parked for replay.
+ * `clickedAt` is the moment the button was pressed (holdPunch hands it over);
+ * it always goes along, so a slow send is still stamped with the press.
  */
 export async function punchDurable({ kind, tzOffsetMin, clickedAt = '', pos = null, extra = null, locationOff = false }) {
+  const pressedAt = clickedAt || utcStamp();
   const body = {
     kind, ...(pos || {}), tz_offset_min: tzOffsetMin,
     ...(!pos && locationOff ? { location_off: true } : {}),   // shows Location Off, not No Location
-    ...(clickedAt ? { clicked_at: clickedAt } : {}),
+    clicked_at: pressedAt,
     // Round Three (11/11/2026): the cost code picked on the Time Clock page, IN punches only.
     ...punchCostCodeFields(kind),
     ...(extra || {}),
   };
-  const pressedAt = clickedAt || utcStamp();
+  // When it was first kept on the phone: the hold's own stamp, never a later
+  // one - the server takes a saved punch only if it was saved when pressed.
+  const held = readPending();
+  const entry = {
+    kind, at: pressedAt, tz_offset_min: tzOffsetMin, ...(pos || {}), ...punchCostCodeFields(kind),
+    queued_at: (held?.kind === kind && held.at === pressedAt && held.queued_at) || utcStamp(),
+  };
   let lastErr = null;
   for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
+    // Before EVERY try: the location wait or a pause between tries may have
+    // been a phone asleep in a pocket.
+    if (tooOld(pressedAt)) return landLate(entry, lastErr);
     try {
       const r = await api.timePunch(body);
       clearPending();
@@ -150,13 +183,30 @@ export async function punchDurable({ kind, tzOffsetMin, clickedAt = '', pos = nu
     const s = await landedPunch(kind, pressedAt);
     if (s) { clearPending(); return { ok: true, punch: s.lastPunch, allowed: s.allowed, recovered: true }; }
   }
-  const queued = writePending({
-    kind, at: pressedAt, tz_offset_min: tzOffsetMin,
-    ...(pos || {}), ...punchCostCodeFields(kind), queued_at: utcStamp(),
-  });
+  const queued = !otherParked(entry) && writePending(entry);
   // `extra` (the shared-PC pair nonce) is deliberately NOT parked: it belongs to
   // this browser's live pairing challenge and is meaningless on a later replay.
   return { ok: false, error: lastErr, unreachable: true, queued };
+}
+
+const otherParked = (entry) => { const p = readPending(); return !!p && (p.kind !== entry.kind || p.at !== entry.at); };
+
+// A punch whose press is past the window goes the way a parked one does: kept
+// with the time it was pressed, then replayed (the offline backfill, marked as
+// such) - in punchDurable's words, so every surface says what became of it.
+async function landLate(entry, lastErr) {
+  // Never over an earlier one that is still owed: that one goes first.
+  if (otherParked(entry) || !writePending(entry)) return { ok: false, error: lastErr || new Error('This punch could not be saved on this device. Add it from your Time Sheet.') };
+  if (replayInFlight) await replayInFlight.catch(() => {});
+  const r = await replayPending();
+  if (!r) {
+    return { ok: false, error: lastErr || new Error('Nexus could not be reached.'), unreachable: true, queued: !!readPending() };
+  }
+  r.told = true;   // the surface that pressed it says it
+  if (r.restored || r.stale) {
+    return { ok: true, punch: r.punch || { kind: entry.kind, at: entry.at }, allowed: NEXT_ALLOWED[entry.kind], recovered: true, late: true };
+  }
+  return { ok: false, error: new Error(replayNotice(r)), requested: !!r.requested };
 }
 
 // Holds still being worked on by THIS page (see holdPunch); the replay leaves
@@ -167,19 +217,22 @@ const liveHolds = new Set();
 /**
  * Keep a committed punch on the device while `run` gets its location and sends
  * it, so nothing that happens meanwhile - a sign-in redirect, a closed tab -
- * can lose it. `run` returns punchDurable's result: a success clears the hold,
+ * can lose it. `run(at)` gets the moment the punch counts from and hands it to
+ * punchDurable: the press, or - when the day-message prompt stood open longer
+ * than the server credits - now, as the server itself would have it. It returns
+ * punchDurable's result: a success clears the hold,
  * an unknown outcome or a 401 re-parks it (with the location), and a refusal
  * or a throw leaves it to be cleared here. A punch already parked is never
  * overwritten: the hold is skipped and `run` goes as before.
  */
 export async function holdPunch({ kind, clickedAt = '', tzOffsetMin }, run) {
-  if (readPending()) return run();
+  const at = clickedAt && !tooOld(clickedAt) ? clickedAt : utcStamp();
+  if (readPending()) return run(at);
   const hold = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   liveHolds.add(hold);
-  const at = clickedAt || utcStamp();
   writePending({ kind, at, tz_offset_min: tzOffsetMin, ...punchCostCodeFields(kind), queued_at: utcStamp(), hold });
   try {
-    return await run();
+    return await run(at);
   } finally {
     liveHolds.delete(hold);
     if (readPending()?.hold === hold) clearPending();
@@ -190,14 +243,32 @@ export async function holdPunch({ kind, clickedAt = '', tzOffsetMin }, run) {
  * Before a day-message prompt opens: a sign-in that expired while the tab sat
  * open is found now, while nothing is typed yet - api.js sends the page to
  * sign in, and the person taps again after. Returns false only then; offline
- * is not signed out (the punch still goes, and parks).
+ * is not signed out (the punch still goes, and parks). Nor is a signal too weak
+ * to answer in a moment: the prompt opens rather than leave the button looking
+ * dead for the best part of a minute (01/01/2027) - the message and the punch
+ * are both kept on the phone.
  */
-export async function signedIn() {
-  try { await api.timeStatus(); return true; }
-  catch (e) { return e?.status !== 401; }
+export const SIGNED_IN_WAIT_MS = 2500;
+export function signedIn() {
+  return Promise.race([
+    api.timeStatus().then(() => true, (e) => e?.status !== 401),
+    sleep(SIGNED_IN_WAIT_MS).then(() => true),
+  ]);
+}
+
+/** The punch saved on this phone and not sent yet, or null (one this page is
+ *  sending right now is not waiting on anybody). */
+export function parkedPunch() {
+  const p = readPending();
+  return p && !(p.hold && liveHolds.has(p.hold)) ? p : null;
 }
 
 const NAME = { in: 'clock-in', out: 'clock-out', break_start: 'break start', break_end: 'break end' };
+const RETRY = { in: 'Retry Punch In', out: 'Retry Punch Out', break_start: 'Retry Start Break', break_end: 'Retry End Break' };
+/** The button that sends a parked punch again names it. */
+export const retryLabel = (kind) => RETRY[kind] || 'Retry Punch';
+/** "Your clock-in at 7:02 AM is saved on this phone and goes in when there is signal." */
+export const parkedText = (p) => (p?.needs ? `Your ${NAME[p.kind] || 'punch'} at ${formatTime(`${p.at}Z`)} is saved on this phone. It needs your ${p.needs === 'bod' ? 'Beginning' : 'End'} of Day message before it can go in.` : p ? `Your ${NAME[p.kind] || 'punch'} at ${formatTime(`${p.at}Z`)} is saved on this phone and goes in at that time when there is signal.` : '');
 
 /** What a finished replay means for the person who made the punch; '' = nothing to say. */
 export function replayNotice(r) {
@@ -232,6 +303,9 @@ async function _replayPending() {
   if (!p || (p.hold && liveHolds.has(p.hold))) return null;   // nothing, or this page is still sending it
   let status;
   try { status = await api.timeStatus(); } catch { return null; }   // still offline - keep it parked
+  // Another tab may have sent it while this one asked.
+  const now = readPending();
+  if (!now || now.at !== p.at || now.kind !== p.kind) return null;
   const place = placeOf(p, status);
   if (place.recorded) { clearPending(); return { dropped: true, entry: p, stale: true }; }
   const isNext = Array.isArray(status?.allowed) && status.allowed.includes(p.kind) && !place.late;
@@ -278,9 +352,10 @@ async function _replayPending() {
   } catch (e) {
     if (isUnknownOutcome(e)) { writePending(p); return null; }   // unreachable again - next load
     // The server wants the day message first (Oct 16: BOD / EOD are policy,
-    // checked server-side). The punch did NOT land - keep it parked; the
-    // next attempt replays the parked message first and the gate reopens.
-    if (e.status === 409 && ['bod_required', 'eod_required'].includes(e.detail?.code)) { writePending(p); return null; }
+    // checked server-side). The punch did NOT land - keep it parked, saying
+    // which message it waits for (`needs`: 'bod' | 'eod'): the button asks for
+    // that one, and the punch then goes in at its own time.
+    if (e.status === 409 && ['bod_required', 'eod_required'].includes(e.detail?.code)) { writePending({ ...p, needs: e.detail.code.slice(0, 3) }); return null; }
     // A 409 here means it landed after all (the retry raced its own first send),
     // or the sequence moved on: either way it is no longer ours to carry.
     // One with a code is a reason (a shift left open, a clock-out scheduled), not a match.

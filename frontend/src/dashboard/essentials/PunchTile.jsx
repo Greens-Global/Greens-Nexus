@@ -16,7 +16,7 @@ const ACTION_ICON = { in: Play, out: LogOut, break_start: Coffee, break_end: Pla
 const ACTION_COLOR = { in: 'green', out: 'red', break_start: 'orange', break_end: 'green' };
 
 export default function PunchTile({ row }) {
-  const { status, vm, busy, busyLabel, note, act, modals } = usePunchClock();
+  const { status, vm, busy, busyLabel, note, saved, act, modals } = usePunchClock();
   const go = () => navigate('timeclock', 'overview');
 
   if (vm.exempt) {
@@ -36,6 +36,7 @@ export default function PunchTile({ row }) {
   // day stands - clocked in since when with today's hours, on break since
   // when, or when the last shift ended.
   const sub = note ? (note.short || note.text)
+    : saved ? saved
     : vm.state === 'in' ? `Clocked in ${vm.sinceLabel} · ${fmtH(vm.todayMin)} today`
     : vm.state === 'break' ? `On break ${vm.sinceLabel}`
     : vm.lastOutLabel;
@@ -60,7 +61,7 @@ export default function PunchTile({ row }) {
 // the status loads, the Time Clock itself for an exempt person or a failed
 // status - never nothing.
 export function PunchIcon({ className = 'qa-icon', onNote }) {
-  const { status, vm, busy, busyLabel, note, act, modals } = usePunchClock();
+  const { status, vm, busy, busyLabel, note, saved, act, modals } = usePunchClock();
   // Once per note, whatever the caller passes as onNote (an inline closure
   // would otherwise re-push the same note on every parent render).
   const onNoteRef = useRef(onNote); onNoteRef.current = onNote;
@@ -71,7 +72,7 @@ export function PunchIcon({ className = 'qa-icon', onNote }) {
   const color = next ? (ACTION_COLOR[next.kind] || 'green') : 'green';
   const label = !status ? 'Punch Clock' : vm.exempt ? 'Time Clock' : !next ? 'Open Time Clock'
     : (busyLabel(next.kind) || next.label);
-  const detail = !status ? 'Loading…' : vm.state === 'in' ? `Clocked in ${vm.sinceLabel} · ${fmtH(vm.todayMin)} today`
+  const detail = !status ? 'Loading…' : saved ? saved : vm.state === 'in' ? `Clocked in ${vm.sinceLabel} · ${fmtH(vm.todayMin)} today`
     : vm.state === 'break' ? `On break ${vm.sinceLabel}` : vm.lastOutLabel;
   return (
     <>

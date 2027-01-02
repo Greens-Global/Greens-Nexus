@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { KeyRound, Mail, MessageCircle, Copy, Check, ExternalLink, Lock, AlertTriangle, Clock } from 'lucide-react';
 import { fetchVaultShare, sendVaultShareCode, verifyVaultShare } from '../api';
 import { formatDateTime } from '../lib/datetime';
+import { copyText } from '../lib/copyText';
+import { forgetCodeSent, recallCodeSent, rememberCodeSent } from '../lib/codeSent';
 import { Spinner } from '../components/AsyncState';
 
 // ── A login shared with someone OUTSIDE Nexus - /vault-share/{token} ───────
@@ -24,7 +26,7 @@ function Field({ label, value, secret = false, href = '' }) {
   const [done, setDone] = useState(false);
   const [show, setShow] = useState(false);
   async function copy() {
-    try { await navigator.clipboard.writeText(value); setDone(true); setTimeout(() => setDone(false), 1500); } catch { /* the field still shows it */ }
+    if (await copyText(value)) { setDone(true); setTimeout(() => setDone(false), 1500); } else setShow(true);   // refused: on screen to copy by hand
   }
   if (!value) return null;
   return (
@@ -41,6 +43,10 @@ function Field({ label, value, secret = false, href = '' }) {
   );
 }
 
+// Names this share in the tab's own storage - never by its link, which is the key to it.
+const shareKey = (info) => `vault:${info?.until || 0}:${info?.email || ''}`;
+const keptCode = (info) => { const k = recallCodeSent(shareKey(info)); return k ? { challengeId: '', target: k.to } : null; };
+
 export default function PublicVaultShare({ token }) {
   const [info, setInfo] = useState(null);       // { state, name, company, sharedBy, until, email, sms }
   const [error, setError] = useState('');
@@ -53,7 +59,7 @@ export default function PublicVaultShare({ token }) {
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
-    fetchVaultShare(token).then(setInfo).catch((e) => setError(e.message || 'This link is not valid.'));
+    fetchVaultShare(token).then((d) => { setInfo(d); setSent((s) => s || keptCode(d)); }).catch((e) => setError(e.message || 'This link is not valid.'));
   }, [token]);
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000);
@@ -65,14 +71,14 @@ export default function PublicVaultShare({ token }) {
 
   async function getCode() {
     setBusy(true); setError('');
-    try { setSent(await sendVaultShareCode(token, channel)); setCode(''); }
+    try { const got = await sendVaultShareCode(token, channel); setSent(got); setCode(''); rememberCodeSent(shareKey(info), { channel, to: got.target }); }
     catch (e) { setError(e.message || 'Could not send the code.'); }
     setBusy(false);
   }
   async function authenticate() {
     if (code.length !== 6) return;
     setBusy(true); setError('');
-    try { setDetails(await verifyVaultShare(token, sent.challengeId, code)); }
+    try { setDetails(await verifyVaultShare(token, sent.challengeId || '', code)); forgetCodeSent(shareKey(info)); }
     catch (e) { setError(e.message || 'That code did not work.'); }
     setBusy(false);
   }
@@ -118,15 +124,19 @@ export default function PublicVaultShare({ token }) {
           <div style={{ marginTop: 14, display: 'flex', justifyContent: 'flex-end' }}>
             <button type="button" style={{ ...btn, opacity: busy || (channel === 'sms' && !consent) ? 0.6 : 1 }} disabled={busy || (channel === 'sms' && !consent)} onClick={getCode}>{busy ? 'Sending…' : 'Get Code'}</button>
           </div>
+          <div style={{ textAlign: 'right' }}>
+            <button type="button" style={{ background: 'none', border: 'none', padding: '12px 0 0', fontSize: 13, fontWeight: 600, color: muted, textDecoration: 'underline', cursor: 'pointer', fontFamily: 'Inter,sans-serif' }}
+              onClick={() => { setSent({ challengeId: '', target: '' }); setError(''); }}>I Already Have a Code</button>
+          </div>
         </>)}
 
         {info && !ended && !shown && sent && (<>
-          <p style={{ fontSize: 14, color: ink, margin: '0 0 8px' }}>We sent a 6-digit code to <b>{sent.target}</b>. It works for 10 minutes.</p>
+          <p style={{ fontSize: 14, color: ink, margin: '0 0 8px' }}>{sent.target ? <>We sent a 6-digit code to <b>{sent.target}</b>. It works for 10 minutes.</> : 'Enter the 6-digit code we last sent you. A code works for 10 minutes.'}</p>
           {sent.devCode && <p style={{ fontSize: 12, color: '#92400e', background: '#fef3c7', padding: '6px 10px', borderRadius: 8 }}>Local test: the code is {sent.devCode}.</p>}
           <input style={input} inputMode="numeric" autoComplete="one-time-code" placeholder="000000" autoFocus aria-label="One-time code"
             value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} onKeyDown={(e) => { if (e.key === 'Enter') authenticate(); }} />
           <div style={{ marginTop: 14, display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-            <button type="button" style={ghost} onClick={() => { setSent(null); setError(''); }}>Back</button>
+            <button type="button" style={ghost} onClick={() => { setSent(null); setError(''); forgetCodeSent(shareKey(info)); }}>Back</button>
             <button type="button" style={{ ...btn, opacity: busy || code.length !== 6 ? 0.6 : 1 }} disabled={busy || code.length !== 6} onClick={authenticate}>{busy ? 'Checking…' : 'Authenticate'}</button>
           </div>
         </>)}

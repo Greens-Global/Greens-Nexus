@@ -9,7 +9,7 @@ const cred = { id: 'c1', name: 'GoDaddy', url: 'https://dcc.godaddy.com/x', brea
 
 describe('ChangePassword', () => {
   it('copies through the vault clipboard, opens the site and saves only on Save', async () => {
-    const clip = vi.fn();
+    const clip = vi.fn((_text, _key, then) => then?.());
     const onSave = vi.fn().mockResolvedValue(undefined);
     const onClose = vi.fn();
     const open = vi.spyOn(window, 'open').mockImplementation(() => null);
@@ -20,7 +20,7 @@ describe('ChangePassword', () => {
     const pw = document.querySelector('[data-new-password]').textContent;
     expect(pw.length).toBeGreaterThanOrEqual(16);
     fireEvent.click(screen.getByRole('button', { name: /^Copy$/ }));
-    expect(clip).toHaveBeenCalledWith(pw, 'change:c1');                              // wiped after 30 seconds like every copy
+    expect(clip).toHaveBeenCalledWith(pw, 'change:c1', expect.any(Function), { what: 'The new password' });                              // wiped after 30 seconds like every copy
     fireEvent.click(screen.getByRole('button', { name: /Open dcc\.godaddy\.com/ }));
     expect(open).toHaveBeenCalledWith(cred.url, '_blank', 'noopener,noreferrer');
     expect(onSave).not.toHaveBeenCalled();
@@ -31,14 +31,14 @@ describe('ChangePassword', () => {
 
   it('a refused save stays open with the reason and the same password', async () => {
     const onSave = vi.fn().mockRejectedValue(new Error("That is the password it has now."));
-    render(<ChangePassword cred={cred} clip={vi.fn()} onSave={onSave} onClose={vi.fn()} />);
+    render(<ChangePassword cred={cred} clip={vi.fn((_text, _key, then) => then?.())} onSave={onSave} onClose={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: 'Yes, Save New Password' }));
     expect((await screen.findByRole('alert')).textContent).toMatch(/password it has now/);
   });
 
   it('closing after a copy asks first, so a password the site took is not lost', async () => {
     const onClose = vi.fn();
-    render(<><DialogHost /><ChangePassword cred={cred} clip={vi.fn()} onSave={vi.fn()} onClose={onClose} /></>);
+    render(<><DialogHost /><ChangePassword cred={cred} clip={vi.fn((_text, _key, then) => then?.())} onSave={vi.fn()} onClose={onClose} /></>);
     fireEvent.click(screen.getByRole('button', { name: 'Not Now' }));
     expect(onClose).toHaveBeenCalledTimes(1);                                        // nothing copied: it just closes
     fireEvent.click(screen.getByRole('button', { name: /^Copy$/ }));

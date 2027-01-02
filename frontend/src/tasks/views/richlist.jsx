@@ -25,7 +25,8 @@ import { NX, FONT, btn, input as inputStyle, PRIORITY_META, PRIORITY_ORDER, STAT
 import { useTableColumns, useTableSetting, ColResizer, nextSort, ResetColumnsButton } from '../tableCols';
 import { selectionAfterClick, selectionAfterArrow } from '../rowSelection';
 import { LabelPill, LabelStrip, labelKey, mergeLabels, useLabelColors } from '../labels';
-import { Avatar, useClickOutside, DateField, TaskCountBadges, SearchSelect, UnassignedAvatar, localTodayISO, useIsMobile, EmptyMark, ExternalTag } from '../components';
+import { Avatar, useClickOutside, DateField, TaskCountBadges, SearchSelect, UnassignedAvatar, localTodayISO, useIsMobile, useTouchUi, EmptyMark, ExternalTag } from '../components';
+import { readVisualViewport } from '../../lib/useVisualViewport';
 import { FormulaValue, FormulaFieldModal } from '../FormulaColumn';
 import { formulaEngineFor, fieldNameProblem } from '../formula';
 import { totalKind, aggsFor, aggLabel, totalFor, formatTotal, useColumnTotals } from '../totals';
@@ -131,11 +132,17 @@ const ROW_BATCH = 60;
 // an ancestor that might clip or scroll.
 const PANEL_MARGIN = 8;   // breathing room between a panel and the window edge
 
+// Above the phone's Filter & Sort sheet (4000), where the Hide and + Column
+// menus open from too: at 200 they opened behind it (01/01/2027). The layer
+// every other Tasks menu has (components.jsx SelectMenu).
+const PANEL_Z = 5000;
+
 // See rootZoom in lib/utils: <html> carries a CSS zoom, so a rect measured in
 // the outer space must be divided by it before being written as a CSS length.
 
 function PortalDropdown({ anchorRef, panelRef, align = 'left', width, bare = false, children }) {
   const [pos, setPos] = useState(null);
+  const touch = useTouchUi();
   useLayoutEffect(() => {
     const el = anchorRef.current;
     if (!el) return;
@@ -153,18 +160,22 @@ function PortalDropdown({ anchorRef, panelRef, align = 'left', width, bare = fal
       const w = pr?.width || (width || 168) * z;
       const h = pr?.height || 0;
       const gap = 4 * z;
+      // A touch screen: what can be seen, above the keyboard.
+      const v = touch ? readVisualViewport() : null;
+      const seenTop = v ? v.top : 0, seenBottom = v ? v.top + v.height - (v.clear || 0) : window.innerHeight;
       let left = align === 'right' ? r.right - w : r.left;
       left = Math.max(PANEL_MARGIN, Math.min(left, window.innerWidth - w - PANEL_MARGIN));
       let top = r.bottom + gap;
-      if (h && top + h > window.innerHeight - PANEL_MARGIN) {
+      if (h && top + h > seenBottom - PANEL_MARGIN) {
         // Flip above the anchor when there's room, else sit against the bottom.
         const above = r.top - gap - h;
-        top = above >= PANEL_MARGIN ? above : Math.max(PANEL_MARGIN, window.innerHeight - h - PANEL_MARGIN);
+        top = above >= seenTop + PANEL_MARGIN ? above : Math.max(seenTop + PANEL_MARGIN, seenBottom - h - PANEL_MARGIN);
       }
       // Back into the inner space, which is what a CSS length on this element means.
       // maxWidth is a CSS length on this element, so it belongs in the inner
       // space as well - `calc(100vw - …)` would be off by the same factor.
-      setPos({ top: top / z, left: left / z, maxWidth: (window.innerWidth - PANEL_MARGIN * 2) / z });
+      setPos({ top: top / z, left: left / z, maxWidth: (window.innerWidth - PANEL_MARGIN * 2) / z,
+        ...(v ? { maxHeight: (seenBottom - seenTop - PANEL_MARGIN * 2) / z, overflowY: 'auto' } : null) });
     };
     place();
     // The first pass runs before the portal exists, so the panel has no real
@@ -176,16 +187,21 @@ function PortalDropdown({ anchorRef, panelRef, align = 'left', width, bare = fal
     // not just the window's.
     window.addEventListener('scroll', place, true);
     window.addEventListener('resize', place);
+    const vv = touch ? window.visualViewport : null;   // the keyboard resizes only this
+    vv?.addEventListener('resize', place);
+    vv?.addEventListener('scroll', place);
     return () => {
       cancelAnimationFrame(id);
+      vv?.removeEventListener('resize', place);
+      vv?.removeEventListener('scroll', place);
       window.removeEventListener('scroll', place, true);
       window.removeEventListener('resize', place);
     };
-  }, [anchorRef, panelRef, align, width]);
+  }, [anchorRef, panelRef, align, width, touch]);
   if (!pos) return null;
   return createPortal(
     <div ref={panelRef} onClick={(e) => e.stopPropagation()} style={{
-      position: 'fixed', top: pos.top, left: pos.left, width, zIndex: 200, maxWidth: pos.maxWidth,
+      position: 'fixed', top: pos.top, left: pos.left, width, zIndex: PANEL_Z, maxWidth: pos.maxWidth, maxHeight: pos.maxHeight, overflowY: pos.overflowY,
       ...(bare ? {} : {
         background: NX.surface, border: `1px solid ${NX.border}`, borderRadius: 10,
         boxShadow: '0 12px 32px rgba(0,0,0,0.16)',

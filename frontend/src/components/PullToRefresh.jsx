@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
+import { hasUnsavedWork } from '../lib/dialogGuard';
 
 const ARM_AT = 70; // indicator travel (px) that arms the refresh
 
@@ -14,10 +15,30 @@ function scrolledAbove(el) {
   return false;
 }
 
+// A surface the finger draws on or pans (the org chart, a signature box, a
+// board) says so with touch-action: none. The listeners here are on the window
+// and passive, so they hear that drag too - and a stroke downward is not a pull.
+function ownsTheDrag(el) {
+  for (let n = el; n && n !== document.body && n.nodeType === 1; n = n.parentElement) {
+    if (/^(none|pan-x|pinch-zoom)$/.test(getComputedStyle(n).touchAction || '')) return true;
+  }
+  return false;
+}
+
+// Someone is typing: a drag then is the text moving, or the keyboard going away.
+function isTyping() {
+  const a = document.activeElement;
+  return !!a && (a.isContentEditable || a.matches?.('textarea, select, input:not([type="checkbox"]):not([type="radio"]):not([type="button"])'));
+}
+
 // Phone-only pull-to-refresh. Reloads the page - the URL mirrors view/sub so
-// the user lands back on the same screen with completely fresh data. Ignores
-// gestures that start inside dialogs/drawers or while one is open, and never
-// preventDefaults (listeners are passive), so native scrolling is untouched.
+// the user lands back on the same screen with completely fresh data. Only a
+// drag that starts on the page itself counts: every sheet, drawer and menu
+// stands outside .main-content (an open task had no role="dialog" and did not
+// lock the page, so a drag in it reloaded Nexus under what was being typed -
+// 01/01/2027). It also stands down while work is unsaved or a field has the
+// keyboard, and never preventDefaults (listeners are passive), so native
+// scrolling is untouched.
 export default function PullToRefresh() {
   const [pull, setPull] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -31,7 +52,9 @@ export default function PullToRefresh() {
       if (!window.matchMedia('(max-width: 900px)').matches) return;
       if (window.scrollY > 0 || document.body.style.overflow === 'hidden') return;
       if (e.target.closest('[role="dialog"], .cart-drawer, .notif-drawer, .mobile-menu, .mobile-submenu, .gs-overlay, .swipe-row')) return;
-      if (scrolledAbove(e.target)) return;
+      if (!e.target.closest('.main-content')) return;
+      if (scrolledAbove(e.target) || ownsTheDrag(e.target)) return;
+      if (isTyping() || hasUnsavedWork()) return;
       gesture.current = { x: e.touches[0].clientX, y: e.touches[0].clientY, locked: null };
     };
 

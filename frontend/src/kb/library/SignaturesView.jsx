@@ -10,6 +10,7 @@ import { useTrailCrumbs } from '../../components/PageTrail';
 import { goKb, fmtDate, fmtDateTime } from '../lib';
 import { formatDateTime } from '../../lib/datetime';
 import { toCsv } from '../../operations/csv';
+import SideScroll from '../../ui/SideScroll';
 
 // Byte order mark: makes Excel read the file as UTF-8 (names with accents).
 const BOM = String.fromCharCode(0xFEFF);
@@ -68,7 +69,7 @@ export default function SignaturesView({ id }) {
             <section className="kb-card kb-main">
               <h3 className="kb-h3">Not Signed</h3>
               {data.unsigned.length === 0 && <div className="kb-empty">Everyone has signed v{data.version}.</div>}
-              <table className="kb-table"><thead><tr><th>Person</th><th>Department</th><th>Due</th>{viaSign && <th>Nexus Sign</th>}<th>Signed Before</th><th /></tr></thead><tbody>
+              <SideScroll><table className="kb-table"><thead><tr><th>Person</th><th>Department</th><th>Due</th>{viaSign && <th>Nexus Sign</th>}<th>Signed Before</th><th /></tr></thead><tbody>
                 {data.unsigned.map((u) => (
                   <tr key={u.email}>
                     <td><span style={{ display: 'flex', alignItems: 'center', gap: 8 }}><Av name={u.name} email={u.email} size={24} />{u.name}</span></td>
@@ -79,7 +80,7 @@ export default function SignaturesView({ id }) {
                     <td><button type="button" className="kb-btn sm" disabled={viaSign && u.envelope === 'pending'} onClick={() => nudge([u.email])}><Bell />{viaSign ? 'Resend' : 'Nudge'}</button></td>
                   </tr>
                 ))}
-              </tbody></table>
+              </tbody></table></SideScroll>
             </section>
             <section className="kb-card kb-rail">
               <h3 className="kb-h3">Signed v{data.version}</h3>

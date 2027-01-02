@@ -10,7 +10,7 @@ vi.mock('../api', () => ({ api: apiMock }));
 vi.mock('@azure/msal-react', () => ({ useMsal: () => ({ accounts: [{ name: 'Charmi Patel', username: 'charmi@greensglobal.com' }] }) }));
 vi.mock('../contexts/RoleContext', () => ({ useRole: () => ({ can: () => false, actingAs: null, myEmail: 'charmi@greensglobal.com' }) }));
 vi.mock('../contexts/NotificationContext.jsx', () => ({ useNotifications: () => ({ openPanel: vi.fn() }) }));
-vi.mock('../lib/useTimeStatus', () => ({ useTimeStatus: () => ({ status: null, reload: vi.fn() }) }));
+vi.mock('../lib/useTimeStatus', () => ({ useTimeStatus: () => ({ status: null, reload: vi.fn() }), savedLine: () => '' }));
 vi.mock('./QuickActionModals.jsx', () => ({ default: () => null }));
 
 import { myTasksFootnote, MY_TASKS_RULE } from './myTasksCount';

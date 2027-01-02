@@ -14,6 +14,7 @@ import {
 } from './compensationModel';
 import SidePanel from './SidePanel';
 import LinesPanel from './LinesPanel';
+import SideScroll from '../../ui/SideScroll';
 
 // The side panels of Accounting > Reporting > Employee Compensation: the
 // ledger lines behind a figure, the days behind a person's hours and Intacct's
@@ -97,7 +98,7 @@ export function StatementPanel({ panel, curLabel, priorLabel, onClose, onLines, 
   const print = async () => {
     setPrinting(true);
     setPrintError('');
-    try { printPdf(await linesFile(table(), 'pdf')); } catch (e) { setPrintError(e?.message || 'Could not build the page to print.'); } finally { setPrinting(false); }
+    try { await printPdf(() => linesFile(table(), 'pdf')); } catch (e) { setPrintError(e?.message || 'Could not build the page to print.'); } finally { setPrinting(false); }
   };
   const caption = [subject.companyName, subject.department, subject.title].filter(Boolean).join(' · ') || (subject.people > 1 ? `${subject.people} people` : '');
   const cell = (r, period) => {
@@ -191,13 +192,13 @@ export function PayAndTenure({ pay, meta, offLedger }) {
     <section aria-label="Pay and Tenure" data-testid="comp-pay-tenure" style={{ display: 'grid', gap: 10 }}>
       <div>
         <h4 style={{ margin: '0 0 2px', fontSize: 13 }}>Pay and Tenure</h4>
-        <table style={{ borderCollapse: 'collapse', width: '100%' }}>
+        <SideScroll><table style={{ borderCollapse: 'collapse', width: '100%' }}>
           <tbody>
             {facts.map(([k, v]) => (
               <tr key={k}><th scope="row" style={{ ...line, textAlign: 'left', fontWeight: 400, color: 'var(--text-secondary)', width: 150 }}>{k}</th><td style={line}>{v}</td></tr>
             ))}
           </tbody>
-        </table>
+        </table></SideScroll>
         {offLedger && <p style={{ ...muted, margin: '6px 0 0', color: 'var(--warn-fg)' }}>Nothing on the ledger carries this person in these months, so every amount below is zero.</p>}
       </div>
       <div>
@@ -214,7 +215,7 @@ export function PayHistory({ pay, meta }) {
   return (
     <>
       {history.length ? (
-        <table aria-label="Pay History" style={{ borderCollapse: 'collapse', width: '100%' }}>
+        <SideScroll><table aria-label="Pay History" style={{ borderCollapse: 'collapse', width: '100%' }}>
           <thead>
             <tr><th style={th}>Effective</th><th style={thNum}>Rate</th><th style={th}>Change</th><th style={th}>Entered By</th></tr>
           </thead>
@@ -228,7 +229,7 @@ export function PayHistory({ pay, meta }) {
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></SideScroll>
       ) : <p style={{ ...muted, margin: 0 }}>No pay rate is set for this person in People &gt; Pay &amp; Benefits.</p>}
       <p style={{ ...muted, margin: '6px 0 0' }}>
         A change shows from the day it was first recorded in Nexus{pay?.historyFrom ? ` - for this person the earliest took effect ${formatDate(pay.historyFrom)}` : meta?.historyFrom ? ` - across the company the earliest took effect ${formatDate(meta.historyFrom)}` : ''}; pay before that is not here.

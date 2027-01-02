@@ -34,6 +34,7 @@ import { PdfDoc } from './esign/PdfDoc';
 import { rcolor, SIGN_GREEN } from './esign/signerColors';
 import useSignProgress from './esign/useSignProgress';
 import { trimInk } from './esign/trimInk';
+import { SIG_FONTS, fontReady } from './esign/signFonts';
 import EnvelopeDocument from './esign/EnvelopeDocument';
 import SendManyPanel from './esign/SendManyPanel';
 import { suggestFromPdf, fieldsFor, linesNamed } from './esign/suggestFields';
@@ -42,6 +43,10 @@ import usePinchZoom from './esign/usePinchZoom';
 import { kindOf, personOk, titleFor } from './esign/sendMany';
 import { SORTS, sortRequests, stateLine, signedCount, signersOf, requestsCsv, downloadCsv } from './esign/sentRequests';
 import { openRecord } from '../lib/recordKinds';
+import { openFile, openTabNow } from '../lib/openFile';
+import { copyText } from '../lib/copyText';
+import { forgetCodeSent, recallCodeSent, rememberCodeSent } from '../lib/codeSent';
+import { isTouchScreen } from '../lib/touch';
 
 // ── HR Section C - Native E-Sign (DocuSign-style UX) ──────────────────────────
 // Send wizard (Document → Recipients → Fields → Review) with color-coded
@@ -122,9 +127,11 @@ const MERGE_LABEL = Object.fromEntries(MERGE_FIELDS);
 const UPLOAD_ACCEPT = '.pdf,.png,.jpg,.jpeg,.webp,.heic,.heif,.tif,.tiff';
 
 // The signature canvas's LOGICAL size - what gets exported as the PNG and
-// stamped into the document, independent of how wide the modal renders. Both
-// axes scale together: growing only the width would stretch every new
-// signature against the field box it lands in.
+// stamped into the document. A drawn signature keeps the height and takes the
+// width of the box it is drawn in (fitPad), so both axes always scale
+// together: a fixed 660 across a 350px phone stored every signature 1.9 times
+// too wide (phone review, 01/01/2027). 660 is the typed signature's width and
+// the most a drawn one is stored at (SIG_W * 3 pixels).
 const SIG_W = 660;
 const SIG_H = 216;
 const SIG_INK = '#111827';
@@ -172,8 +179,6 @@ function useArrival(loaded) {
 }
 const riseClass = (on) => (on ? 'nx-rise' : undefined);
 const riseStyle = (on, i) => (on ? { '--i': Math.min(i, 5) } : null);
-
-const SIG_FONTS = ['"Segoe Script"', '"Brush Script MT"', '"Lucida Handwriting"'];
 
 // A field's label: weight, not an uppercase eyebrow (Neil, 11/17/2026).
 const FL = { fontSize: 12, fontWeight: 600, color: 'var(--ink)', display: 'block', marginBottom: 6 };
@@ -440,6 +445,7 @@ export function SignaturePad({ name = '', onAdopt, onClose, zIndex = 1400 }) {
   const [typed, setTyped] = useState(name);
   const [font, setFont] = useState(0);
   const [hasInk, setHasInk] = useState(false);
+  const [adopting, setAdopting] = useState(false);
   const canvasRef = useRef(null);
   const strokes = useRef([]);
   const drawing = useRef(false);
@@ -468,20 +474,42 @@ export function SignaturePad({ name = '', onAdopt, onClose, zIndex = 1400 }) {
     ctx.lineTo(last.x, last.y);
     ctx.stroke();
   }
+  // The pad in its own units: SIG_H tall and as wide as the box on screen is
+  // in proportion, so a stroke is stored in the shape it was drawn.
+  const pad = useRef({ w: SIG_W, h: SIG_H });
+  function boxOfPad() {
+    const c = canvasRef.current;
+    return c?.clientWidth && c?.clientHeight ? { w: SIG_H * c.clientWidth / c.clientHeight, h: SIG_H } : { w: SIG_W, h: SIG_H };
+  }
   // A canvas the size of the pad in device pixels, drawing in pad units.
   function sizeLayer(c) {
-    const scale = window.devicePixelRatio || 1;
-    c.width = SIG_W * scale; c.height = SIG_H * scale;
+    const { w, h } = pad.current;
+    const scale = Math.min(window.devicePixelRatio || 1, (SIG_W * 3) / w);
+    c.width = Math.round(w * scale); c.height = Math.round(h * scale);
     const ctx = c.getContext('2d');
-    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    ctx.setTransform(c.width / w, 0, 0, c.height / h, 0, 0);
     pen(ctx);
     return ctx;
+  }
+  // The box changed (a rotated phone, a resized window): the pad follows it,
+  // and ink that would fall off a narrower one is drawn smaller, never squeezed.
+  function fitPad() {
+    const c = canvasRef.current;
+    if (!c) return;
+    const next = boxOfPad();
+    const k = next.w / pad.current.w;
+    if (k < 1) for (const st of strokes.current) for (const p of st) { p.x *= k; p.y *= k; }
+    pad.current = next;
+    sizeLayer(c);
+    ink.current.base = ink.current.base || document.createElement('canvas');
+    sizeLayer(ink.current.base);
+    redraw();
   }
   // The finished strokes onto the layer (all but the one in progress).
   function paintBase(list) {
     const base = ink.current.base; if (!base) return;
     const ctx = base.getContext('2d');
-    ctx.clearRect(0, 0, SIG_W, SIG_H);
+    ctx.clearRect(0, 0, pad.current.w, pad.current.h);
     pen(ctx);
     for (const st of list) paintStroke(ctx, st);
   }
@@ -490,8 +518,8 @@ export function SignaturePad({ name = '', onAdopt, onClose, zIndex = 1400 }) {
     const c = canvasRef.current; const base = ink.current.base;
     if (!c || !base) return;
     const ctx = c.getContext('2d');
-    ctx.clearRect(0, 0, SIG_W, SIG_H);
-    ctx.drawImage(base, 0, 0, SIG_W, SIG_H);
+    ctx.clearRect(0, 0, pad.current.w, pad.current.h);
+    ctx.drawImage(base, 0, 0, pad.current.w, pad.current.h);
     if (active) { pen(ctx); paintStroke(ctx, active); }
   }
   function redraw() {
@@ -506,15 +534,16 @@ export function SignaturePad({ name = '', onAdopt, onClose, zIndex = 1400 }) {
 
   useEffect(() => {
     const c = canvasRef.current;
-    if (!c) return;
-    sizeLayer(c);
-    ink.current.base = ink.current.base || document.createElement('canvas');
-    sizeLayer(ink.current.base);
-    redraw();
-    // redraw reads only refs and a state setter, so a new copy each render changes nothing.
+    if (!c) return undefined;
+    fitPad();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(() => { if (Math.abs(boxOfPad().w - pad.current.w) > 1) fitPad(); });
+    ro.observe(c);
+    return () => ro.disconnect();
+    // fitPad reads only refs and a state setter, so a new copy each render changes nothing.
   }, [tab]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const pos = (e, r) => ({ x: (e.clientX - r.left) * (SIG_W / r.width), y: (e.clientY - r.top) * (SIG_H / r.height) });
+  const pos = (e, r) => ({ x: (e.clientX - r.left) * (pad.current.w / r.width), y: (e.clientY - r.top) * (pad.current.h / r.height) });
   const down = (e) => {
     const st = ink.current;
     st.rect = canvasRef.current.getBoundingClientRect();
@@ -546,12 +575,15 @@ export function SignaturePad({ name = '', onAdopt, onClose, zIndex = 1400 }) {
   };
   useEffect(() => () => { if (ink.current.raf) cancelAnimationFrame(ink.current.raf); }, []);
 
-  function adopt() {
+  async function adopt() {
     if (tab === 'draw') {
       if (!strokes.current.length) return;
       onAdopt({ kind: 'drawn', data: trimInk(canvasRef.current).toDataURL('image/png') });
     } else {
-      if (!typed.trim()) return;
+      if (!typed.trim() || adopting) return;
+      setAdopting(true);                     // one signature, however often it is pressed meanwhile
+      await fontReady(SIG_FONTS[font], typed.trim());
+      setAdopting(false);
       // Typed signatures render the chosen style to a PNG so the sealed PDF
       // shows exactly what the signer adopted (not a generic oblique).
       const c = document.createElement('canvas');
@@ -563,9 +595,9 @@ export function SignaturePad({ name = '', onAdopt, onClose, zIndex = 1400 }) {
       ctx.font = `52px ${SIG_FONTS[font]}, cursive`;
       // A long name is made smaller, never cut off or wrapped.
       const wide = ctx.measureText(typed.trim()).width;
-      if (wide > SIG_W - 40) ctx.font = `${Math.floor(52 * (SIG_W - 40) / wide)}px ${SIG_FONTS[font]}, cursive`;
+      if (wide > SIG_W - 60) ctx.font = `${Math.floor(52 * (SIG_W - 60) / wide)}px ${SIG_FONTS[font]}, cursive`;
       ctx.textBaseline = 'middle';
-      ctx.fillText(typed.trim(), 12, 70);
+      ctx.fillText(typed.trim(), 30, 80);   // room for the first letter's flourish
       onAdopt({ kind: 'drawn', data: trimInk(c).toDataURL('image/png'), typedName: typed.trim() });
     }
   }
@@ -602,7 +634,7 @@ export function SignaturePad({ name = '', onAdopt, onClose, zIndex = 1400 }) {
           <span style={{ fontSize: 11, color: 'var(--muted)', flex: '1 1 240px' }}>By adopting, you agree this is the electronic equivalent of your handwritten signature.</span>
           <div style={{ display: 'flex', gap: 10 }}>
             <button className="secondary-btn" onClick={() => close()}>Cancel</button>
-            <button className="primary-btn" onClick={adopt} disabled={!canAdopt}
+            <button className="primary-btn" onClick={adopt} disabled={!canAdopt || adopting}
               style={{ ...SIGN_GREEN, display: 'inline-flex', alignItems: 'center', gap: 6, opacity: canAdopt ? 1 : 0.55 }}>
               <CheckCircle size={14} /> Adopt &amp; Sign
             </button>
@@ -632,7 +664,7 @@ export function SignaturePad({ name = '', onAdopt, onClose, zIndex = 1400 }) {
                   <button key={i} onClick={() => setFont(i)}
                     style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 16px', borderRadius: 12, cursor: 'pointer', textAlign: 'left', background: '#fff', border: font === i ? '2px solid var(--wk-brand)' : '1.5px solid var(--line)' }}>
                     <span style={{ width: 16, height: 16, borderRadius: '50%', border: font === i ? '5px solid var(--wk-brand)' : '2px solid var(--line)', flexShrink: 0, boxSizing: 'border-box' }} />
-                    <span style={{ fontFamily: `${ff}, cursive`, fontSize: 26, color: '#111827', overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{typed || 'Your name'}</span>{/* type-ok: a signature preview */}
+                    <span style={{ fontFamily: `${ff}, cursive`, fontSize: 26, color: '#111827', overflow: 'hidden', padding: '2px 10px', margin: '0 -10px', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{typed || 'Your name'}</span>{/* type-ok: a signature preview */}
                   </button>
                 ))}
               </div>
@@ -930,7 +962,12 @@ function OtpGate({ payload, busy, onRequest, onVerify, error, resumed = false })
   const narrow = useIsMobile('(max-width: 720px)');
   const channels = payload.otpChannels || [];
   const [channel, setChannel] = useState(channels[0]?.channel || 'email');
-  const [sent, setSent] = useState(null);      // { channel, masked } once a code is out
+  // { channel, masked } once a code is out. Back from the mail app on the same
+  // tab it is still out; anywhere else I Already Have a Code opens the box.
+  const [sent, setSent] = useState(() => {
+    const kept = recallCodeSent(`sign:${payload.partyId}`);
+    return kept ? { channel: kept.channel, masked: kept.to } : null;
+  });
   const [code, setCode] = useState('');
   const [cooldown, setCooldown] = useState(0);
 
@@ -942,7 +979,7 @@ function OtpGate({ payload, busy, onRequest, onVerify, error, resumed = false })
 
   const send = async (ch) => {
     const got = await onRequest(ch);
-    if (got) { setSent(got); setCooldown(30); setCode(''); }
+    if (got) { setSent(got); setCooldown(30); setCode(''); rememberCodeSent(`sign:${payload.partyId}`, { channel: got.channel, to: got.masked }); }
   };
 
   const chLabel = (c) => (c === 'sms' ? 'Text message' : 'Email');
@@ -995,11 +1032,19 @@ function OtpGate({ payload, busy, onRequest, onVerify, error, resumed = false })
                 {busy ? <Spinner size={14} /> : <Send size={14} />}
                 {resumed ? 'Send a New Code' : 'Send Code'}
               </button>
+              {!resumed && (
+                <button type="button" onClick={() => setSent({ channel, masked: '' })}
+                  style={{ display: 'block', background: 'none', border: 'none', padding: '12px 0', margin: narrow ? '4px auto 0' : '4px 0 0', fontSize: 13, fontWeight: 600,
+                    color: 'var(--muted, #6b7280)', cursor: 'pointer', fontFamily: 'Inter,sans-serif', textDecoration: 'underline' }}>
+                  I Already Have a Code
+                </button>
+              )}
             </>
           ) : (
             <form onSubmit={e => { e.preventDefault(); if (code.trim().length === 6) onVerify(code.trim()); }}>
               <p style={{ fontSize: 13, margin: '0 0 14px', lineHeight: 1.6 }}>
-                We sent a 6-digit code to <b>{sent.masked}</b>. It expires in 10 minutes.
+                {sent.masked ? <>We sent a 6-digit code to <b>{sent.masked}</b>. It expires in 10 minutes.</>
+                  : 'Enter the 6-digit code we last sent you. A code works for 10 minutes, and a new one replaces it.'}
               </p>
               <input autoFocus inputMode="numeric" autoComplete="one-time-code"
                 value={code} onChange={e => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
@@ -1017,7 +1062,7 @@ function OtpGate({ payload, busy, onRequest, onVerify, error, resumed = false })
                   {busy ? <Spinner size={14} /> : <ShieldCheck size={14} />}
                   Verify &amp; Continue
                 </button>
-                <button type="button" disabled={cooldown > 0 || busy} onClick={() => send(sent.channel)}
+                <button type="button" disabled={cooldown > 0 || busy} onClick={() => send(sent.channel || channel)}
                   style={{ background: 'none', border: 'none', padding: 0, fontSize: 13, fontWeight: 600,
                     color: 'var(--muted, #6b7280)', cursor: cooldown > 0 ? 'default' : 'pointer',
                     fontFamily: 'Inter,sans-serif', textDecoration: cooldown > 0 ? 'none' : 'underline' }}>
@@ -1050,7 +1095,7 @@ export function SigningGate({ payload, gateApi, onCleared, onDecline, resumed = 
     return (
       <OtpGate payload={payload} busy={busy} error={error} resumed={resumed}
         onRequest={(channel) => run(() => gateApi.otpRequest(channel))}
-        onVerify={(code) => run(async () => { await gateApi.otpVerify(code); onCleared(); })} />
+        onVerify={(code) => run(async () => { await gateApi.otpVerify(code); forgetCodeSent(`sign:${payload.partyId}`); onCleared(); })} />
     );
   }
   return (
@@ -1401,19 +1446,22 @@ function SigningDocBody({ payload, busy, onSubmit, onAct, onDecline, gateApi, on
   // came back as a blank .htm from the SPA origin (Sagar, Sep 22 2026).
   const [copyBusy, setCopyBusy] = useState('');
   const [copyErr, setCopyErr] = useState('');
-  const withCopy = async (what, run) => {
+  // `tab`: one opened in the tap, for a browser that opens none later.
+  const withCopy = async (what, run, tab = null) => {
     setCopyBusy(what);
     setCopyErr('');
     try {
-      const blob = copyApi ? await copyApi() : null;
-      if (!blob) {                       // internal viewer: no public copy link
+      if (!copyApi) {                       // internal viewer: no public copy link
         const target = payload.copyUrl || payload.pdfUrl;
-        if (target) window.open(target, '_blank', 'noopener');
+        if (tab && target) tab.go(target);
+        else if (target) window.open(target, '_blank', 'noopener');
+        else tab?.close();
         return;
       }
-      const url = URL.createObjectURL(blob);
-      try { await run(url); } finally { setTimeout(() => URL.revokeObjectURL(url), 60000); }
+      const url = URL.createObjectURL(await copyApi());
+      try { await run(url); } finally { setTimeout(() => URL.revokeObjectURL(url), tab ? 600000 : 60000); }
     } catch (e) {
+      tab?.close();
       setCopyErr(e.message || 'That did not work - try again in a moment.');
     } finally {
       // finally, not a trailing statement: the no-blob path above RETURNS, and
@@ -1432,7 +1480,14 @@ function SigningDocBody({ payload, busy, onSubmit, onAct, onDecline, gateApi, on
   });
   // A blob URL is same-origin, so this really can open the print dialog -
   // an <a> to the storage URL could only ever open a tab and hope.
-  const printDoc = () => withCopy('print', (url) => new Promise((done) => {
+  // A phone prints no framed PDF (lib/printPdf.js): it opens in a tab of its
+  // own, where the phone's Print and Share are.
+  const printDoc = () => {
+    if (!isTouchScreen()) return withCopy('print', printInFrame);
+    const tab = openTabNow();
+    return withCopy('print', (url) => tab.go(url, `${(payload.title || 'document').replace(/[^\w .-]/g, '')}.pdf`), tab);
+  };
+  const printInFrame = (url) => new Promise((done) => {
     const frame = document.createElement('iframe');
     frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
     frame.src = url;
@@ -1443,7 +1498,7 @@ function SigningDocBody({ payload, busy, onSubmit, onAct, onDecline, gateApi, on
       done();
     };
     document.body.appendChild(frame);
-  }));
+  });
 
   const [listOpen, setListOpen] = useState(false);   // outstanding-fields popover
   const listBtnRef = useRef(null);
@@ -2298,6 +2353,18 @@ function SigningDocBody({ payload, busy, onSubmit, onAct, onDecline, gateApi, on
           background: 'hsla(var(--color-red),0.08)', color: 'hsl(var(--color-red))', fontSize: 13, marginBottom: 14 }}>
           <AlertTriangle size={15} style={{ flexShrink: 0, marginTop: 1 }} />
           <span>{uploadErr.message}</span>
+        </div>
+      )}
+      {/* A phone has no row above the page to say this in, and Download and
+          Print close their menu: pinned, like a refused Finish. */}
+      {phoneBar && copyErr && (
+        <div role="alert" data-copy-error style={{ position: 'fixed', left: 12, right: 12, bottom: 'calc(16px + env(safe-area-inset-bottom, 0px))', zIndex: 60,
+          display: 'flex', alignItems: 'flex-start', gap: 10, padding: '11px 13px', borderRadius: 10, fontSize: 13, lineHeight: 1.5,
+          background: '#fef2f2', color: 'hsl(350,62%,32%)', boxShadow: '0 10px 26px rgba(0,0,0,0.16)' }}>
+          <AlertTriangle size={15} style={{ flexShrink: 0, marginTop: 2 }} />
+          <span style={{ flex: 1 }}>{copyErr}</span>
+          <button type="button" onClick={() => setCopyErr('')} aria-label="Dismiss"
+            style={{ background: 'none', border: 0, padding: 4, margin: -4, cursor: 'pointer', color: 'inherit', fontSize: 15, fontWeight: 700, lineHeight: 1 }}>&times;</button>
         </div>
       )}
       {saveApi && payload.myTurn && tasks.some(t => t.type !== 'sign') && (
@@ -4450,14 +4517,23 @@ export function RequestDetailModal({ requestId, onClose, onChanged, toastOk, toa
   // it as the effect's cleanup on unmount ("l is not a function" crash on close).
   useEffect(() => { load(); }, [requestId]);
 
+  // A link the browser would not copy by itself: one more tap copies it.
+  const [toCopy, setToCopy] = useState(null);   // { partyId, url, words }
+  const copiedWords = (r) => (r.hasAccessCode
+    ? `Link copied. Remember to share the access code (${r.accessCode}) separately.`
+    : 'Signing link copied to clipboard.');
   async function copyLink(p) {
     try {
-      const r = await api.getSignPartyLink(requestId, p.id);
-      await navigator.clipboard.writeText(r.url);
-      toastOk(r.hasAccessCode
-        ? `Link copied. Remember to share the access code (${r.accessCode}) separately.`
-        : 'Signing link copied to clipboard.');
+      const asked = api.getSignPartyLink(requestId, p.id);
+      const ok = await copyText(() => asked.then(x => x.url));   // in the tap, or a phone refuses it
+      const r = await asked;
+      if (ok) { setToCopy(null); toastOk(copiedWords(r)); }
+      else setToCopy({ partyId: p.id, url: r.url, words: copiedWords(r) });
     } catch (e) { toastErr(e?.message || 'Could not copy the link.'); }
+  }
+  async function copyAgain() {
+    if (await copyText(toCopy.url)) { toastOk(toCopy.words); setToCopy(null); }
+    else toastErr('Your browser does not allow copying here.');
   }
   async function saveParty(p) {
     if (busy) return; setBusy('fix');
@@ -4509,7 +4585,7 @@ export function RequestDetailModal({ requestId, onClose, onChanged, toastOk, toa
       });
   }
   const download = () => act('download', async () => {
-    const { url } = await api.downloadSign(requestId); window.open(url, '_blank', 'noopener'); return {};
+    await openFile(() => api.downloadSign(requestId)); return {};
   }, 'Download started.');
 
   // Change Expiration (12/01/2026): a new last day, or none, for an envelope
@@ -4635,6 +4711,9 @@ export function RequestDetailModal({ requestId, onClose, onChanged, toastOk, toa
                     {fixable && p.kind === 'external' && !cc && (
                       <button className="secondary-btn" disabled={!!busy || req.payLocked} onClick={() => copyLink(p)} title={req.payLocked ? PAY_LOCKED_HINT : 'Copy their signing link'}
                         style={{ fontSize: 11, display: 'inline-flex', alignItems: 'center', gap: 4, padding: '4px 9px' }}><Copy size={11} /> Link</button>
+                    )}
+                    {toCopy?.partyId === p.id && (
+                      <button className="primary-btn" data-tap-to-copy onClick={copyAgain} style={{ fontSize: 12, padding: '4px 9px' }}>Tap to Copy</button>
                     )}
                     {fixable && (
                       <button className="secondary-btn" disabled={!!busy || req.payLocked} title={req.payLocked ? PAY_LOCKED_HINT : 'Fix their name, email or access code'}

@@ -1,10 +1,12 @@
 // Done on a field ticket (Construction plan phase 5, 11/03/2026): what was
 // done (typed or dictated), the checklist, and a photo of the finished work -
 // REQUIRED on a preventive ticket (evidence, the Items rule for handovers).
-// POST /maintenance/tickets/{id}/done resolves it through update_ticket.
+// POST /maintenance/tickets/{id}/done resolves it through update_ticket. With no
+// signal it waits on the phone with its photos (maintenanceOffline.finishWork).
 import { useState } from 'react';
 import { Modal } from '../tasks/components';
-import { api } from '../api';
+import { finishWork } from './maintenanceOffline';
+import SyncState from '../components/offline/SyncState';
 import { PhotoPicker, DictateButton } from './workUi';
 import { usePhotos, field, box, OVERDUE_COLOR } from './workLib';
 
@@ -13,24 +15,34 @@ export default function FinishWork({ row, onClose, onDone }) {
   const [steps, setSteps] = useState(() => (row.checklist || []).map((c) => ({ ...c })));
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
-  const photos = usePhotos('finished');
+  const [queued, setQueued] = useState('');
+  const photos = usePhotos('finished', { hold: true });
   const needsPhoto = !!row.preventive;
   const ready = note.trim() && (!needsPhoto || photos.photos.length > 0) && !photos.busy;
   const submit = async () => {
     if (!ready) return;
     setBusy(true); setErr('');
     try {
-      await api.finishMaintenanceWork(row.id, { note: note.trim(), photos: photos.photos.map((p) => p.url), checklist: steps });
+      const out = await finishWork(row, { note: note.trim(), photos: photos.photos.filter((p) => !p.file).map((p) => p.url), checklist: steps },
+        photos.photos.map((p) => p.file).filter(Boolean));
+      if (out?.queued) { setQueued(out.queued.id); return; }
       onDone?.();
     } catch (e) { setErr(e?.message || 'That did not save - try again.'); setBusy(false); }
   };
   return (
     <Modal title={`Mark Done · ${row.codeLabel}`} onClose={onClose} minHeight="auto" zIndex={4400}
-      isDirty={!!note.trim() || photos.photos.length > 0}
-      footer={<>
+      isDirty={!queued && (!!note.trim() || photos.photos.length > 0 || photos.failed.length > 0)}
+      footer={queued ? <button data-nx-keeps="" type="button" className="primary-btn" onClick={() => onDone?.()}>Done</button> : <>
         <button type="button" className="secondary-btn" onClick={onClose}>Cancel</button>
         <button type="button" className="primary-btn" onClick={submit} disabled={!ready || busy}>{busy ? 'Saving...' : 'Mark Done'}</button>
       </>}>
+      {queued ? (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 13 }}>
+          <b style={{ fontSize: 15 }}>Saved on This Phone</b>
+          <span style={{ color: 'var(--muted)' }}>The note and photos are kept here, and the ticket is marked done when there is signal. Nothing more is needed.</span>
+          <SyncState id={queued} />
+        </div>
+      ) : (
       <div onPaste={photos.onPaste} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
         <div style={{ fontSize: 15, fontWeight: 600 }}>{row.subject}</div>
         {steps.length > 0 && (
@@ -59,6 +71,7 @@ export default function FinishWork({ row, onClose, onDone }) {
         </div>
         {err && <div role="alert" style={{ color: OVERDUE_COLOR, fontSize: 13 }}>{err}</div>}
       </div>
+      )}
     </Modal>
   );
 }

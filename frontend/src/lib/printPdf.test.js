@@ -27,20 +27,38 @@ describe('printPdf', () => {
   it('opens a new tab when the frame will not print', () => {
     media(false);
     URL.createObjectURL = vi.fn(() => 'blob:print');
-    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    const tab = { location: { href: '' } };
+    vi.spyOn(window, 'open').mockReturnValue(tab);
     printPdf(new Blob(['%PDF'], { type: 'application/pdf' }));
     const frame = document.querySelector('iframe[aria-hidden="true"]');
     Object.defineProperty(frame, 'contentWindow', { value: { focus: () => { throw new Error('blocked'); } }, configurable: true });
     frame.onload();
-    expect(open).toHaveBeenCalledWith('blob:print', '_blank', 'noopener');
+    expect(tab.location.href).toBe('blob:print');
   });
 
   it('opens a new tab on a touch browser', () => {
     media(true);
     URL.createObjectURL = vi.fn(() => 'blob:print');
-    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    const tab = { location: { href: '' } };
+    vi.spyOn(window, 'open').mockReturnValue(tab);
     expect(printPdf(new Blob(['%PDF']))).toBe('tab');
-    expect(open).toHaveBeenCalledWith('blob:print', '_blank', 'noopener');
+    expect(tab.location.href).toBe('blob:print');
     expect(document.querySelector('iframe[aria-hidden="true"]')).toBeNull();
+  });
+
+  it('opens that tab in the tap, before a PDF still being made is ready', async () => {
+    media(true);
+    URL.createObjectURL = vi.fn(() => 'blob:print');
+    const tab = { location: { href: '' }, close: vi.fn() };
+    const open = vi.spyOn(window, 'open').mockReturnValue(tab);
+    let land;
+    const done = printPdf(() => new Promise((r) => { land = r; }));
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(tab.location.href).toBe('');
+    land(new Uint8Array([37]));
+    expect(await done).toBe('tab');
+    expect(tab.location.href).toBe('blob:print');
+    await expect(printPdf(() => Promise.reject(new Error('No figures')))).rejects.toThrow('No figures');
+    expect(tab.close).toHaveBeenCalled();
   });
 });

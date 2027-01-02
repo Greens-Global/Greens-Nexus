@@ -65,6 +65,11 @@ let queuedOpts = null;
 let timer = null;
 let signedOut = false;
 let channel = null;
+// Changes this page is sending itself right now (sendNow): on the phone
+// already, left alone by this page's own flush and not shown as waiting. They
+// live in memory only - a page that goes away leaves an ordinary waiting
+// change, and the next one sends it.
+const holding = new Set();
 
 export const newOutboxId = () => {
   try { if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID(); } catch { /* fall through */ }
@@ -97,7 +102,7 @@ function nextSeq() { lastSeq = Math.max(Date.now() * 1000, lastSeq + 1); return 
 const madeOrder = (a, b) => (a.seq || Date.parse(a.createdAt) * 1000) - (b.seq || Date.parse(b.createdAt) * 1000);
 
 function snapshot() {
-  const list = mine().slice().sort(madeOrder);
+  const list = mine().filter((e) => !holding.has(e.id)).sort(madeOrder);
   const count = (pred) => list.filter(pred).length;
   return {
     entries: list,
@@ -169,7 +174,13 @@ export async function getEntry(id) { await load(); return mine().find((e) => e.i
  * is ON DISK - the send happens after. Throws an OfflineError when the phone
  * is full or IndexedDB is not available (the caller keeps its own draft).
  */
-export async function enqueue({ kind, payload, blobs = [], blobIds = [], after = [], group = '', label = '', id = '' }) {
+export async function enqueue(spec) {
+  const { entry, fresh } = await keep(spec, isOffline() ? 'parked' : 'pending');
+  if (fresh) kick();
+  return entry;
+}
+
+async function keep({ kind, payload, blobs = [], blobIds = [], after = [], group = '', label = '', id = '' }, state) {
   if (!kind) throw new Error('enqueue needs a kind');
   const who = currentIdentity();
   const owner = who?.key || '';
@@ -188,7 +199,7 @@ export async function enqueue({ kind, payload, blobs = [], blobIds = [], after =
   }
   const entryId = id || newOutboxId();
   const existing = entries.find((e) => e.id === entryId);
-  if (existing) return existing;          // the same change queued twice is one entry
+  if (existing) return { entry: existing, fresh: false };   // the same change queued twice is one entry
   const ref = `outbox:${entryId}`;
   const ids = [...blobIds];
   for (const b of blobs) ids.push(await putBlob(b, { ref, name: b.name }));
@@ -196,12 +207,56 @@ export async function enqueue({ kind, payload, blobs = [], blobIds = [], after =
   const entry = {
     id: entryId, kind, group: group || kind, payload, blobs: ids, after: [...after], label: label || '',
     owner, createdAt: new Date().toISOString(), seq: nextSeq(), attempts: 0, nextAt: 0,
-    state: isOffline() ? 'parked' : 'pending', error: '', server: null, result: null, progress: {}, sentAt: '',
+    state, error: '', server: null, result: null, progress: {}, sentAt: '',
   };
   await save(entry);
-  kick();
-  return entry;
+  return { entry, fresh: true };
 }
+
+/**
+ * Send a change that carries files now, SAVED ON THE PHONE FIRST (01/01/2027):
+ * on a weak signal a photo was uploading straight from memory, and an app
+ * closed halfway took it with it. Takes what enqueue takes. Resolves
+ * { result } once it landed (nothing stays on the list), or { queued: entry }
+ * when there was no answer - it is an ordinary waiting change from then on. A
+ * refusal throws the server's error and keeps nothing: the caller still has
+ * the file on screen. Throws an OfflineError when this browser cannot keep it.
+ */
+export async function sendNow(spec) {
+  const id = spec.id || newOutboxId();
+  holding.add(id);
+  try {
+    let kept;
+    try { kept = await keep({ ...spec, id }, 'sending'); } catch (e) {
+      if (e instanceof OfflineError) throw e;
+      throw new OfflineError('This phone could not keep the change.', 'not-kept');
+    }
+    if (!kept.fresh) return { queued: kept.entry };
+    const { entry } = kept;
+    let refused = null;
+    const out = await sendOne(entry, (e) => { refused = e; });
+    if (out === 'sent') {
+      const result = entries.find((e) => e.id === id)?.result ?? null;
+      await remove(id);
+      return { result };
+    }
+    if (out === 'answered') {
+      for (const b of entry.blobs || []) await deleteBlob(b);
+      await remove(id);
+      throw refused;
+    }
+    return { queued: entries.find((e) => e.id === id) || entry };
+  } finally {
+    holding.delete(id);
+    announce();
+    schedule();
+    // Something made meanwhile waits behind this one, in order.
+    if (!isOffline() && mine().some((e) => e.id !== id && WAITING.has(e.state) && e.group === (spec.group || spec.kind))) flush();
+  }
+}
+
+/** Is this page sending a change of this group itself right now? */
+export const isHolding = (group) => entries.some((e) => holding.has(e.id) && e.group === group);
 
 // ── Sending ──────────────────────────────────────────────────────────────────
 
@@ -247,7 +302,7 @@ function ctxFor(entry) {
   };
 }
 
-async function sendOne(entry) {
+async function sendOne(entry, onRefused = null) {
   const handler = kinds.get(entry.kind) || await loadKind(entry.kind).then(() => kinds.get(entry.kind)).catch(() => null);
   if (!handler) return 'wait';                           // its module did not load (offline, old build)
   entry.state = 'sending';
@@ -269,10 +324,12 @@ async function sendOne(entry) {
       return 'stop-all';
     }
     if (kind === 'conflict') {
+      onRefused?.(e);
       await save({ ...entry, state: 'conflict', error: messageOf(e), server: e?.body ?? e?.detail ?? null });
       return 'answered';
     }
     if (kind === 'failed') {
+      onRefused?.(e);
       await save({ ...entry, state: 'failed', error: messageOf(e) });
       return 'answered';
     }
@@ -299,7 +356,7 @@ async function runFlush({ manual = false } = {}) {
   pruneSent();
   if (isOffline()) {
     // Nothing can go: show them as waiting for signal.
-    for (const e of mine()) if (e.state === 'pending') await save({ ...e, state: 'parked' });
+    for (const e of mine()) if (e.state === 'pending' && !holding.has(e.id)) await save({ ...e, state: 'parked' });
     return snapshot();
   }
   const now = Date.now();
@@ -316,6 +373,7 @@ async function runFlush({ manual = false } = {}) {
     for (const list of groups.values()) {
       for (const entry of list) {
         if (!WAITING.has(entry.state)) continue;                // sent, conflict, failed: answered
+        if (holding.has(entry.id)) break;                       // this page is sending it (sendNow); what follows waits
         if (tried.has(entry.id)) break;                         // one try per flush
         // A parked entry goes again on any trigger; a pending one waits out
         // its backoff unless the person pressed Sync Now.
@@ -506,6 +564,7 @@ export function afterSignIn() { signedOut = false; announce(); return flush({ ma
 
 /** Test seam: forget everything in memory (the database is reset by the test). */
 export function _resetOutbox() {
+  holding.clear();
   entries = []; loaded = null; flushing = null; queuedRun = null; queuedOpts = null; signedOut = false; started = false;
   chain = Promise.resolve();
   clearTimeout(timer); timer = null; kinds.clear();

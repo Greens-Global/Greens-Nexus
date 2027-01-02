@@ -12,6 +12,7 @@ import { render, screen, fireEvent, waitFor, cleanup, act } from '@testing-libra
 
 const punch = vi.hoisted(() => ({
   punchDurable: vi.fn(), replayPending: vi.fn(async () => null), readPending: vi.fn(() => null),
+  parkedPunch: vi.fn(() => null), subscribeParked: vi.fn((fn) => { punch.watch = fn; return () => {}; }), replayNotice: vi.fn(() => 'notice'),
   utcStamp: () => '2026-11-17T17:00:00', holdPunch: vi.fn((_, run) => run()), signedIn: vi.fn(async () => true),
 }));
 const time = vi.hoisted(() => ({ status: null, reload: vi.fn() }));
@@ -19,13 +20,13 @@ const confirmAsk = vi.hoisted(() => vi.fn());
 
 vi.mock('../lib/punchQueue', () => punch);
 vi.mock('../lib/useTimeStatus', () => ({
-  useTimeStatus: () => ({ status: time.status, error: null, errorAt: 0, reload: time.reload }), patchTimeStatus: vi.fn(),
+  useTimeStatus: () => ({ status: time.status, error: null, errorAt: 0, reload: time.reload }), patchTimeStatus: vi.fn(), savedLine: () => 'Opened from this phone.',
 }));
 vi.mock('../ui/dialog', () => ({ dialog: { confirm: (...a) => confirmAsk(...a), alert: vi.fn(), prompt: vi.fn(), undo: vi.fn() } }));
 vi.mock('../lib/geoPosition', () => ({ getPosition: vi.fn(async () => null), punchPosition: vi.fn(async () => null) }));
 vi.mock('../lib/punchLocation', () => ({ askPunchPosition: vi.fn(async () => ({ pos: null, locationOff: false })) }));
 vi.mock('../lib/agentPair', () => ({ pairLocalAgent: vi.fn(async () => '') }));
-vi.mock('../lib/bodQueue', () => ({ replayPendingBods: vi.fn(async () => {}), bodDurable: vi.fn(async () => ({})) }));
+vi.mock('../lib/bodQueue', () => ({ replayPendingBods: vi.fn(async () => {}), bodDurable: vi.fn(async () => ({})), bodsWaiting: () => false, BOD_PARKED_EVENT: 'nexus:bod-parked' }));
 vi.mock('../contexts/RoleContext', () => ({
   useRole: () => ({ can: () => true, myGrantedModules: new Set(), myEmail: 'max@x.com', canAccessModule: () => true }),
 }));
@@ -62,6 +63,7 @@ beforeEach(() => {
   punch.punchDurable.mockReset();
   punch.replayPending.mockReset().mockResolvedValue(null);
   punch.readPending.mockReset().mockReturnValue(null);
+  punch.parkedPunch.mockReset().mockReturnValue(null);
   time.reload.mockReset();
   confirmAsk.mockReset().mockResolvedValue(true);
   time.status = out();
@@ -172,28 +174,49 @@ describe('Workday punch - a message while a prompt is open', () => {
 
 describe('Workday punch - a parked punch another surface landed', () => {
   const parked = { kind: 'in', at: '2026-11-17T16:55:00' };
+  const keep = (p) => { punch.readPending.mockReturnValue(p); punch.parkedPunch.mockReturnValue(p); punch.watch?.(); };
 
   it('clears "still hasn\'t recorded" once the punch is no longer pending, without a reload', async () => {
-    punch.readPending.mockReturnValue(parked);        // saved on this device, the server still unreachable
+    keep(parked);        // saved on this device, the server still unreachable
     await mount();
     expect(await screen.findByText(/still\s+hasn.t recorded/)).toBeTruthy();
-    await waitFor(() => expect(punch.replayPending).toHaveBeenCalled());
-    // The sidebar chip lands it: nothing is pending any more, and it says a punch changed.
-    punch.readPending.mockReturnValue(null);
-    act(() => { window.dispatchEvent(new CustomEvent('nexus:timeclock-changed')); });
-    await waitFor(() => expect(screen.queryByText(/still\s+hasn.t recorded/)).toBeNull(), { timeout: 4000 });
+    // The app-wide clock retries it, not this page as well (01/01/2027).
+    expect(punch.replayPending).not.toHaveBeenCalled();
+    act(() => keep(null));
+    await waitFor(() => expect(screen.queryByText(/still\s+hasn.t recorded/)).toBeNull());
     expect(punch.punchDurable).not.toHaveBeenCalled();
   }, SLOW);
 
+  it('says what became of it here, once, when the app-wide clock lands it', async () => {
+    keep(parked);
+    await mount();
+    await screen.findByText(/still\s+hasn.t recorded/);
+    const { settleParked } = await import('../lib/useParkedPunch');
+    const elsewhere = vi.fn();
+    act(() => { keep(null); settleParked({ restored: true, entry: parked, punch: { at: parked.at } }, elsewhere); });
+    expect(await screen.findByText(/^ ?Punched in at/)).toBeTruthy();
+    expect(elsewhere).not.toHaveBeenCalled();
+  }, SLOW);
+
   it('Retry Now never sends a fresh punch for one that was saved and has since landed', async () => {
-    punch.readPending.mockReturnValue(parked);
+    keep(parked);
     await mount();
     const retry = await screen.findByRole('button', { name: 'Retry Now' });
-    await waitFor(() => expect(punch.replayPending).toHaveBeenCalled());
     punch.readPending.mockReturnValue(null);
     await act(async () => { fireEvent.click(retry); });
+    act(() => keep(null));
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Retry Now' })).toBeNull());
     expect(punch.punchDurable).not.toHaveBeenCalled();
     expect(time.reload).toHaveBeenCalled();
+  }, SLOW);
+
+  it('a punch goes with the moment of the tap, and the saved copy offers it with no signal', async () => {
+    time.status = out({ savedAt: '2026-11-17T15:00:00Z' });
+    punch.punchDurable.mockResolvedValue({ ok: true, punch: { kind: 'in', at: stamp(new Date()) } });
+    await mount();
+    expect(screen.getByText('Opened from this phone.')).toBeTruthy();
+    fireEvent.click(punchIn());
+    await waitFor(() => expect(punch.punchDurable).toHaveBeenCalledTimes(1));
+    expect(punch.punchDurable.mock.calls[0][0].clickedAt).toBe('2026-11-17T17:00:00');
   }, SLOW);
 });

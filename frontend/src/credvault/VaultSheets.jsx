@@ -15,6 +15,8 @@ import { DateField, useEscapeLayer } from "../tasks/components";
 import { agoLabel, actionTone, Pager } from "./vaultShared";
 import { logMatches } from "./vaultModel";
 import { Monogram } from "./vaultCards";
+import { usePanelBack } from "../lib/usePanelBack";
+import { useIsMobile } from "../lib/useIsMobile";
 
 const LOG_ACTIONS = ["All", "Revealed", "Copied", "Created", "Edited", "Shared", "Requested", "Denied", "Revoked", "Transferred", "Removed", "Recovered", "Imported", "Offboarded"];
 const LOG_PAGE = 20;           // Activity rows per page (Pranshu, Oct 29 2026)
@@ -23,6 +25,7 @@ function Sheet({ title, meta, onClose, children }) {
   const panel = useRef(null);
   useDialogFocus(panel);
   useEscapeLayer(() => onClose());   // only when nothing is open on top of it
+  usePanelBack(useIsMobile("(max-width: 767px)"), panel, onClose);   // full screen there (credvault.css)
   return (
     <>
       <div className="cv-drawer-overlay" onMouseDown={onClose} />

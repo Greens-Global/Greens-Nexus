@@ -3,6 +3,7 @@ import { X, Send, Eye } from 'lucide-react';
 import { api } from '../api';
 import { dialog } from '../ui/dialog';
 import { ErrorBanner, SkeletonBlocks, Spinner, LoadingState } from './AsyncState';
+import PdfFrame from './PdfFrame';
 import { formatDate, formatDateTime } from '../lib/datetime';
 import { moneyPrefix } from '../asset/lib/currency';
 
@@ -26,13 +27,13 @@ function StatusChip({ status }) {
 // The PDF in a modal iframe (PacketReview's DocPreview): fetched as a blob
 // through api - the endpoint is bearer-authenticated, so a bare link 401s.
 export function InvoicePdfModal({ id, title, onClose, toastErr }) {
-  const [url, setUrl] = useState('');
+  const [pdf, setPdf] = useState(null);
   useEffect(() => {
-    let made = '';
+    let live = true;
     api.contractorInvoicePdf(id)
-      .then(({ blob }) => { made = URL.createObjectURL(blob); setUrl(made); })
+      .then(({ blob }) => { if (live) setPdf(blob); })
       .catch(e => { toastErr?.(e?.message || 'Could not open the invoice.'); onClose(); });
-    return () => { if (made) URL.revokeObjectURL(made); };
+    return () => { live = false; };
   }, [id]);   // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div onClick={e => e.target === e.currentTarget && onClose()}
@@ -42,7 +43,7 @@ export function InvoicePdfModal({ id, title, onClose, toastErr }) {
           <div style={{ flex: 1, minWidth: 0, fontWeight: 800, fontSize: 14 }}>{title}</div>
           <button onClick={onClose} aria-label="Close" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', display: 'flex', padding: 4 }}><X size={18} /></button>
         </div>
-        {url ? <iframe title={title} src={url} style={{ flex: 1, border: 'none', borderRadius: '0 0 16px 16px' }} />
+        {pdf ? <PdfFrame title={title} blob={pdf} style={{ flex: 1, border: 'none', borderRadius: '0 0 16px 16px' }} />
           : <LoadingState />}
       </div>
     </div>

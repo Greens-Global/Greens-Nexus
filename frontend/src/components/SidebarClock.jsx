@@ -20,11 +20,12 @@ import ClockChip from './ClockChip';
 // 11/17/2026: a ref changes without a render, so Play showed no spinner
 // during the location wait and a failed punch showed no note until something
 // else redrew the chip.
-function OffClock({ handle, onBusy, onNote }) {
-  const { busy, note, act, modals } = usePunchClock();
+function OffClock({ handle, onBusy, onNote, onSaved }) {
+  const { busy, note, saved, act, modals } = usePunchClock();
   useEffect(() => { handle.current = { punchIn: async () => { await act('in'); return true; } }; });
   useEffect(() => { onBusy(!!busy); }, [busy, onBusy]);
   useEffect(() => { onNote(note?.ok === false ? note.text : ''); }, [note, onNote]);
+  useEffect(() => { onSaved(saved || ''); }, [saved, onSaved]);
   return modals;
 }
 
@@ -35,17 +36,18 @@ export default function SidebarClock({ collapsed }) {
   const off = useRef({ punchIn: null });
   const [offBusy, setOffBusy] = useState(false);
   const [offNote, setOffNote] = useState('');
+  const [offSaved, setOffSaved] = useState('');   // a punch saved on this phone, or the saved copy's line
   if (!tc || tc.state === 'exempt' || tc.state === 'unknown') return null;
   const vm = live ? tc : {
     ...tc,
-    note: offNote, lost: false, capture: null,
+    note: offNote, lost: null, saved: offSaved, capture: null,
     busy: offBusy ? 'in' : false,
     actions: { punchIn: () => off.current.punchIn?.(), openClock: openTimeClock },
   };
   return (
     <div className="sidebar-foot">
       <ClockChip vm={vm} variant={collapsed ? 'rail' : 'wide'} />
-      {!live && <OffClock handle={off} onBusy={setOffBusy} onNote={setOffNote} />}
+      {!live && <OffClock handle={off} onBusy={setOffBusy} onNote={setOffNote} onSaved={setOffSaved} />}
     </div>
   );
 }

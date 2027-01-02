@@ -137,3 +137,9 @@ paths:
   raw key bytes are wiped right after); Personal > Passkeys lists, adds and
   removes. Never an OTP unlock - a code cannot open a vault the server
   cannot read.
+- **"Copied" is said only when it was (phone review, 01/01/2027).** Every copy
+  goes through the screen's `clip()`, which hands the clipboard the fetch
+  itself in the tap (`lib/copyText.js`) and returns whether it took. Refused -
+  an iPhone after the code step - `NextTap.jsx` offers Tap to Copy, or the
+  site as a link, never the password on screen; the words, the log and the
+  30-second wipe follow the real copy.

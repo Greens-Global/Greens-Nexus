@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import { Mail, FileText } from 'lucide-react';
 import { api } from '../api';
 import { formatDate } from '../lib/datetime';
+import { openFile } from '../lib/openFile';
 
 export default function MailboxExportResult({ employeeId, toastErr }) {
   const [job, setJob] = useState(null);
@@ -20,7 +21,7 @@ export default function MailboxExportResult({ employeeId, toastErr }) {
   if (!job) return null;
 
   async function download() {
-    try { const { url } = await api.getExportUrl(job.id); window.open(url, '_blank', 'noopener'); }
+    try { await openFile(() => api.getExportUrl(job.id)); }
     catch (e) { toastErr?.(e?.message || 'Could not get the download link.'); }
   }
   const status = job.status === 'done' ? ['Ready', job.message, job.updatedAt && formatDate(job.updatedAt.slice(0, 10))].filter(Boolean).join(' · ')

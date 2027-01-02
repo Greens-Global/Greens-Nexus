@@ -583,6 +583,22 @@ describe('AdminConsole', () => {
     expect(within(region).getByText('Bold B')).toBeInTheDocument();
   });
 
+  it('Email Signature: an override\'s fields move with a tap, not only a drag (01/01/2027)', async () => {
+    apiOverrides.getEntitySignatureTemplates = () => Promise.resolve({ templates: [], template: '' });
+    apiOverrides.getSignatureSenderOverrides = () => Promise.resolve({ templates: [{ id: 'classic', label: 'Classic' }], senderOverrides: [] });
+    const asked = vi.fn(() => Promise.resolve({ html: '' }));
+    apiOverrides.previewSenderOverride = asked;
+    render(<AdminConsole activeSub="branding:email-signature" onSubChange={() => {}} />);
+    fireEvent.click(await screen.findByText('Add Override'));
+    const names = () => screen.getAllByRole('button', { name: /^Move .* up$/ }).map((b) => b.getAttribute('aria-label').slice(5, -3));
+    const before = await waitFor(() => { const n = names(); expect(n.length).toBeGreaterThan(2); return n; });
+    expect(screen.getByRole('button', { name: `Move ${before[0]} up` })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: `Move ${before[0]} down` }));
+    expect(names().slice(0, 3)).toEqual([before[1], before[0], before[2]]);
+    fireEvent.click(screen.getByRole('button', { name: `Move ${before[2]} up` }));
+    expect(names().slice(0, 3)).toEqual([before[1], before[2], before[0]]);
+  });
+
   it('Email Signature: a color redraws the gallery before Save, a bad hex is refused, Save sends it (Neil, 11/11/2026)', async () => {
     const calls = [];
     apiOverrides.getEntitySignatureTemplates = (id, color) => {

@@ -9,6 +9,7 @@ import { KeyRound, Copy, Check, Download, AlertTriangle } from "lucide-react";
 import { Modal, ModalHeader, Field, UNLOCK_BOX, PERSONAL_MIN } from "./vaultShared";
 import { normalizeRecoveryKey } from "./personalCrypto";
 import { formatDate } from "../lib/datetime";
+import { copyText } from "../lib/copyText";
 
 const plain = { fontSize: 13, color: "var(--text-secondary)", margin: "0 0 12px", lineHeight: 1.5 };
 const warn = { ...plain, display: "flex", alignItems: "flex-start", gap: 6, color: "var(--cv-amber)" };
@@ -27,8 +28,8 @@ export function StartOverNote({ children }) {
 export function RecoveryKeyStep({ recoveryKey, userEmail, intro = "", confirmLabel = "Continue", busy, error, onClose, onContinue }) {
   const [saved, setSaved] = useState(false);
   const [copied, setCopied] = useState(false);
-  function copy() {
-    try { navigator.clipboard?.writeText(recoveryKey); } catch { /* blocked - the key is on screen to write down */ }
+  async function copy() {
+    if (!await copyText(recoveryKey)) return;   // refused: the key is on screen to write down
     setCopied(true); setTimeout(() => setCopied(false), 1400);
   }
   function download() {

@@ -22,6 +22,7 @@ import { formatDateLong, formatDateTime } from '../lib/datetime';
 import { useIsMobile } from '../lib/useIsMobile';
 import { Spinner } from './AsyncState';
 import { usePopupNudge } from '../lib/usePopupNudge';
+import { usePanelBack } from '../lib/usePanelBack';
 import { SHEET_SHADOW, SHEET_EDGE } from '../lib/sheetStack';
 import PurchaseRequestForm from './PurchaseRequestForm';
 import { AvatarName } from '../tasks/components';
@@ -106,6 +107,8 @@ const SECTION = { fontSize:12, fontWeight:700, letterSpacing:'.07em', color:'var
 
 function ModalShell({ title, sub, onClose, children }) {
   const phone = useIsMobile('(max-width: 640px)');
+  const backdrop = useRef(null);
+  usePanelBack(phone, backdrop, onClose);
   const { nudge, popupClass, closeClass } = usePopupNudge();   // a click outside nudges, not closes
   useEffect(() => {
     const onKey = (e) => { if (e.key === 'Escape') onClose(); };
@@ -113,7 +116,7 @@ function ModalShell({ title, sub, onClose, children }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
   return (
-    <div style={{ position:'fixed', inset:0, background:'rgba(0,0,0,0.4)', zIndex:2000, display:'flex', alignItems: phone ? 'center' : 'stretch', justifyContent: phone ? 'center' : 'flex-end', padding: 0 }}
+    <div ref={backdrop} style={{ position:'fixed', inset:0, background:'rgba(0,0,0,0.4)', zIndex:2000, display:'flex', alignItems: phone ? 'center' : 'stretch', justifyContent: phone ? 'center' : 'flex-end', padding: 0 }}
       onClick={nudge}>
       <div role="dialog" aria-modal="true" aria-label={title} className={`${popupClass}${phone ? ' nx-sheet' : ' nx-sheet-right'}`} onClick={(e) => e.stopPropagation()}
         style={phone
@@ -522,6 +525,8 @@ export default function PurchaseRequests({ toast, openNewKey = 0 }) {
  *  top-most one only. */
 export function PurchaseRequestsPanel({ onClose, toast, openNewKey = 0 }) {
   const phone = useIsMobile('(max-width: 640px)');
+  const backdrop = useRef(null);
+  usePanelBack(phone, backdrop, onClose);
   const { nudge, popupClass, closeClass } = usePopupNudge();   // a click outside nudges, not closes
   // What an action here did, or why it did not, is said INSIDE the panel
   // (11/17/2026): the page's own message is drawn under this overlay, so a
@@ -545,7 +550,7 @@ export function PurchaseRequestsPanel({ onClose, toast, openNewKey = 0 }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
   return (
-    <div style={{ position:'fixed', inset:0, background:'rgba(0,0,0,0.4)', zIndex:2000, display:'flex', alignItems: phone ? 'center' : 'stretch', justifyContent: phone ? 'center' : 'flex-end', padding: 0 }}
+    <div ref={backdrop} style={{ position:'fixed', inset:0, background:'rgba(0,0,0,0.4)', zIndex:2000, display:'flex', alignItems: phone ? 'center' : 'stretch', justifyContent: phone ? 'center' : 'flex-end', padding: 0 }}
       onClick={nudge}>
       <div role="dialog" aria-modal="true" aria-label="Purchase Requests" className={`${popupClass}${phone ? ' nx-sheet' : ' nx-sheet-right'}`} onClick={(e) => e.stopPropagation()}
         style={phone

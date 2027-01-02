@@ -36,10 +36,12 @@ import NewButton from "../components/NewButton";
 import { useRole } from "../contexts/RoleContext";
 import { useNameResolver } from "../lib/useNameResolver";
 import { useIsMobile } from "../lib/useIsMobile";
+import { copyText } from "../lib/copyText";
+import { isTouchScreen } from "../lib/touch";
 import { usePeople } from "../tasks/components";
 import { VaultOtpModal, DEFAULT_DEPTS } from "./vaultShared";
 import {
-  parseSub, verifiedLabel, readFavorites, writeFavorites, defaultDept, readDeptPick, writeDeptPick, pickOf, withPick, live, readRecents, noteRecent, secondOwners, companyNamesOf, LIST_VIEWS, SORTS,
+  parseSub, verifiedLabel, readFavorites, writeFavorites, defaultDept, readDeptPick, writeDeptPick, pickOf, withPick, live, readRecents, noteRecent, secondOwners, companyNamesOf, LIST_VIEWS, SORTS, siteOf,
 } from "./vaultModel";
 import LoginList from "./LoginList";
 import MoreMenu from "./MoreMenu";
@@ -51,6 +53,7 @@ import { CredentialForm, ImportWizard, ShareModal, RequestModal } from "./Creden
 import PersonalVault from "./PersonalVault";
 import BulkEditModal from "./BulkEdit";
 import SignInCard from "./SignInCard";
+import NextTap from "./NextTap";
 import ChangePassword from "./ChangePassword";
 import GatePasskeys from "./GatePasskeys";
 import { passkeysSupported } from "./gatePasskey";
@@ -60,16 +63,20 @@ const CLIP_SECONDS = 30;       // a copied password is wiped from the clipboard 
 
 // Chrome refuses a clipboard write from a tab that is not focused - after
 // Open the site has the focus when the 30 seconds end - so a refused wipe
-// waits for Nexus to come back and tries once more (12/01/2026).
+// waits for Nexus to come back and tries once more (12/01/2026). An iPhone
+// takes it only from a tap, so the next tap in Nexus tries too (01/01/2027).
+let stopWipe = null;            // a wipe still waiting: the next copy takes its place
 function wipeClipboard() {
   const write = () => navigator.clipboard?.writeText("") ?? Promise.resolve();
   Promise.resolve().then(write).catch(() => {
     const again = () => {
       if (document.visibilityState === "hidden") return;
-      window.removeEventListener("focus", again); document.removeEventListener("visibilitychange", again);
-      Promise.resolve().then(write).catch(() => {});
+      let tried; try { tried = write(); } catch (e) { tried = Promise.reject(e); }   // at once: a tap counts only while it is handled
+      Promise.resolve(tried).then(stop, () => {});
     };
-    window.addEventListener("focus", again); document.addEventListener("visibilitychange", again);
+    const stop = () => { window.removeEventListener("focus", again); document.removeEventListener("visibilitychange", again); document.removeEventListener("click", again, true); };
+    window.addEventListener("focus", again); document.addEventListener("visibilitychange", again); document.addEventListener("click", again, true);
+    stopWipe = stop;
   });
 }
 
@@ -255,10 +262,23 @@ export default function CredentialVaultApp({ activeSub, standalone = false }) {
   // The clipboard: write, say so on the row, and wipe it after CLIP_SECONDS
   // so a password does not sit there all afternoon (Bitwarden's default).
   // Every copy of a secret goes through here - the sheet's and Personal's too.
-  async function clip(text, key) {
-    try { await navigator.clipboard?.writeText(text); } catch { /* blocked */ }
+  // `source` is the text, or a function that fetches it - called in the tap, so
+  // a phone takes the copy. True only when it IS on the clipboard; refused,
+  // `NextTap` holds the step that is left. `then` (the log, the words) runs
+  // once the copy is real, now or from that tap.
+  const [nextTap, setNextTap] = useState(null);
+  async function clip(source, key, then, { what = "This", hold = true } = {}) {
+    const given = typeof source === "function" ? source() : source;
+    const copied = () => { onClip(key); then?.(); };
+    if (await copyText(given)) { setNextTap(null); copied(); return true; }
+    const text = await given;
+    if (text && hold) setNextTap({ words: `${what} is ready to copy.`, text, onCopied: copied });
+    return false;
+  }
+  function onClip(key) {
     setDone(key); setTimeout(() => setDone((d) => (d === key ? "" : d)), 1600);
     clearTimeout(clipTimer.current);
+    stopWipe?.(); stopWipe = null;
     setClipLeft(CLIP_SECONDS);
     clipTimer.current = setTimeout(() => { wipeClipboard(); setClipLeft(0); }, CLIP_SECONDS * 1000);
   }
@@ -299,19 +319,23 @@ export default function CredentialVaultApp({ activeSub, standalone = false }) {
     } catch (e) { if (otpError(e)) throw e; flash(e?.message || "Could not reveal.", "info"); }
   }
   function copiedSecret(c) { used(c.id); api.cvCopied(c.id).then(() => api.cvLogs().then(setLogs)).catch(() => {}); flash("Password copied. This was logged."); }
-  function copyUser(c) { clip(c.username, `${c.id}:u`); used(c.id); }
+  function copyUser(c) { clip(c.username, `${c.id}:u`, null, { what: "The username" }); used(c.id); }
   // Copy Password from the row: reveal (behind the code gate), copy, log - the
   // password is never shown and never kept.
   function copyPassword(c) {
     gated(async () => {
-      try { const res = await api.cvReveal(c.id); await clip(res.secret, `${c.id}:p`); copiedSecret(c); }
+      try { await clip(() => api.cvReveal(c.id).then((res) => res.secret), `${c.id}:p`, () => copiedSecret(c), { what: `The password for ${c.name}` }); }
       catch (e) { if (otpError(e)) throw e; flash(e?.message || "Could not copy.", "info"); }
     }, c.homeDept);
   }
   // Copy Code from the row: the current authenticator code, behind the same gate.
   function copyCode(c) {
     gated(async () => {
-      try { const r = await api.cvTotp(c.id); await clip(r.code, `${c.id}:t`); used(c.id); flash(`Code copied - good for ${r.left}s.`); }
+      try {
+        let until = 0;
+        await clip(() => api.cvTotp(c.id).then((r) => { until = Date.now() + r.left * 1000; return r.code; }), `${c.id}:t`,
+          () => { used(c.id); const left = Math.round((until - Date.now()) / 1000); flash(left > 0 ? `Code copied - good for ${left}s.` : "Code copied - it has changed since, copy it again."); }, { what: `The code for ${c.name}` });
+      }
       catch (e) { if (otpError(e)) throw e; flash(e?.message || "Could not get the code.", "info"); }
     }, c.homeDept);
   }
@@ -325,18 +349,22 @@ export default function CredentialVaultApp({ activeSub, standalone = false }) {
   function openSite(c) {
     const hasUser = !!c.username && c.username !== "-";
     if (hasUser) {
-      clip(c.username, `${c.id}:u`); used(c.id);
+      const copied = clip(c.username, `${c.id}:u`, null, { hold: false }); used(c.id);
       window.open(c.url, "_blank", "noopener,noreferrer");
       setSignIn({ cred: c, step: "user" });
+      copied.then((ok) => { if (!ok) setSignIn((s) => (s && s.cred.id === c.id ? { ...s, userMissed: true } : s)); });
       return;
     }
     gated(async () => {
       try {
-        const res = await api.cvReveal(c.id);
-        await clip(res.secret, `${c.id}:p`);
-        used(c.id); api.cvCopied(c.id).then(() => api.cvLogs().then(setLogs)).catch(() => {});
-        window.open(c.url, "_blank", "noopener,noreferrer");
-        setSignIn({ cred: c, step: "both" });
+        await clip(() => api.cvReveal(c.id).then((res) => res.secret), `${c.id}:p`, () => {
+          used(c.id); api.cvCopied(c.id).then(() => api.cvLogs().then(setLogs)).catch(() => {});
+          const card = () => setSignIn({ cred: c, step: "both" });
+          // A phone opens no tab once the answer has been waited for: a link of its own does.
+          if (isTouchScreen()) { setNextTap({ words: "Password copied. Open the site and paste it.", url: c.url, site: siteOf(c.url), onOpen: card }); return; }
+          window.open(c.url, "_blank", "noopener,noreferrer");
+          card();
+        }, { what: `The password for ${c.name}` });
       } catch (e) { if (otpError(e)) throw e; flash(e?.message || "Could not open.", "info"); }
     }, c.homeDept);
   }
@@ -346,10 +374,10 @@ export default function CredentialVaultApp({ activeSub, standalone = false }) {
     if (!c) return;
     gated(async () => {
       try {
-        const res = await api.cvReveal(c.id);
-        await clip(res.secret, `${c.id}:p`);
-        used(c.id); api.cvCopied(c.id).then(() => api.cvLogs().then(setLogs)).catch(() => {});
-        setSignIn((s) => (s && s.cred.id === c.id ? { ...s, step: "pass" } : s));
+        await clip(() => api.cvReveal(c.id).then((res) => res.secret), `${c.id}:p`, () => {
+          used(c.id); api.cvCopied(c.id).then(() => api.cvLogs().then(setLogs)).catch(() => {});
+          setSignIn((s) => (s && s.cred.id === c.id ? { ...s, step: "pass" } : s));
+        }, { what: `The password for ${c.name}` });
       } catch (e) { if (otpError(e)) throw e; flash(e?.message || "Could not copy.", "info"); }
     }, c.homeDept);
   }
@@ -529,7 +557,7 @@ export default function CredentialVaultApp({ activeSub, standalone = false }) {
         // and "..." close the search row - one first row, nothing floating above it.
         actions={<><NewButton title="Add a login" items={newItems} onPick={pickNew} compact={isMobile} /><MoreMenu items={moreItems} onPick={pickMore} /></>}>
         {/* Always mounted, so its unlock window survives a filter and back (one unlock per window, Neil Oct 14 2026). */}
-        <PersonalVault myEmail={myEmail} flash={flash} clip={clip} query={query} addSignal={personalAdd} openSignal={personalOpen} />
+        <PersonalVault myEmail={myEmail} flash={flash} clip={clip} onOpenNext={(r) => setNextTap(r && { words: "Password copied. Open the site and paste it.", url: r.url, site: siteOf(r.url) })} query={query} addSignal={personalAdd} openSignal={personalOpen} />
       </LoginList>}
 
       {passkeysOpen && <GatePasskeys gated={gated} flash={flash} onClose={() => setPasskeysOpen(false)} />}
@@ -545,8 +573,9 @@ export default function CredentialVaultApp({ activeSub, standalone = false }) {
       {requestFor && <RequestModal cred={requestFor} nameOf={nameOf} onClose={() => setRequestFor(null)} onSubmit={(ms, label) => request(requestFor, ms, label)} />}
       {otpGate && <VaultOtpModal onClose={() => setOtpGate(null)} onVerified={afterOtp} />}
 
-      {signIn && <SignInCard key={signIn.cred.id} state={signIn} depts={deptsInUse} clipLeft={clipLeft} onCopyPassword={signInPassword}
-        onCopyUser={() => clip(signIn.cred.username, `${signIn.cred.id}:u`)} onClose={() => setSignIn(null)} />}
+      {nextTap && <NextTap next={nextTap} onDone={() => setNextTap(null)} onRefused={() => flash("This browser does not allow copying here.", "info")} />}
+      {signIn && !nextTap && <SignInCard key={signIn.cred.id} state={signIn} depts={deptsInUse} clipLeft={clipLeft} onCopyPassword={signInPassword}
+        onCopyUser={() => clip(signIn.cred.username, `${signIn.cred.id}:u`, () => setSignIn((s) => (s ? { ...s, userMissed: false } : s)), { what: "The username" })} onClose={() => setSignIn(null)} />}
       {toast && <div className={`cv-toast${toast.kind === "info" ? " cv-toast-info" : ""}`} role="status"><ShieldCheck size={15} /> {toast.msg}</div>}
     </div>
   );

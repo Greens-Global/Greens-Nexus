@@ -32,6 +32,9 @@
 //     what changed and says which save it follows. Closing saves; a sheet
 //     closed with nothing typed and nothing attached discards its draft.
 //     Once a Submit waits on the phone the sheet is locked. No boxes.
+//   - 01/01/2027: what is typed is kept on the phone as it is typed
+//     (lib/fieldDraft.js) until a save takes it, so an app the phone closed -
+//     the camera open, a notification tapped - brings it back.
 //
 // Mobile capture uses the hidden-input `capture="environment"` trick, the same
 // pattern as tickets/TicketsView.jsx and tasks/QuickCreateTask.jsx. There is no
@@ -59,6 +62,7 @@ import SyncState from '../components/offline/SyncState';
 import { StatusLabel } from './StateWord';
 import { LogDetails } from './LogView';
 import { addLogPhoto, discardLog, isStaleLog, staleStamp, loadPrefill, queuedLogWork, saveLogPatch, submitLog } from './constructionOffline';
+import { loadFieldDraft, saveFieldDraft, clearFieldDraft, logDraftId } from './lib/fieldDraft';
 import { formatHoursWords } from '../lib/hoursText';
 import LoadingButton from '../ui/LoadingButton';
 import './construction.css';
@@ -235,6 +239,12 @@ export default function DailyLogCapture({ log, project, onClose, onSubmitted }) 
   // answered, or the edit still waiting on this phone.
   const follow = useRef({ stamp: log.modifiedAt || '', prevId: log.local ? log.createEntryId || '' : '' });
   const gpsSent = useRef(false);
+  // What an app closed mid-log left typed on this phone: laid over the log
+  // (and over its own waiting edits) once, then kept up to date.
+  const draftId = logDraftId(log, project.id);
+  const [leftover] = useState(() => loadFieldDraft('log', draftId));
+  const [restored, setRestored] = useState(false);
+  const filedRef = useRef(false);   // submitted: nothing is kept after that
   // The job's own subs (Round Two item 7) as the names to pick from.
   const [jobSubs, setJobSubs] = useState([]);
   useEffect(() => {
@@ -298,11 +308,8 @@ export default function DailyLogCapture({ log, project, onClose, onSubmitted }) 
     const made = [];
     (async () => {
       const work = await queuedLogWork(log).catch(() => null);
-      if (!live || !work) return;
-      if (work.prevId) follow.current = { ...follow.current, prevId: work.prevId };
-      if (work.patch) {
-        const f = fromPatch(work.patch);
-        setBase((b) => ({ ...b, ...f }));
+      if (!live) return;
+      const put = (f) => {
         if ('notes' in f) setNotes(f.notes);
         if ('crew' in f) setCrew(f.crew);
         if ('hours' in f) setHours(f.hours);
@@ -311,7 +318,25 @@ export default function DailyLogCapture({ log, project, onClose, onSubmitted }) 
         if ('temp' in f) setTemp(f.temp);
         if ('delays' in f) setDelays(f.delays);
         if ('subs' in f) setSubs(f.subs);
+      };
+      const putLeftover = () => {
+        if (leftover && !work?.submit) {
+          put(leftover.fields || {});
+          if (leftover.weatherTyped) setWeatherTyped(true);
+          if (leftover.signedName) { signedTouched.current = true; setSignedName(leftover.signedName); }
+          // It was typed on top of THAT save: somebody else's since is a choice, never written over.
+          if (leftover.stamp) follow.current = { ...follow.current, stamp: leftover.stamp };
+        }
+        setRestored(true);
+      };
+      if (!work) { putLeftover(); return; }
+      if (work.prevId) follow.current = { ...follow.current, prevId: work.prevId };
+      if (work.patch) {
+        const f = fromPatch(work.patch);
+        setBase((b) => ({ ...b, ...f }));
+        put(f);
       }
+      putLeftover();
       if (work.submit) setQueuedSubmit(work.submit);
       const waiting = [];
       for (const ph of work.photos) {
@@ -324,7 +349,18 @@ export default function DailyLogCapture({ log, project, onClose, onSubmitted }) 
       if (live && waiting.length) setItems((prev) => [...prev.filter((x) => !waiting.some((w) => w.entryId === x.entryId)), ...waiting]);
     })();
     return () => { live = false; made.forEach((u) => { try { URL.revokeObjectURL(u); } catch { /* gone */ } }); };
-  }, [log]);
+  }, [log, leftover]);
+
+  // Kept as it is typed: only what differs from the last save, and nothing at
+  // all once a save (or a Submit waiting on the phone) holds it.
+  useEffect(() => {
+    if (!restored || filedRef.current) return;
+    const now = { notes, crew, hours, tags, weather, temp, delays, subs };
+    const fields = Object.fromEntries(Object.entries(now).filter(([k, v]) => !same(v, base[k])));
+    const name = signedTouched.current && signedName.trim() ? signedName : '';
+    if (queuedSubmit || (!Object.keys(fields).length && !name)) { clearFieldDraft('log', draftId); return; }
+    saveFieldDraft('log', draftId, { fields, weatherTyped, signedName: name, stamp: follow.current.stamp });
+  }, [restored, notes, crew, hours, tags, weather, temp, delays, subs, base, signedName, weatherTyped, queuedSubmit, draftId]);
 
   // Media already attached (the worker backgrounded the app and came back, or
   // a manager bounced the log back for more). A log made on this phone with
@@ -482,6 +518,7 @@ export default function DailyLogCapture({ log, project, onClose, onSubmitted }) 
     // person's own earlier saves never conflict); one that landed gives the new one.
     follow.current = out?.queued ? { stamp, prevId: out.queued.id } : { stamp: out?.result?.modifiedAt || '', prevId: '' };
     setBase({ notes, crew, hours, tags, weather, temp, delays, subs });
+    clearFieldDraft('log', draftId);      // here too: a sheet that closes now never draws again
     if (fix) gpsSent.current = true;
     return out;
   };
@@ -526,6 +563,8 @@ export default function DailyLogCapture({ log, project, onClose, onSubmitted }) 
       const out = await submitLog(log, signedName.trim());
       // Saved on this phone: it goes out when there is signal, in order.
       if (out?.queued) { setQueuedSubmit(out.queued.id); setSubmitting(false); return false; }
+      filedRef.current = true;
+      clearFieldDraft('log', draftId);
       return () => onSubmitted();
     } catch (e) {
       setSubmitting(false);
@@ -603,6 +642,7 @@ export default function DailyLogCapture({ log, project, onClose, onSubmitted }) 
         </div>
       ) : (
         <>
+        {restored && leftover && <p role="status" style={{ ...QUIET, margin: '0 0 8px' }}>What you typed on this phone {formatDateTime(leftover.savedAt, '')} is back.</p>}
         <DraftedFrom pre={pre} savedAt={preSaved} folded={isMobile} today={today} />
 
         {(error || voice.error) && (

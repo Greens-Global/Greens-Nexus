@@ -1,4 +1,5 @@
 import { api } from '../api';
+import { identityKey } from './offline/identity';
 
 // ── A day message must never be lost ─────────────────────────────────────────
 // The BOD/EOD/break message is composed in the browser and handed to the server
@@ -55,9 +56,16 @@ function writePendingBods(list) {
   } catch { return false; }   // storage full/blocked: the caller still surfaces the failure
 }
 export function clearPendingBods() { writePendingBods([]); }
+// A parked message is its writer's: on a shared tablet the next person's
+// sign-in never sends it as theirs.
+const mineOnly = (p) => !p.owner || p.owner === identityKey();
+/** Is a message of this person's waiting to go? */
+export const bodsWaiting = () => readPendingBods().some(mineOnly);
+// One was just left waiting: the app-wide retry (lib/useParkedPunch.js) starts.
+export const BOD_PARKED_EVENT = 'nexus:bod-parked';
 function park(entry) {
   const list = readPendingBods().filter(p => p.id !== entry.id);
-  list.push(entry);
+  list.push({ ...entry, owner: identityKey() });
   return writePendingBods(list);
 }
 function unpark(id) {
@@ -88,6 +96,7 @@ export async function bodDurable(body) {
       if (attempt < ATTEMPTS) await sleep(700 * attempt);
     }
   }
+  if (queued && typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(BOD_PARKED_EVENT));
   return { ok: false, error: lastErr, unreachable: true, queued, id: payload.id };
 }
 
@@ -105,7 +114,7 @@ export function replayPendingBods() {
 }
 
 async function _replay() {
-  const list = readPendingBods();
+  const list = readPendingBods().filter(mineOnly);
   if (!list.length) return null;
   const out = { sent: 0, dropped: 0, remaining: 0 };
   for (const p of list) {

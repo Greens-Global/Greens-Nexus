@@ -44,8 +44,10 @@ import { registerServiceWorker } from './lib/pwa'
 import { BFF_MODE, bffBootstrap } from './bffAuth'
 import { showPreviewMark, autoPreviewSignIn } from './lib/previewSignIn'
 import { warmStart } from './lib/warmStart'
+import { watchViewportFit } from './lib/viewportFit'
 
 installDomGuard();        // a page translated by the browser must not crash a screen
+watchViewportFit();       // the installed iPhone app, upright: the whole screen
 installErrorReporter();   // uncaught errors -> /client-errors -> audit trail
 // Let api.js drive the TanStack Query cache (invalidate after writes, clear on
 // Act As) without importing React state - keeps api.js framework-agnostic.

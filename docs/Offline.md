@@ -21,7 +21,10 @@ The proof adoption is **Fill a Form** (`frontend/src/forms/formsOffline.js`).
 
 ## 1. The app shell (service worker)
 
-`public/sw.js` does Web Push (unchanged) and keeps the app shell. The build
+`public/sw.js` does Web Push and keeps the app shell. A tapped notification asks
+an open Nexus to go to the screen itself (`nexus:open`, `src/lib/pushOpen.js`:
+the unsaved-work question first, nothing loaded again); only when nothing
+answers does the worker load the page (01/01/2027). The build
 writes its file list into the worker (`offline-manifest.mjs`: the entry and
 everything it imports statically, plus every chunk holding a file listed in
 `OFFLINE_SCREENS`, with their CSS; and `OFFLINE_STATIC` - `guard.js`, the
@@ -150,6 +153,12 @@ cleared on MSAL `LOGOUT_START`, when a different person is found at boot, and
 on every Act As start or stop (`api.js` fires `nexus:identity-change`).
 Copies older than 30 days are not shown.
 
+**Counting blobs never reads them** (01/01/2027): each has a short record in
+`meta` (`blob:<id>` - size, holder, whose, uploaded to), written in the blob's
+own transaction; the caps and the sweeps read those. A blob an older build kept
+gets its record on first sight. And a database connection the phone dropped (an
+iPhone does, after the app was in the background) is opened again by `idb.js`.
+
 **Blobs.** Photos and files taken offline: `putBlob(file, { ref })` keeps the
 bytes (as ArrayBuffers - old iOS Safari lost Blob values in IndexedDB); the
 answer carries `nexus-offline:<id>` until it uploads; `HeldImage` shows it
@@ -171,6 +180,14 @@ ONE outbox for every field change. It is `lib/punchQueue.js` /
    key such as a form's `entryKey`).
 2. **Saved before it is sent**: `enqueue` writes the entry and its blobs to
    IndexedDB first, so a sign-in redirect or a closed tab cannot lose it.
+   A change that carries FILES is saved first even with signal
+   (`sendNow`, 01/01/2027): one bar reads as "online", and a photo going up
+   straight from memory was lost with the app. It is not shown as waiting while
+   this page sends it, leaves nothing on the list once it lands, and is an
+   ordinary waiting change for the next launch if the app is closed. A form's
+   photo is held the same way until its upload lands (`formsOffline.takeFile`).
+   Uploads give up after 45 s with no bytes moving (`lib/storageUpload.js`), so
+   one dead upload never holds the outbox.
 3. **Retry with backoff while the outcome is unknown** (no answer, 5xx, 408,
    429): 2 s, 5 s, 15 s, 30 s, 1 min, 2 min, 5 min, then **parked**.
 4. **Replay** on load, on `online`, when the tab is visible again, after
@@ -209,6 +226,18 @@ Entry shape: `{ id, kind, group, payload, blobs, after, label, owner,
 createdAt, seq, attempts, nextAt, state, error, server, result, progress,
 sentAt }`; `state` is `pending | sending | parked | conflict | failed | sent`
 (Sent stays on the list a day).
+
+**The Time Clock with no signal** (01/01/2027). `/timeclock/status` is kept on the
+phone per person (`useTimeStatus`, never under Act As), so an app opened at a
+dead spot offers the punches it allows and says which copy it is. Every punch
+carries the moment it was pressed; one older than 14 minutes by the time it is
+sent goes the saved-punch way, at its own time. What is saved belongs to the
+person who pressed it, and is retried in ONE place on every screen
+(`lib/useParkedPunch.js`, mounted by the floating clock). One punch at a time: the
+next one waits until the saved one has gone in.
+
+**What is typed** in a Daily Log or a Field Ticket is kept on the phone as it is
+typed (`construction/lib/fieldDraft.js`) until it is saved, sent or thrown away.
 
 `bodQueue` and `punchQueue` were NOT moved onto the outbox: they carry
 time-critical rules of their own (the 15-minute `clicked_at` window, the

@@ -5,7 +5,7 @@ import { useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { SlidersHorizontal, Plus, ChevronsUpDown, X, Check, ChevronLeft } from 'lucide-react';
 import { NX, FONT, btn } from './theme';
-import { useEscapeLayer } from './components';
+import { useEscapeLayer, useTouchUi } from './components';
 import { useVisualViewport } from '../lib/useVisualViewport';
 import { useIsMobile } from '../lib/useIsMobile';
 import { useScrollLock } from '../lib/useScrollLock';
@@ -46,7 +46,8 @@ export function BottomSheet({ title, onClose, onBack, children, footer = null, d
   // The phone's Back button does what Escape does: steps out of a drill-in
   // level when there is one, otherwise closes the sheet - asking first if
   // something typed in it would be lost (lib/dialogGuard.js marks that).
-  useBackToClose(isMobile, () => {
+  // Any touch screen, as in Modal: a phone on its side is wider than 640px.
+  useBackToClose(useTouchUi(), () => {
     if (layered) { layered(); return; }
     if (onBack) { onBack(); return; }
     requestClose();
@@ -121,7 +122,7 @@ export default function MobileTaskBar({ views, view, setView, onCreate, filterSh
         // Without a module nav the bar drops to the screen edge, unless the Time
         // Clock capsule is showing in that corner: style.css then sets
         // --nx-float-lift so the bar sits just above it rather than on it.
-        bottom: hasModuleNav ? 'calc(64px + env(safe-area-inset-bottom) + 18px)' : 'calc(env(safe-area-inset-bottom) + 16px + var(--nx-float-lift, 0px))',
+        bottom: hasModuleNav ? 'calc(64px + env(safe-area-inset-bottom) + 18px + var(--nx-float-lift, 0px))' : 'calc(env(safe-area-inset-bottom) + 16px + var(--nx-float-lift, 0px))',
         width: 'min(58vw, 320px)', height: 52,
         background: NX.surface, border: `1px solid ${NX.border}`, borderRadius: 16,
         boxShadow: '0 10px 30px rgba(0,0,0,0.22)', display: 'flex', alignItems: 'stretch', zIndex: 2500, overflow: 'hidden',

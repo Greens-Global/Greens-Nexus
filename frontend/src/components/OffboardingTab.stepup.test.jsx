@@ -37,13 +37,15 @@ const detail = { statement, tracker: row, checklist: { exists: true, steps: [STE
 const stepUpRefusal = () => Object.assign(new Error('Verify your identity to continue.'), { status: 403, detail: { code: 'stepup_required', message: 'Verify your identity to continue.' } });
 const toastErr = vi.fn();
 const realOpen = window.open;
+let tabs;                     // the tab each press opened: pointed at the file, or closed again
 
 beforeEach(() => {
   NAMES.forEach((n) => { calls[n] = vi.fn().mockResolvedValue({}); });
   calls.exitStatements.mockResolvedValue({ exits: [row], canEdit: true, canSeeMoney: true, today: '2026-10-24' });
   calls.exitStatement.mockResolvedValue(detail);
   ensureStepUp.mockReset(); toastErr.mockReset();
-  window.open = vi.fn();
+  tabs = [];
+  window.open = vi.fn(() => { const t = { location: { href: '' }, close: vi.fn() }; tabs.push(t); return t; });
 });
 afterEach(() => { window.open = realOpen; });
 
@@ -58,7 +60,7 @@ describe('OffboardingTab - Open PDF and the identity check', () => {
   it('opens the PDF straight away when no identity check is asked for', async () => {
     calls.getDocUrl.mockResolvedValue({ url: 'https://files/final-pay.pdf' });
     await pressOpenPdf();
-    await waitFor(() => expect(window.open).toHaveBeenCalledWith('https://files/final-pay.pdf', '_blank', 'noopener'));
+    await waitFor(() => expect(tabs.at(-1)?.location.href).toBe('https://files/final-pay.pdf'));
     expect(calls.getDocUrl).toHaveBeenCalledWith('doc-9');
     expect(ensureStepUp).not.toHaveBeenCalled();
   });
@@ -67,7 +69,7 @@ describe('OffboardingTab - Open PDF and the identity check', () => {
     calls.getDocUrl.mockRejectedValueOnce(stepUpRefusal()).mockResolvedValueOnce({ url: 'https://files/final-pay.pdf' });
     ensureStepUp.mockResolvedValue({ ok: true });
     await pressOpenPdf();
-    await waitFor(() => expect(window.open).toHaveBeenCalledWith('https://files/final-pay.pdf', '_blank', 'noopener'));
+    await waitFor(() => expect(tabs.at(-1)?.location.href).toBe('https://files/final-pay.pdf'));
     expect(ensureStepUp).toHaveBeenCalledTimes(1);
     expect(calls.getDocUrl).toHaveBeenCalledTimes(2);
     expect(toastErr).not.toHaveBeenCalled();
@@ -79,7 +81,9 @@ describe('OffboardingTab - Open PDF and the identity check', () => {
     await pressOpenPdf();
     await waitFor(() => expect(ensureStepUp).toHaveBeenCalledTimes(1));
     await new Promise((r) => setTimeout(r, 20));
-    expect(window.open).not.toHaveBeenCalled();
+    expect(tabs).toHaveLength(1);
+    expect(tabs[0].location.href).toBe('');
+    expect(tabs[0].close).toHaveBeenCalled();
     expect(toastErr).not.toHaveBeenCalled();
     expect(calls.getDocUrl).toHaveBeenCalledTimes(1);
   });
@@ -98,7 +102,9 @@ describe('OffboardingTab - Open PDF and the identity check', () => {
     ensureStepUp.mockResolvedValue({ ok: false, error: 'interaction_in_progress' });
     await pressOpenPdf();
     await waitFor(() => expect(toastErr).toHaveBeenCalledWith('Identity check did not complete.'));
-    expect(window.open).not.toHaveBeenCalled();
+    expect(tabs).toHaveLength(1);
+    expect(tabs[0].location.href).toBe('');
+    expect(tabs[0].close).toHaveBeenCalled();
   });
 
   it('still refused after a check that passed: asks once, never in a loop', async () => {

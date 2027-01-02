@@ -8,16 +8,26 @@ import { clearShare } from '../shareTarget';
 
 const store = () => import('./store');
 
-export async function offlineRead(name, fetcher) {
+/** `onCache(savedAt)`: the answer came from the phone (so the screen can say so). */
+export async function offlineRead(name, fetcher, { onCache } = {}) {
+  const kept = async () => {
+    try {
+      const hit = await (await store()).getCached(name);
+      if (hit) { onCache?.(hit.savedAt); return hit; }
+    } catch { /* nothing kept */ }
+    return null;
+  };
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-    try { const hit = await (await store()).getCached(name); if (hit) return hit.data; } catch { /* nothing kept */ }
+    const hit = await kept();
+    if (hit) return hit.data;
   }
   let data;
   try {
     data = await fetcher();
   } catch (e) {
     if (!e?.status) {
-      try { const hit = await (await store()).getCached(name); if (hit) return hit.data; } catch { /* nothing kept */ }
+      const hit = await kept();
+      if (hit) return hit.data;
     }
     throw e;
   }

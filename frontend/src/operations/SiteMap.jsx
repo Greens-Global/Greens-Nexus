@@ -47,6 +47,7 @@ import { normalizeQuery } from '../sitemodel/unitQuery.js';
 import { reasonGroup } from '../sitemodel/panelModel.js';
 import DrillPanel from './DrillPanel';
 import { LAYERS, hoverFact, layerBuckets, layerColors, daysVacantOf, occupancyOf } from './siteMapLayers';
+import { copyText } from '../lib/copyText.js';
 
 const LAYER_KEY = 'nexus.ops.siteMap.layer';
 const readLayer = () => { try { const v = localStorage.getItem(LAYER_KEY); return LAYERS.some((l) => l.key === v) ? v : 'occupancy'; } catch { return 'occupancy'; } };
@@ -216,8 +217,10 @@ function UnitDetails({ u, fact, maint, facilityId, onOpenTicket, onReport, onLed
   const copy = async () => {
     setLink({ status: 'busy', url: '', error: '' });
     try {
-      const r = await api.getOpsCustomerLink(facilityId, u.n);
-      try { await navigator.clipboard.writeText(r.url); setLink({ status: 'copied', url: r.url, error: '' }); } catch { setLink({ status: 'shown', url: r.url, error: '' }); }
+      const asked = api.getOpsCustomerLink(facilityId, u.n);
+      const ok = await copyText(() => asked.then((x) => x.url));       // in the tap, or a phone refuses it
+      const r = await asked;
+      setLink({ status: ok ? 'copied' : 'shown', url: r.url, error: '' });
     } catch (e) { setLink({ status: 'idle', url: '', error: e?.message || 'Could not make the link' }); }
   };
   const occ = occupancyOf(u, fact); const days = daysVacantOf(u, fact);

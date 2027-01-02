@@ -106,17 +106,15 @@ describe('blobs', () => {
   it('refuses past the caps with words a person can act on', async () => {
     const big = { size: store.MAX_ONE_BLOB_BYTES + 1, type: 'video/mp4', name: 'clip.mp4' };
     await expect(store.putBlob(big)).rejects.toMatchObject({ code: 'blob-too-big' });
-    const spy = vi.spyOn(idb, 'getAll').mockResolvedValueOnce([{ size: store.MAX_BLOB_BYTES - 10, identity: 'crew@greensglobal.com|' }]);
+    await idb.put('blobs', { id: 'big', data: new ArrayBuffer(1), size: store.MAX_BLOB_BYTES - 10, identity: 'crew@greensglobal.com|' });
     const err = await store.putBlob(file(100)).catch((e) => e);
     expect(err.code).toBe('blobs-full');
     expect(err.message).toMatch(/Send what is waiting when you have signal/);
-    spy.mockRestore();
   });
 
   it('the budget is per person: one crew member\'s backlog never blocks the next', async () => {
-    const spy = vi.spyOn(idb, 'getAll').mockResolvedValue([{ size: store.MAX_BLOB_BYTES - 10, identity: 'other@greensglobal.com|' }]);
+    await idb.put('blobs', { id: 'theirs', data: new ArrayBuffer(1), size: store.MAX_BLOB_BYTES - 10, identity: 'other@greensglobal.com|' });
     expect(await store.blobBytes('crew@greensglobal.com|')).toBe(0);
-    spy.mockRestore();
     expect(await store.putBlob(file(100))).toBeTruthy();
   });
 
@@ -131,7 +129,9 @@ describe('blobs', () => {
     const live = await store.putBlob(file(10), { ref: 'outbox:live' });
     const orphan = await store.putBlob(file(10), { ref: 'outbox:gone' });
     const draft = await store.putBlob(file(10), { ref: 'draft:k1' });
-    await store.sweepOrphanOutboxBlobs(new Set(['live']));
+    await store.sweepOrphanOutboxBlobs(new Set(['live']));          // kept moments ago: its change may still be on its way
+    expect(await store.getBlob(orphan)).not.toBeNull();
+    await store.sweepOrphanOutboxBlobs(new Set(['live']), 0);
     expect(await store.getBlob(live)).not.toBeNull();
     expect(await store.getBlob(orphan)).toBeNull();
     expect(await store.getBlob(draft)).not.toBeNull();
@@ -152,5 +152,47 @@ describe('blobs', () => {
     await store.deleteBlobsFor('draft:k2');
     expect(await store.getBlob(a)).toBeNull();
     expect(await store.getBlob(b)).not.toBeNull();
+  });
+
+  // 01/01/2027: a day's photos were all read into memory at every launch, twice.
+  it('counting, sweeping and adding never read the bytes of the blobs already here', async () => {
+    const a = await store.putBlob(file(1000), { ref: 'outbox:e1' });
+    await store.putBlob(file(500), { ref: 'draft:k1' });
+    const all = vi.spyOn(idb, 'getAll'); const one = vi.spyOn(idb, 'get');
+    expect(await store.blobBytes()).toBe(1500);
+    await store.sweepBlobs();
+    await store.sweepOrphanOutboxBlobs(new Set(['e1']), 0);
+    await store.putBlob(file(10), { ref: 'draft:k2' });
+    await store.adoptBlobs([a], 'outbox:e2');
+    await store.deleteBlobsFor('draft:k1');
+    expect(all.mock.calls.concat(one.mock.calls).filter(([s]) => s === 'blobs')).toEqual([]);
+    all.mockRestore(); one.mockRestore();
+    expect(await store.blobBytes()).toBe(1010);
+  });
+
+  it('a photo an older build kept is counted once it has its record, and its holder still holds', async () => {
+    await idb.put('blobs', { id: 'old', data: new ArrayBuffer(7), size: 7, type: 'image/jpeg', name: 'o.jpg', ref: 'draft:k9', identity: 'crew@greensglobal.com|', createdAt: new Date().toISOString() });
+    expect(await store.blobBytes('crew@greensglobal.com|')).toBe(7);
+    await idb.del('blobs', 'old');                      // the older build in another tab removed it
+    expect(await store.blobBytes('crew@greensglobal.com|')).toBe(0);
+  });
+});
+
+describe('a database connection the phone dropped', () => {
+  it('opens a new one and goes on, without a reload', async () => {
+    await idb.put('meta', { key: 'k', value: 1 });
+    const db = await idb.openDb();
+    db.close();                                          // what iOS leaves behind: every transaction throws InvalidStateError
+    expect((await idb.get('meta', 'k')).value).toBe(1);
+    const again = await idb.openDb();
+    expect(again).not.toBe(db);
+    again.onclose();                                     // told about it: the next call opens a fresh one
+    expect(await idb.openDb()).not.toBe(again);
+  });
+
+  it('a real refusal (no room) is not tried twice', async () => {
+    let runs = 0;
+    await expect(idb.tx('meta', 'readwrite', () => { runs += 1; throw Object.assign(new Error('full'), { name: 'QuotaExceededError' }); })).rejects.toThrow('full');
+    expect(runs).toBe(1);
   });
 });

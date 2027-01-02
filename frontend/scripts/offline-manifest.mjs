@@ -50,6 +50,10 @@ export const OFFLINE_SCREENS = [
   'src/construction/job/ChangesTab.jsx',
   'src/construction/job/FieldTicketSheet.jsx',
   'src/construction/job/CloseoutTab.jsx',
+  // A technician's tickets and Mark Done (01/01/2027), opened from Workday's tile.
+  'src/maintenance/maintenanceOffline.js',
+  'src/maintenance/MyWorkSheet.jsx',
+  'src/maintenance/FinishWork.jsx',
 ];
 
 // Unhashed files the shell asks for (index.html's guard, the manifest, icons).

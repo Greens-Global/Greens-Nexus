@@ -9,10 +9,12 @@
 // changes can point at it while it waits.
 //
 //   fieldWrite(kind, { payload, files, group, id, label })
-//     online   -> sent now (photos uploaded now); no answer -> queued with the
-//                 same id AND the same body (a photo already uploaded keeps
-//                 its upload - never a second copy), so a write that did
-//                 land is answered once
+//     online   -> sent now; no answer -> queued with the same id AND the same
+//                 body (a photo already uploaded keeps its upload - never a
+//                 second copy), so a write that did land is answered once. One
+//                 that carries files is saved on the phone BEFORE it is sent
+//                 (outbox.sendNow, 01/01/2027), so an app closed halfway
+//                 through an upload loses nothing
 //     offline  -> queued; the outbox sends it, in order, when there is signal
 //     a group with something still waiting (a log made offline) -> queued,
 //                 so the order holds
@@ -28,11 +30,12 @@
 // the one already here, never a second empty log whose blank notes would be
 // sent over the first one's words.
 import { api } from '../api';
-import { enqueue, registerKind, kindHandler, listEntries, getEntry, discardEntry, newOutboxId } from '../lib/offline/outbox';
+import { enqueue, sendNow, isHolding, registerKind, kindHandler, listEntries, getEntry, discardEntry, newOutboxId } from '../lib/offline/outbox';
 import { readThrough, getCached, isOffline, OfflineError } from '../lib/offline/store';
 import { currentIdentity } from '../lib/offline/identity';
 import { formatDate } from '../lib/datetime';
 import { uploadConstructionMedia } from './lib/upload';
+import { clearFieldDraft, logDraftId } from './lib/fieldDraft';
 
 export const K = {
   LOG_CREATE: 'construction:log-create',
@@ -85,7 +88,7 @@ async function uploadPayload(ctx, blobId, projectId) {
     // up, or that refuses the upload, is an answer too (12/14/2026: a missing
     // bucket left a job photo "Waiting to Send" forever with its reason
     // dropped); Retry sends it once storage is fixed.
-    if (error) throw Object.assign(new Error(error), /not supported|limit is|empty|cannot be read|not set up|row-level security|unauthorized/i.test(error) ? { status: 422 } : {});
+    if (error) throw Object.assign(new Error(error), /not supported|limit is|empty|cannot be read|not set up|row-level security|unauthorized|maximum allowed size/i.test(error) ? { status: 422 } : {});
     return JSON.stringify(payload);
   });
   try { return JSON.parse(raw); } catch { return { url: raw }; }
@@ -202,6 +205,7 @@ registerConstructionKinds();
 // ── One write, now or later ──────────────────────────────────────────────────
 async function groupWaiting(group) {
   if (!group) return false;
+  if (isHolding(group)) return true;
   try {
     return (await listEntries()).some((x) => x.group === group && ['pending', 'sending', 'parked'].includes(x.state));
   } catch { return false; }
@@ -222,6 +226,13 @@ export async function fieldWrite(kind, { payload, files = [], group = '', id = '
     }).then((entry) => ({ queued: entry }));
   };
   if (isOffline() || await groupWaiting(group)) return queue();
+  if (files.length) {
+    try { return await sendNow({ id: entryId, kind, group: group || kind, label, after, payload, blobs: files }); } catch (e) {
+      // This browser cannot keep it (private browsing, Act As, a full phone):
+      // it goes straight from the screen, as below.
+      if (!(e instanceof OfflineError)) throw e;
+    }
+  }
   const handler = kindHandler(kind);
   const direct = { id: entryId, kind, payload, blobs: files.map((_, i) => `direct:${i}`) };
   // What the writes this one follows answered: a log started on this phone
@@ -376,6 +387,7 @@ export const submitLog = (log, signedName) => fieldWrite(K.LOG_SUBMIT, { payload
  *  server holds is removed there (its author, never submitted). True when it
  *  is gone; false when the server's copy has to wait for signal. */
 export async function discardLog(log) {
+  clearFieldDraft('log', logDraftId(log));      // what was typed on this phone and not saved
   let entries = [];
   try { entries = await listEntries(); } catch { /* none */ }
   const made = log.createEntryId ? entries.find((x) => x.id === log.createEntryId) || await getEntry(log.createEntryId).catch(() => null) : null;

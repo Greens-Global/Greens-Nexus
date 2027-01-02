@@ -5,7 +5,10 @@
 //
 // PUSH (unchanged): a push from the server (push.py) carries the same notice
 // the bell shows - title, body, the screen to open - and this shows it as a
-// system notification; a tap opens or focuses Nexus on that screen.
+// system notification; a tap opens or focuses Nexus on that screen. An open
+// Nexus moves there by itself (src/lib/pushOpen.js), so what was being written
+// is asked about, never thrown away; the page is loaded again only when nothing
+// in it answers.
 //
 // OFFLINE APP SHELL. The build writes MANIFEST below (scripts/offline-
 // manifest.mjs): the build id, the app shell's hashed JS / CSS (the entry and
@@ -309,6 +312,21 @@ self.addEventListener('push', (event) => {
   event.waitUntil(self.registration.showNotification(title, options));
 });
 
+// Ask an open window to go to the screen itself. False when it does not answer
+// (a sign-in page, an older build, a page still waking up).
+const OPEN_WAIT_MS = 1500;
+function openInside(client, url) {
+  return new Promise((resolve) => {
+    let ch;
+    const timer = setTimeout(() => resolve(false), OPEN_WAIT_MS);
+    try {
+      ch = new MessageChannel();
+      ch.port1.onmessage = (e) => { clearTimeout(timer); resolve(!!(e.data && e.data.ok)); };
+      client.postMessage({ type: 'nexus:open', url }, [ch.port2]);
+    } catch { clearTimeout(timer); resolve(false); }
+  });
+}
+
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const url = (event.notification.data && event.notification.data.url) || '/';
@@ -326,6 +344,7 @@ self.addEventListener('notificationclick', (event) => {
     for (const client of all) {
       if (new URL(client.url).origin === self.location.origin) {
         if ('focus' in client) await client.focus();
+        if (await openInside(client, target)) return;
         if ('navigate' in client && client.url !== target) {
           try { await client.navigate(target); } catch { /* a cross-document client we cannot steer; focused is enough */ }
         }

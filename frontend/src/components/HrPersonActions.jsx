@@ -22,6 +22,7 @@ import { useEffect, useRef, useState } from 'react';
 import { X, Send, FileSignature, FolderOpen, TrendingUp, ArrowRight, AlertTriangle, LogOut, Shield, FileText, ChevronRight, CalendarClock } from 'lucide-react';
 import { api } from '../api';
 import { Spinner } from './AsyncState';
+import PdfFrame from './PdfFrame';
 import { usDay, EmailPreviewModal, Problem } from './HiringPacket';
 import { usePeopleDirectory } from '../lib/queries';
 import { currencyOptions } from '../asset/lib/currency';
@@ -170,9 +171,8 @@ export function PromoteModal({ employee: e, mode = 'promotion', canSeePay, asMan
   const [ack, setAck] = useState(false);
   const [busy, setBusy] = useState('');
   const [mail, setMail] = useState(null);
-  const [pv, setPv] = useState(null);         // the finished letter: {loading} | {url, unfilled} | {error}
+  const [pv, setPv] = useState(null);         // the finished letter: {loading} | {blob, unfilled} | {error}
   const pvTurn = useRef(0);
-  useEffect(() => () => { if (pv?.url) URL.revokeObjectURL(pv.url); }, [pv]);
   // Existing Pay, read only, beside New Pay (Neil, 12/10/2026 - it replaced
   // Increase By: HR types the new pay and the letter says what it went up by).
   const [cur, setCur] = useState(null);       // their pay now; null = none on file, false = it did not load
@@ -229,7 +229,7 @@ export function PromoteModal({ employee: e, mode = 'promotion', canSeePay, asMan
       const out = await api.previewPromotionLetter(e.id, { inputs: b.inputs, pay: b.pay });
       if (turn !== pvTurn.current) return;
       const bytes = Uint8Array.from(atob(out.pdf || ''), ch => ch.charCodeAt(0));
-      setPv({ url: URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' })), unfilled: out.unfilled || [] });
+      setPv({ blob: new Blob([bytes], { type: 'application/pdf' }), unfilled: out.unfilled || [] });
     } catch (err) { if (turn === pvTurn.current) setPv({ error: err?.message || 'Could not build the letter.' }); }
   }
   async function send() {
@@ -360,7 +360,7 @@ export function PromoteModal({ employee: e, mode = 'promotion', canSeePay, asMan
               {pv.error && <Warn>{pv.error}</Warn>}
               {pv.error && <button type="button" className="secondary-btn" onClick={loadLetter} style={{ fontSize: 12, marginTop: 8 }}>Try Again</button>}
               {!pv.error && <div style={{ height: 560, marginTop: 10, border: '1px solid var(--line)', borderRadius: 12, overflow: 'hidden', display: 'flex' }}>
-                {pv.url ? <iframe title="Letter preview" src={`${pv.url}#toolbar=0`} style={{ flex: 1, border: 'none' }} />
+                {pv.blob ? <PdfFrame title="Letter preview" blob={pv.blob} hash="#toolbar=0" style={{ flex: 1, border: 'none' }} />
                   : <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Spinner size="section" /></div>}
               </div>}
             </div>

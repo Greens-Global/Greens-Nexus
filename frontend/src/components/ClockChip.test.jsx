@@ -11,7 +11,7 @@ import ClockChip from './ClockChip';
 afterEach(cleanup);
 
 const actions = () => ({ punchIn: vi.fn(), toggleBreak: vi.fn(), punchOut: vi.fn(), startCapture: vi.fn(), stopCapture: vi.fn(), openClock: vi.fn() });
-const working = (extra = {}) => ({ state: 'in', timer: '2:10', todayMin: 130, sinceLabel: 'since 7:52 AM', lost: false, note: '', busy: false, breakBusy: false, capture: null, actions: actions(), ...extra });
+const working = (extra = {}) => ({ state: 'in', timer: '2:10', todayMin: 130, sinceLabel: 'since 7:52 AM', lost: null, note: '', busy: false, breakBusy: false, capture: null, actions: actions(), ...extra });
 const btn = (name) => screen.getByRole('button', { name });
 // The transport's pressable buttons, in order (the gone ones are aria-hidden).
 const shown = (container) => [...container.querySelectorAll('.sbtr-slot:not(.is-gone) .sbtr-btn')].map((b) => b.getAttribute('aria-label'));
@@ -147,14 +147,26 @@ describe('ClockChip', () => {
     expect(screen.getByText('since 7:52 AM')).toBeTruthy();
   });
 
-  it('a parked punch: the warning line and Retry; the rail dial carries the alert', () => {
-    const r = render(<ClockChip vm={working({ lost: true })} />);
-    expect(screen.getByText(/A punch has not recorded/)).toBeTruthy();
-    expect(btn('Retry Punch Out')).toBeTruthy();
-    r.unmount();
-    const { container } = render(<ClockChip vm={working({ lost: true })} variant="rail" />);
-    expect(container.querySelector('.sbring-alert')).toBeTruthy();
-    expect(screen.getByRole('button', { name: /A punch has not recorded/ })).toBeTruthy();
+  // 01/01/2027: Stop read "Retry Punch Out" whatever was saved, and clocked people out.
+  it('a parked punch: its line and a Retry that names it and sends only that; Punch Out stays Punch Out', () => {
+    const lost = { text: 'Your break end at 12:30 PM is saved on this phone.', retry: 'Retry End Break' };
+    for (const variant of ['wide', 'rail']) {
+      const vm = working({ lost, state: 'break' });
+      vm.actions.retry = vi.fn();
+      const { container, unmount } = render(<ClockChip vm={vm} variant={variant} />);
+      expect(container.textContent).toMatch(/is saved on this phone/);
+      expect(container.querySelector('.sbring-alert')).toBeTruthy();
+      fireEvent.click(btn('Retry End Break'));
+      expect(vm.actions.retry).toHaveBeenCalledTimes(1);
+      expect(vm.actions.punchOut).not.toHaveBeenCalled();
+      expect(btn('Punch Out')).toBeTruthy();
+      unmount();
+    }
+  });
+
+  it('says quietly when it is the copy saved on this phone', () => {
+    render(<ClockChip vm={working({ saved: 'Opened from this phone (saved 01/01/2027, 7:02 AM).' })} />);
+    expect(screen.getByRole('status').textContent).toBe('Opened from this phone (saved 01/01/2027, 7:02 AM).');
   });
 
   it('folded rail: the dial opens the clock and the transport works without expanding', () => {

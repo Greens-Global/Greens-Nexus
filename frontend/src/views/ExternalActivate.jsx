@@ -57,11 +57,20 @@ export default function ExternalActivate({ token }) {
         setInvite(d);
         // A DIFFERENT account already signed in on this browser: confirm the
         // switch before anything else - same email skips straight through.
-        setPhase(d.sessionConflict && d.signedInAs ? 'switch' : 'intro');
+        setPhase(d.sessionConflict && d.signedInAs ? 'switch' : landing(d));
       })
       .catch(e => { if (!dead) { setInvalidMsg(e.message); setPhase('invalid'); } });
     return () => { dead = true; };
   }, [token]);
+
+  // Back from the mail app while a code is still good: the box for it, not
+  // the button that would send another and end it (01/01/2027).
+  const landing = (d) => {
+    if (!d.codeStep) return 'intro';
+    const sms = d.codeStep === 'phone' || d.codeChannel === 'sms';
+    setSentTo({ channel: sms ? 'sms' : 'email', hint: sms ? d.phoneMasked : d.email, delivered: true });
+    return d.codeStep === 'phone' ? 'phone-code' : 'code';
+  };
 
   const sendCode = async (channel = '') => {
     setBusy(true); setError('');
@@ -136,7 +145,7 @@ export default function ExternalActivate({ token }) {
               account out on this browser and activates this invitation for <strong>{invite.email}</strong>.
             </p>
             <div style={{ display: 'grid', gap: 9 }}>
-              <button style={primaryBtn} onClick={() => setPhase('intro')}>Continue</button>
+              <button style={primaryBtn} onClick={() => setPhase(landing(invite))}>Continue</button>
               <button style={{ ...primaryBtn, background: '#fff', color: '#0f3d2e', border: '1.5px solid #0f3d2e' }}
                 onClick={() => window.location.assign('/')}>
                 Cancel

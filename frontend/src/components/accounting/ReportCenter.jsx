@@ -95,10 +95,10 @@ export default function ReportCenter({ groups = [], limited = false, onOpen }) {
           <input ref={filterBox} type="text" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search reports" placeholder="Find a report by name, group or owner (Ctrl+F)"
             style={{ ...control, width: '100%', paddingLeft: 28 }} />
         </div>
-        <div role="group" aria-label="Show" style={{ display: 'inline-flex', border: '1px solid var(--border-color)', borderRadius: 8, overflow: 'hidden' }}>
+        <div role="group" aria-label="Show" className="scroll-tabs" style={{ display: 'inline-flex', maxWidth: '100%', border: '1px solid var(--border-color)', borderRadius: 8 }}>
           {FILTERS.map((f) => (
             <button key={f.key} type="button" aria-pressed={show === f.key} onClick={() => setShow(f.key)}
-              style={{ border: 'none', padding: '0 10px', height: 28, font: 'inherit', fontSize: 12, cursor: 'pointer', fontWeight: show === f.key ? 600 : 400,
+              style={{ border: 'none', padding: '0 10px', height: 28, flexShrink: 0, whiteSpace: 'nowrap', font: 'inherit', fontSize: 12, cursor: 'pointer', fontWeight: show === f.key ? 600 : 400,
                 background: show === f.key ? 'var(--wk-brand-tint, #e8ecfd)' : 'var(--bg-card)', color: show === f.key ? 'var(--wk-brand-ink, #2b45e1)' : 'var(--text-secondary)' }}>
               {f.label}{f.key === 'standard' ? ` (${counts.standard})` : f.key === 'memorized' && saved ? ` (${counts.memorized})` : ''}
             </button>

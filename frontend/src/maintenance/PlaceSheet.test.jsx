@@ -22,7 +22,10 @@ vi.mock('../api', () => {
   const named = { getMaintenancePlace: (...a) => getMaintenancePlace(...a), reportPlaceProblem: (...a) => reportPlaceProblem(...a), startMaintenanceWork: (...a) => startMaintenanceWork(...a) };
   return { api: new Proxy({}, { get: (_, k) => named[k] || (() => Promise.resolve([])) }) };
 });
-vi.mock('../tickets/evidenceUpload', () => ({ uploadTicketEvidence: vi.fn(() => Promise.resolve('https://x.supabase.co/storage/v1/object/public/ticket-evidence/a.jpg')) }));
+const putObject = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock('../lib/storageUpload', () => ({ putObject }));
+vi.mock('../lib/supabase', () => ({ supabase: { storage: { from: () => ({ getPublicUrl: () => ({ data: { publicUrl: 'https://x.supabase.co/storage/v1/object/public/ticket-evidence/a.jpg' } }) }) } } }));
+vi.mock('../lib/storageView', async (orig) => ({ ...(await orig()), toViewUrl: (u) => u }));
 
 // The ticket property picker, as a plain list (its own tests cover the real one).
 vi.mock('../tickets/PropertySelect', () => ({

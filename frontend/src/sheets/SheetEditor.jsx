@@ -1260,10 +1260,12 @@ function SheetGrid({ doc, awareness = null, canEdit = true, me = null, title = '
     if (pdfBusy) return false;
     setPdfBusy(how);
     try {
-      const out = await sheetPdf(doc, title, { ...setup, tabId: tab.id, variables, variableValues });
-      if (how === 'print') printPdf(out.bytes);
-      else if (how === 'sign') await onSendForSignature?.(out);
-      else downloadBlob(new Blob([out.bytes], { type: 'application/pdf' }), out.name);
+      let out = null;
+      const make = async () => { out = await sheetPdf(doc, title, { ...setup, tabId: tab.id, variables, variableValues }); return out.bytes; };
+      // Print makes the PDF itself: its tab has to open in the tap on a phone.
+      if (how === 'print') await printPdf(make); else await make();
+      if (how === 'sign') await onSendForSignature?.(out);
+      else if (how !== 'print') downloadBlob(new Blob([out.bytes], { type: 'application/pdf' }), out.name);
       if (out.charts) toastErr?.(`${out.charts === 1 ? 'A chart is' : `${out.charts} charts are`} not in the PDF - charts stay on the sheet.`);
       return true;
     } catch (err) {

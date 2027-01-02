@@ -18,6 +18,8 @@ import { currencyOptions } from '../asset/lib/currency';
 import { DateField, PersonSelect, AvatarName } from '../tasks/components';
 import LoadingButton from '../ui/LoadingButton';
 import { DateInput } from '../ui/DateInput';
+import { openFile } from '../lib/openFile';
+import { usePanelBack } from '../lib/usePanelBack';
 
 export const OPEN_REIMBURSEMENTS = 'nexus:open-reimbursements';
 const CATEGORIES = [
@@ -85,7 +87,7 @@ async function uploadAll(files) {
 }
 
 async function openReceipt(id, i, onErr) {
-  try { const r = await api.reimbursementReceiptUrl(id, i); if (r?.url) window.open(r.url, '_blank', 'noopener'); }
+  try { await openFile(() => api.reimbursementReceiptUrl(id, i)); }
   catch (e) { onErr?.(e?.message || 'Could not open the receipt'); }
 }
 
@@ -385,6 +387,8 @@ export default function ReimbursementsTile({ autoOpen = false, flash = () => {} 
   // A click outside nudges instead of closing (lib/usePopupNudge.js).
   const { nudge, reset: resetNudge, popupClass, closeClass } = usePopupNudge();
   const phone = useIsMobile('(max-width: 640px)');
+  const backdrop = useRef(null);
+  usePanelBack(open && phone, backdrop, () => setOpen(false));
   useEffect(() => { if (!open) resetNudge(); }, [open, resetNudge]);
   const [tab, setTab] = useState('mine');
   const [hrTab, setHrTab] = useState('approver_approved');
@@ -469,7 +473,7 @@ export default function ReimbursementsTile({ autoOpen = false, flash = () => {} 
       <ArrowRight className="wd-askhr-go" size={15} aria-hidden="true" />
     </button>
     {open && (
-      <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', zIndex: 2000, display: 'flex', alignItems: phone ? 'center' : 'stretch', justifyContent: phone ? 'center' : 'flex-end', padding: 0 }}
+      <div ref={backdrop} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', zIndex: 2000, display: 'flex', alignItems: phone ? 'center' : 'stretch', justifyContent: phone ? 'center' : 'flex-end', padding: 0 }}
         onClick={nudge}>
         {/* A phone gets the whole screen, like Purchase Requests (phone pass, Oct 29 2026). */}
         <div role="dialog" aria-label="Reimbursements" className={`${popupClass}${phone ? ' nx-sheet' : ' nx-sheet-right'}`} onClick={(e) => e.stopPropagation()}

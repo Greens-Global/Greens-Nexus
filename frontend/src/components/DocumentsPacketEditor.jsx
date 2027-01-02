@@ -33,6 +33,7 @@ import { api } from '../api';
 import { setPendingOpen } from '../lib/pendingOpen';
 import { flowFor, keyLabel, formKey, readinessSummary } from '../lib/packetFlow';
 import { Spinner, LoadingState } from './AsyncState';
+import PdfFrame from './PdfFrame';
 import SignOnceModal from './SignOnceModal';
 import PacketReadiness from './PacketReadiness';
 import PacketIntakePanel from './PacketIntakePanel';
@@ -77,13 +78,13 @@ const ONCE_ROLES = (role) => !['employee', 'manager', 'sender'].includes(role);
 const COUNTRY_NAMES = { US: 'United States', IN: 'India', CA: 'Canada', GB: 'United Kingdom', AE: 'United Arab Emirates', PH: 'Philippines', MX: 'Mexico', AU: 'Australia' };
 
 function PreviewModal({ templateId, name, companyId, flow, letterheadId, onClose, toastErr }) {
-  const [url, setUrl] = useState('');
+  const [pdf, setPdf] = useState(null);
   useEffect(() => {
-    let made = '';
+    let live = true;
     api.renderPacketPreview({ template_id: templateId, entity_id: companyId || '', flow, letterhead_id: letterheadId || '' })
-      .then(({ blob }) => { made = URL.createObjectURL(blob); setUrl(made); })
+      .then(({ blob }) => { if (live) setPdf(blob); })
       .catch(e => { toastErr(e?.message || 'Could not render the preview.'); onClose(); });
-    return () => { if (made) URL.revokeObjectURL(made); };
+    return () => { live = false; };
   }, [templateId]);   // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div onClick={e => e.target === e.currentTarget && onClose()}
@@ -96,7 +97,7 @@ function PreviewModal({ templateId, name, companyId, flow, letterheadId, onClose
           </div>
           <button onClick={onClose} aria-label="Close" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', display: 'flex', padding: 4 }}><X size={18} /></button>
         </div>
-        {url ? <iframe title="Packet document preview" src={url} style={{ flex: 1, border: 'none', borderRadius: '0 0 16px 16px' }} />
+        {pdf ? <PdfFrame title="Packet document preview" blob={pdf} style={{ flex: 1, border: 'none', borderRadius: '0 0 16px 16px' }} />
           : <LoadingState />}
       </div>
     </div>

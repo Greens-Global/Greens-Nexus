@@ -46,7 +46,7 @@ function useClaim(on) {
 
 export default function HomeTimeClock() {
   const { timeTrackingExempt } = useRole() || {};
-  const { status, vm, now, busy, busyLabel, note, act, modals } = usePunchClock();
+  const { status, vm, now, busy, busyLabel, note, saved, act, modals } = usePunchClock();
   const live = !!status && !status.error && !vm.exempt;
   useClaim(live);
 
@@ -83,6 +83,9 @@ export default function HomeTimeClock() {
         {dur && <span className="dk-tc-dur">{dur}</span>}
       </div>
       {detail && <div className="dk-tc-detail">{detail}</div>}
+      {/* A punch saved on the phone, or the copy the app opened from with no
+          signal (01/01/2027) - not while the last tap already says so. */}
+      {saved && !(note && !note.ok) && <p className="dk-tc-note" role="status">{saved}</p>}
       {(vm.state === 'in' || vm.state === 'break') && <ShiftTrack track={vm.track} className="dk-tc-track" />}
       {kinds.length > 0 && (
         <div className="dk-tc-actions">

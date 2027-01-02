@@ -101,6 +101,7 @@ import { useIsMobile } from '../lib/useIsMobile';
 import UnsavedChangesPrompt from '../components/UnsavedChangesPrompt';
 import SaveRow from '../components/SaveRow';
 import { dialog } from '../ui/dialog';
+import MoveButtons from '../ui/MoveButtons';
 import { useDraft } from '../lib/useDraft';
 import { GroupDirtyContext, useGroupDirty, makeGroupReporter, saveAll } from '../lib/groupDirty';
 import { setInlineDirty, setPopStay } from '../lib/dialogGuard';
@@ -1767,6 +1768,15 @@ function SenderOverrideModal({ templates, grp, onClose, onSaved, toastOk, toastE
     });
   }
 
+  // One place up (-1) or down (1), for a finger and the keyboard.
+  function stepRow(key, by) {
+    const i = rowKeys.indexOf(key);
+    if (!rowKeys[i + by]) return;
+    const next = [...rowKeys];
+    [next[i], next[i + by]] = [next[i + by], next[i]];
+    setFieldOrder(next);
+  }
+
   // Live preview - debounced, never persisted; mirrors the exact render path
   // a real send takes (backend reuses myhr._render_override_signature).
   useEffect(() => {
@@ -1898,9 +1908,9 @@ function SenderOverrideModal({ templates, grp, onClose, onSaved, toastOk, toastE
 
           <div>
             <label style={labelStyle}>Field Order</label>
-            <div style={{ fontSize: 11, color: 'var(--muted)', marginBottom: 6 }}>Drag to set the order fields appear in. Blank fields are left out.</div>
+            <div style={{ fontSize: 11, color: 'var(--muted)', marginBottom: 6 }}>Drag a field, or use its arrows, to set the order they appear in. Blank fields are left out.</div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              {rowKeys.map(key => {
+              {rowKeys.map((key, at) => {
                 const rowLabel = key.startsWith('custom:')
                   ? (customFields[Number(key.slice(7))]?.label || `Custom Field ${Number(key.slice(7)) + 1}`)
                   : OVERRIDE_ROW_LABELS[key];
@@ -1916,7 +1926,8 @@ function SenderOverrideModal({ templates, grp, onClose, onSaved, toastOk, toastE
                       opacity: dragKey === key ? 0.45 : 1, fontSize: 13, color: 'var(--ink)',
                     }}>
                     <GripVertical size={14} style={{ color: 'var(--muted)', flexShrink: 0 }} />
-                    {rowLabel}
+                    <span style={{ flex: 1, minWidth: 0 }}>{rowLabel}</span>
+                    <MoveButtons name={rowLabel} first={at === 0} last={at === rowKeys.length - 1} onMove={by => stepRow(key, by)} />
                   </div>
                 );
               })}

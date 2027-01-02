@@ -30,6 +30,7 @@ import ApproveDue from './timesheet/ApproveDue';
 import HoldButton, { HOLD_RECORD_MS } from '../ui/HoldButton';
 import PrintTimeSheetButton from './timesheet/PrintTimeSheetButton';
 import { CloseEarlyButton, CloseEarlySheet, ClosedEarlyLine } from './timesheet/CloseEarly';
+import { openFile } from '../lib/openFile';
 
 const ACTION_LABEL = {
   submitted: 'submitted the time sheet', resubmitted: 'sent it back to the manager',
@@ -396,8 +397,7 @@ function TimesheetReviewPanel({ review, self, anchor, periodLabel, nameFor, onCh
   // Full HR and Super Administrators (Neil, Oct 20) - no longer listed in Documents.
   async function openSigned() {
     try {
-      const { url } = await api.downloadSign(r.signRequestId);
-      window.open(url, '_blank', 'noopener');
+      await openFile(() => api.downloadSign(r.signRequestId));
     } catch (e) { toastErr?.(e?.message || 'Could not open the signed copy.'); }
   }
   const closedBy = r.status === 'completed' ? (r.rounds || []).at(-1)?.action : '';

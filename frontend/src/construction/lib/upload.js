@@ -12,6 +12,7 @@
 // the length of a jobsite LTE upload.
 import { supabase } from '../../lib/supabase';
 import { toViewUrl } from '../../lib/storageView';
+import { putObject } from '../../lib/storageUpload';
 
 export const BUCKET = 'construction-media';
 
@@ -226,18 +227,14 @@ export async function uploadConstructionMedia(file, { projectId, kind: asKind = 
   const id = (crypto.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`);
   const path = `construction/${projectId}/${id}.${safeExt(upload)}`;
 
-  const { data, error } = await supabase.storage.from(BUCKET).upload(path, upload, {
-    contentType: upload.type || 'application/octet-stream',
-    upsert: false,
-    cacheControl: '31536000',   // ids are unique, so the object is immutable
-  });
-  if (error || !data) return { payload: null, error: uploadErrorWords(error) };
+  // ids are unique, so the object is immutable; a stalled upload gives up (lib/storageUpload.js)
+  try { await putObject({ bucket: BUCKET, path, file: upload }); } catch (error) { return { payload: null, error: uploadErrorWords(error) }; }
 
-  const { data: pub } = supabase.storage.from(BUCKET).getPublicUrl(data.path);
+  const { data: pub } = supabase.storage.from(BUCKET).getPublicUrl(path);
 
   // Viewer URL so the preview shows before the save (the bucket is private);
   // api.js turns it back into the canonical URL on the way to the backend.
-  return { error: null, payload: { ...common, storage_path: data.path, url: toViewUrl(pub.publicUrl) } };
+  return { error: null, payload: { ...common, storage_path: path, url: toViewUrl(pub.publicUrl) } };
 }
 
 /** Any file kind from a clipboard paste - photos, but also a dragged-in clip.
@@ -268,10 +265,7 @@ export async function uploadJobDocument(file, { projectId }) {
   if (!supabase) return { url: '', name: '', error: 'Storage is not connected, so files cannot be attached here.' };
   const id = (crypto.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`);
   const path = `construction/${projectId}/${id}.${type === 'application/pdf' ? 'pdf' : safeExt(file)}`;
-  const { data, error } = await supabase.storage.from(BUCKET).upload(path, file, {
-    contentType: type, upsert: false, cacheControl: '31536000',
-  });
-  if (error || !data) return { url: '', name: '', error: uploadErrorWords(error) };
-  const { data: pub } = supabase.storage.from(BUCKET).getPublicUrl(data.path);
+  try { await putObject({ bucket: BUCKET, path, file }); } catch (error) { return { url: '', name: '', error: uploadErrorWords(error) }; }
+  const { data: pub } = supabase.storage.from(BUCKET).getPublicUrl(path);
   return { url: toViewUrl(pub.publicUrl), name: file.name || 'Document', error: null };
 }

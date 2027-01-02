@@ -73,4 +73,3 @@ export async function returnPdf({ name, year, sub, verdict, sections, columns, w
   return doc.save();
 }
 export async function exportPdf(args) { downloadBlob(fileName(args.name, args.year, 'pdf'), new Blob([await returnPdf(args)], { type: 'application/pdf' })); }
-export async function printReturn(args) { const { printPdf } = await import('../../../lib/printPdf'); printPdf(await returnPdf(args)); }

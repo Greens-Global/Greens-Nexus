@@ -3,7 +3,8 @@ import { createPortal } from 'react-dom';
 import { ChevronLeft, ChevronRight, ChevronDown, ChevronUp, CalendarDays, Info, StickyNote, ArrowLeftRight, CloudRain, Check, CalendarCheck, Copy, RefreshCw, ClipboardList } from 'lucide-react';
 import { api } from '../api';
 import { dialog } from '../ui/dialog';
-import { zoneClock, formatHHMM, formatMonthDay, formatDate } from '../lib/datetime';
+import { zoneClock, formatHHMM, formatMonthDay, formatDate, formatDateTime } from '../lib/datetime';
+import { offlineRead } from '../lib/offline/read';
 import { FS } from '../lib/typeScale';
 import { utcToInputTz } from '../lib/displayTz';
 import { zoneOptionLabel } from '../lib/worldClockZones';
@@ -120,17 +121,31 @@ function MyShiftsBody({ part: partProp = 'mine', embedded = false, focusConfirm 
       .then((r) => { if (live) setShiftForms((Array.isArray(r) ? r : r?.forms || []).filter((f) => f.showOnShifts)); }).catch(() => {});
     return () => { live = false; };
   }, [mine]);
+  // Through the phone (01/01/2027): at a dead spot the week is the one this
+  // phone saved, and the card says so - it used to be an error, with the
+  // shift's Fill a Form button gone too. Coming back to the app reads it
+  // again without clearing it (a manager may have changed it meanwhile).
+  const [savedAt, setSavedAt] = useState('');
+  const [back, setBack] = useState(0);
+  const shownFor = useRef('');      // the week on screen, so a re-read never blanks it
+  const readAt = useRef(0);
   useEffect(() => {
     let live = true;
-    setData(null); setError(null);
-    api.timeMySchedule(start, end).then((r) => {
+    const week = `${start}|${end}|${reload}`;
+    if (shownFor.current !== week) { setData(null); setSavedAt(''); }
+    setError(null);
+    readAt.current = Date.now();
+    let from = '';
+    offlineRead(`shifts:mine:${start}|${end}`, () => api.timeMySchedule(start, end), { onCache: (at) => { from = at; } }).then((r) => {
       if (!live) return;
+      shownFor.current = week;
+      setSavedAt(from);
       setData(r);
       setGroupless(!(r?.teams || []).length);
       if (r?.weekStart === 'sunday' || r?.weekStart === 'monday') setWeekStartPref(r.weekStart);
-    }).catch((e) => { if (live) setError(e?.message || 'Your shifts could not be loaded.'); });
+    }).catch((e) => { if (live && shownFor.current !== week) setError(e?.message || 'Your shifts could not be loaded.'); });
     return () => { live = false; };
-  }, [start, end, reload]);
+  }, [start, end, reload, back]);
   // Actuals (Phase 1, Oct 14): what the clock said on my own past and
   // running shifts - a bar on the block, the details on hover. Fetched
   // beside the week, never blocking it; a failed call is no bars.
@@ -271,6 +286,31 @@ function MyShiftsBody({ part: partProp = 'mine', embedded = false, focusConfirm 
   // Read on every render (the 30 s `now` tick redraws this), so the Today
   // mark moves at the person's own midnight.
   const todayKey = ownToday(myHomeZone);
+  // Back in front of the person: read the week again, and when the day has
+  // changed since and they were on this week, move to the week it is now.
+  const dayRef = useRef(todayKey);
+  const firstRef = useRef('');
+  useEffect(() => { firstRef.current = start; }, [start]);
+  useEffect(() => {
+    const again = () => {
+      if (document.visibilityState === 'hidden') return;
+      const today = ownToday(myHomeZone);
+      const was = dayRef.current;
+      dayRef.current = today;
+      const weekOf = (k) => isoDate(weekStartOf(parseIso(k), weekStart));
+      if (today !== was && firstRef.current === weekOf(was) && weekOf(today) !== weekOf(was)) { setCursor(parseIso(today)); return; }
+      if (Date.now() - readAt.current > 30000) setBack((n) => n + 1);
+    };
+    const online = () => { readAt.current = 0; again(); };
+    document.addEventListener('visibilitychange', again);
+    window.addEventListener('pageshow', again);
+    window.addEventListener('online', online);
+    return () => {
+      document.removeEventListener('visibilitychange', again);
+      window.removeEventListener('pageshow', again);
+      window.removeEventListener('online', online);
+    };
+  }, [myHomeZone, weekStart]);
   const days = useMemo(() => {
     if (!data) return [];
     const placed = {};
@@ -506,6 +546,7 @@ function MyShiftsBody({ part: partProp = 'mine', embedded = false, focusConfirm 
           days come right after the week line (UI pass, 12/02/2026). */}
       {!embedded && calendarRow}
 
+      {savedAt && !error && <p role="status" style={{ fontSize: 13, color: 'var(--muted)', margin: '0 0 10px' }}>Opened from this phone (saved {formatDateTime(savedAt)}).</p>}
       {error ? (
         <ErrorBanner message="Your shifts could not be loaded right now." onRetry={() => setReload((n) => n + 1)} />
       ) : !data ? (

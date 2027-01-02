@@ -23,6 +23,7 @@ import { WantedDocsList, namedDocs } from './hiring/WantedDocs';
 import { jdTemplates } from '../lib/templateCategories';
 import { usePeopleDirectory } from '../lib/queries';
 import { Spinner } from './AsyncState';
+import PdfFrame from './PdfFrame';
 import PersonSearchSelect from './PersonSearchSelect';
 import { DateField, TimeField, Modal } from '../tasks/components';
 import SheetHead from './hiring/SheetHead';
@@ -128,7 +129,7 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
   const [chosenId, setChosenId] = useState('');         // HR picked another offer letter by hand
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [pv, setPv] = useState(null);           // the preview: {loading} | {url, unfilled} | {error}
+  const [pv, setPv] = useState(null);           // the preview: {loading} | {blob, unfilled} | {error}
   const pvTurn = useRef(0);
   const autoMgr = useRef('');                          // the supervisor Nexus filled in, not HR
   // The offer step is two columns while the sheet has the room, one under the other when it does not.
@@ -307,11 +308,9 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
       const out = await api.previewOffer(c.id, offerBody());
       if (turn !== pvTurn.current) return;
       const bytes = Uint8Array.from(atob(out.pdf || ''), ch => ch.charCodeAt(0));
-      setPv({ url: URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' })), unfilled: out.unfilled || [] });
+      setPv({ blob: new Blob([bytes], { type: 'application/pdf' }), unfilled: out.unfilled || [] });
     } catch (e) { if (turn === pvTurn.current) setPv({ error: e?.message || 'Could not build the preview.' }); }
   }
-  // Each preview's file is let go when the next one replaces it, or on close.
-  useEffect(() => () => { if (pv?.url) URL.revokeObjectURL(pv.url); }, [pv]);
 
   async function create() {
     const bad = steps.find(([k]) => stepProblems(k).length);
@@ -693,7 +692,7 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
       {pv?.error && <div><button type="button" className="secondary-btn" onClick={loadPreview} style={smallBtn}>Try Again</button></div>}
       <div className="nx-fill" style={{ flex: 1, minHeight: 420, marginTop: 12, border: '1px solid var(--line)', borderRadius: 12, overflow: 'hidden', display: 'flex' }}>
         {/* No viewer toolbar: its pen and text tools looked like editing the offer, and kept nothing (12/16/2026). */}
-        {pv?.url ? <iframe title="Offer letter preview" src={`${pv.url}#toolbar=0`} style={{ flex: 1, border: 'none' }} />
+        {pv?.blob ? <PdfFrame title="Offer letter preview" blob={pv.blob} hash="#toolbar=0" style={{ flex: 1, border: 'none' }} />
           : <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{pv?.loading ? <Spinner size="section" /> : null}</div>}
       </div>
     </div>

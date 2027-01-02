@@ -53,11 +53,11 @@ export default function SignInCard({ state, depts, clipLeft = 0, onCopyPassword,
         <button type="button" className="cv-iconbtn" aria-label="Close" onClick={onClose}><X size={15} /></button>
       </div>
       {hasUser && (
-        <div className="cv-signin-step is-done">
-          <span className="cv-signin-mark" aria-hidden="true"><Check size={13} /></span>
+        <div className={`cv-signin-step${state.userMissed ? "" : " is-done"}`}>
+          <span className="cv-signin-mark" aria-hidden="true">{state.userMissed ? "1" : <Check size={13} />}</span>
           <span className="cv-signin-words">
-            Username copied
-            <small>{cred.username} - paste it on the site. <button type="button" className="cv-sum-btn" onClick={onCopyUser}>Copy Again</button></small>
+            {state.userMissed ? "Username not copied" : "Username copied"}
+            <small>{cred.username} - {state.userMissed ? "copy it first. " : "paste it on the site. "}<button type="button" className="cv-sum-btn" onClick={onCopyUser}>{state.userMissed ? "Copy Username" : "Copy Again"}</button></small>
           </span>
         </div>
       )}

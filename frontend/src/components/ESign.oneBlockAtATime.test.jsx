@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
 // Each signature block takes its own click (Pranshu, 12/24/2026): signing the
 // one at the top used to sign the one on the last page too.
@@ -19,14 +19,14 @@ const signed = () => screen.queryAllByTitle('Change signature').length;
 const finish = () => screen.getByTestId('finish-bar').querySelector('button.primary-btn');
 
 describe('Nexus Sign - one signature block at a time', () => {
-  it('signs only the block that was clicked, and Finish waits for every one', () => {
+  it('signs only the block that was clicked, and Finish waits for every one', async () => {
     const onSubmit = vi.fn();
     render(<SigningDoc payload={payload} busy={false} onSubmit={onSubmit} onAct={vi.fn()} onDecline={vi.fn()} />);
     const blocks = () => screen.getAllByRole('button', { name: /^Sign( here)?$/i });
     expect(blocks()).toHaveLength(2);
     fireEvent.click(blocks()[0]);
     fireEvent.click(screen.getByRole('button', { name: /Adopt & Sign/ }));
-    expect(signed()).toBe(1);
+    await waitFor(() => expect(signed()).toBe(1));          // the typed name waits for its letters
     expect(blocks()).toHaveLength(1);
     fireEvent.click(finish());
     expect(onSubmit).not.toHaveBeenCalled();

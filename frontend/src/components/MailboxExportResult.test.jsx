@@ -32,10 +32,11 @@ describe('MailboxExportResult', () => {
   it('a ready export offers Download .zip and nothing to start', async () => {
     latest.mockResolvedValue({ id: 'j1', status: 'done', message: '120 messages', updatedAt: '2026-10-22T18:00:00Z' });
     url.mockResolvedValue({ url: 'https://x/zip' });
-    const open = vi.spyOn(window, 'open').mockImplementation(() => null);
+    const tab = { location: { href: '' }, close: vi.fn() };
+    const open = vi.spyOn(window, 'open').mockImplementation(() => tab);
     render(<MailboxExportResult employeeId="e1" />);
     fireEvent.click(await screen.findByRole('button', { name: /Download \.zip/ }));
-    await waitFor(() => expect(open).toHaveBeenCalledWith('https://x/zip', '_blank', 'noopener'));
+    await waitFor(() => expect(tab.location.href).toBe('https://x/zip'));
     expect(screen.getByText(/Ready · 120 messages · 10\/22\/2026/)).toBeTruthy();
     expect(screen.getAllByRole('button')).toHaveLength(1);
     expect(start).not.toHaveBeenCalled();

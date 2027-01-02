@@ -119,8 +119,15 @@ def send_code(token: str, body: CodeIn, request: Request, response: Response, db
     return out
 
 
+def _latest_challenge(db: Session, share) -> str:
+    row = (db.query(models.VaultOtpChallenge.id)
+           .filter(models.VaultOtpChallenge.email == f"ext:{share.id}", models.VaultOtpChallenge.purpose == PURPOSE)
+           .order_by(models.VaultOtpChallenge.created_at.desc()).first())
+    return row[0] if row else ""
+
+
 class VerifyIn(BaseModel):
-    challengeId: str = ""
+    challengeId: str = ""            # "" = the last code sent for this share
     code: str = ""
 
 
@@ -129,7 +136,11 @@ def verify(token: str, body: VerifyIn, request: Request, response: Response, db:
     _no_store(response)
     cv = _cv()
     share, cred = _live(db, token)
-    cv._consume_otp_challenge(db, body.challengeId, f"ext:{share.id}", PURPOSE, body.code)
+    # The page lost its place (the code was read in the mail app and the page
+    # loaded again, 01/01/2027): the last code sent for THIS share, still
+    # counted, expiring and single-use exactly like one named by its id.
+    cid = body.challengeId or _latest_challenge(db, share)
+    cv._consume_otp_challenge(db, cid, f"ext:{share.id}", PURPOSE, body.code)
     share.views = (share.views or 0) + 1
     share.last_viewed_at = cv._now()
     _remember(request)

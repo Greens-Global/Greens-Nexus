@@ -6,12 +6,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup, act } from '@testing-library/react';
 
-const punchMock = vi.hoisted(() => ({ punchDurable: vi.fn(), holdPunch: vi.fn((_, run) => run()), signedIn: vi.fn(async () => true), replayPending: vi.fn(async () => null), replayNotice: vi.fn(() => 'Your saved clock-out is not on your time sheet.'), readPending: vi.fn(() => null) }));
+const punchMock = vi.hoisted(() => ({ punchDurable: vi.fn(), holdPunch: vi.fn((_, run) => run()), signedIn: vi.fn(async () => true), replayPending: vi.fn(async () => null), replayNotice: vi.fn(() => 'Your saved clock-out is not on your time sheet.'), readPending: vi.fn(() => null), parkedPunch: vi.fn(() => null), subscribeParked: vi.fn(() => () => {}), parkedText: (p) => (p ? `saved ${p.kind}` : ''), retryLabel: (k) => ({ break_end: 'Retry End Break', out: 'Retry Punch Out', break_start: 'Retry Start Break', in: 'Retry Punch In' }[k]) }));
 const timeStatus = vi.hoisted(() => ({ status: null, applyPunch: vi.fn() }));
-vi.mock('../lib/useTimeStatus', () => ({ useTimeStatus: () => ({ status: timeStatus.status, reload: vi.fn() }), applyPunch: timeStatus.applyPunch }));
+vi.mock('../lib/useTimeStatus', () => ({ useTimeStatus: () => ({ status: timeStatus.status, reload: vi.fn() }), applyPunch: timeStatus.applyPunch, savedLine: (s) => (s?.savedAt ? 'Opened from this phone.' : '') }));
 vi.mock('../lib/punchQueue', () => punchMock);
 vi.mock('../lib/geoPosition', () => ({ punchPosition: vi.fn(async () => ({ lat: 1, lng: 2, accuracy_m: 5 })), keepPositionWarm: vi.fn() }));
-vi.mock('../lib/bodQueue', () => ({ replayPendingBods: vi.fn(async () => {}) }));
+vi.mock('../lib/bodQueue', () => ({ replayPendingBods: vi.fn(async () => {}), bodDurable: vi.fn(async () => ({})), bodsWaiting: () => false, BOD_PARKED_EVENT: 'nexus:bod-parked' }));
 vi.mock('../lib/pollWhileVisible', () => ({ pollWhileVisible: () => () => {} }));
 vi.mock('../api', () => ({ api: { timeMySchedule: vi.fn(async () => ({ scheduled: [] })), timeShotUpload: vi.fn(async () => ({})) } }));
 vi.mock('../contexts/RoleContext', () => ({ useRole: () => ({ myEmail: 'neil@greensglobal.com' }) }));
@@ -54,12 +54,13 @@ describe('TimeclockWidget capsule', () => {
 
 describe('TimeclockWidget and a punch saved offline', () => {
   it('tells the person when it could not be added, on whatever screen they are', async () => {
-    punchMock.readPending.mockReturnValueOnce({ kind: 'out', at: stamp(minsAgo(900)) });
+    punchMock.parkedPunch.mockReturnValue({ kind: 'out', at: stamp(minsAgo(900)) });
     punchMock.replayPending.mockResolvedValueOnce({ dropped: true, entry: {}, error: new Error('x') });
     const said = vi.spyOn(dialog, 'alert').mockResolvedValue();
     render(<TimeclockWidget />);
     await waitFor(() => expect(said).toHaveBeenCalledWith(expect.stringMatching(/is not on your time sheet/), { title: 'Saved Punch Not Recorded' }));
     said.mockRestore();
+    punchMock.parkedPunch.mockReturnValue(null);
   });
 });
 
@@ -114,7 +115,7 @@ describe('TimeclockWidget break prompts', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Start Break' }));
     await waitFor(() => expect(punchMock.punchDurable).toHaveBeenCalledTimes(1));
     expect(screen.queryByTestId('bod-modal')).toBeNull();
-    expect(punchMock.punchDurable.mock.calls[0][0].clickedAt).toBeUndefined();
+    expect(punchMock.punchDurable.mock.calls[0][0].clickedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);   // the tap, prompt or no prompt
   });
 
   it('with the sidebar chip holding the shift, the engine draws nothing but still opens the prompt for its Start Break', async () => {
@@ -173,5 +174,51 @@ describe('TimeclockWidget break prompts', () => {
     await waitFor(() => expect(punchMock.punchDurable).toHaveBeenCalledTimes(1));
     await new Promise((r) => setTimeout(r, 20));
     expect(punchMock.punchDurable).toHaveBeenCalledTimes(1);
+  });
+});
+
+// 01/01/2027: a break that ended at 12:30 with no signal went in as 1:00,
+// because pressing End Break again recorded a new one over the saved one -
+// and the button that said Retry punched the person out.
+describe('TimeclockWidget with a break punch saved on the phone', () => {
+  const held = { kind: 'break_end', at: stamp(minsAgo(30)) };
+  beforeEach(() => {
+    timeStatus.status = onBreak();
+    punchMock.readPending.mockReturnValue(held); punchMock.parkedPunch.mockReturnValue(held);
+    punchMock.replayPending.mockReset().mockResolvedValue(null);
+  });
+  afterEach(() => { punchMock.readPending.mockReturnValue(null); punchMock.parkedPunch.mockReturnValue(null); punchMock.replayPending.mockReset().mockResolvedValue(null); });
+  const settled = async () => { await waitFor(() => expect(screen.getByRole('button', { name: 'Punch Out' }).disabled).toBe(false)); punchMock.replayPending.mockClear(); };
+
+  it('End Break sends the saved one and stops there', async () => {
+    render(<TimeclockWidget />);
+    openChip();
+    await settled();
+    fireEvent.click(screen.getByRole('button', { name: 'End Break' }));
+    await waitFor(() => expect(punchMock.replayPending).toHaveBeenCalledTimes(1));
+    await settled();
+    expect(screen.queryByTestId('bod-modal')).toBeNull();
+    expect(punchMock.punchDurable).not.toHaveBeenCalled();
+  });
+
+  it('Retry End Break sends it and never punches out', async () => {
+    punchMock.replayPending.mockResolvedValue({ restored: true, entry: held, punch: held });
+    punchMock.parkedPunch.mockReturnValue(held);
+    render(<TimeclockWidget />);
+    openChip();
+    await settled();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry End Break' }));
+    await waitFor(() => expect(punchMock.replayPending).toHaveBeenCalledTimes(1));
+    expect(punchMock.punchDurable).not.toHaveBeenCalled();
+  });
+
+  it('Punch Out lands it first, and waits while it cannot', async () => {
+    render(<TimeclockWidget />);
+    openChip();
+    await settled();
+    fireEvent.click(screen.getByRole('button', { name: 'Punch Out' }));
+    await waitFor(() => expect(punchMock.replayPending).toHaveBeenCalledTimes(1));
+    await settled();
+    expect(punchMock.punchDurable).not.toHaveBeenCalled();
   });
 });

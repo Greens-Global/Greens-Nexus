@@ -228,12 +228,13 @@ describe('TimesheetReviewPanel', () => {
   });
 
   it('the approving manager opens the signed copy from the Time Sheet (Neil, Oct 20)', async () => {
-    const open = vi.spyOn(window, 'open').mockImplementation(() => null);
+    const tab = { location: { href: '' }, close: vi.fn() };
+    const open = vi.spyOn(window, 'open').mockImplementation(() => tab);
     render(<TimesheetReviewPanel {...props} self={false} review={{ ...base, status: 'completed', parties: [], signRequestId: 'env-1', egnyteFiling: 'filed' }} />);
     expect(screen.getByText(/filed to the employee's HR folder/)).toBeInTheDocument();
     fireEvent.click(screen.getByText('Open Signed Copy'));
     await waitFor(() => expect(downloadSign).toHaveBeenCalledWith('env-1'));
-    expect(open).toHaveBeenCalledWith('http://storage/signed.pdf', '_blank', 'noopener');
+    await waitFor(() => expect(tab.location.href).toBe('http://storage/signed.pdf'));
     open.mockRestore();
   });
 });

@@ -4,22 +4,38 @@
 // the browser's own print dialog opens on them - what prints is the file,
 // not a picture of the screen. A touch browser, or one that will not print a
 // framed PDF, opens it in a new tab instead, where its own Print is.
-export function printPdf(blobOrBytes) {
+import { openTabNow } from './openFile';
+import { isTouchScreen } from './touch';
+
+// The frame and the address have to outlive the print dialog; ten minutes is longer than anyone leaves one open.
+const KEEP = 600000;
+
+/** `source`: a Blob, the bytes, or a FUNCTION that makes either. A PDF that
+ *  still has to be made is passed as the function, straight from the tap:
+ *  Safari opens the tab only while the tap is being handled (phone review,
+ *  01/01/2027). With a function the answer is a promise, and what the
+ *  function threw is thrown. */
+export function printPdf(source) {
+  const tab = isTouchScreen() ? openTabNow() : null;
+  if (typeof source !== 'function') return send(source, tab);
+  return (async () => {
+    try { return send(await source(), tab); } catch (e) { tab?.close(); throw e; }
+  })();
+}
+
+function send(blobOrBytes, tab) {
   const blob = blobOrBytes instanceof Blob ? blobOrBytes : new Blob([blobOrBytes], { type: 'application/pdf' });
   const url = URL.createObjectURL(blob);
-  // The frame and the address have to outlive the print dialog; ten minutes is longer than anyone leaves one open.
-  const KEEP = 600000;
   const later = () => setTimeout(() => { try { URL.revokeObjectURL(url); } catch { /* already gone */ } }, KEEP);
-  const tab = () => { try { window.open(url, '_blank', 'noopener'); } catch { /* the person can still download it */ } later(); };
-  const touch = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
-  if (touch) { tab(); return 'tab'; }
+  const inTab = () => { (tab || openTabNow()).go(url); later(); };
+  if (tab) { inTab(); return 'tab'; }
   const frame = document.createElement('iframe');
   frame.setAttribute('aria-hidden', 'true');
   frame.setAttribute('title', 'Print');
   frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
   frame.onload = () => {
     try { frame.contentWindow.focus(); frame.contentWindow.print(); }
-    catch { tab(); }
+    catch { inTab(); }
     setTimeout(() => { frame.remove(); }, KEEP);
     later();
   };

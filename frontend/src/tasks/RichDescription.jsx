@@ -10,7 +10,8 @@
 // voice note, staged with its other files. Nothing audio goes INTO the HTML -
 // a voice note is an attachment. Outbound sync sends this HTML to
 // Asana's html_notes - see backend/asana_sync.py.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useEditor, EditorContent } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import Placeholder from '@tiptap/extension-placeholder';
@@ -23,8 +24,9 @@ import {
   Sparkles, Check, X, Loader2, Paperclip, ImagePlus, Mic, AudioLines, Square,
 } from 'lucide-react';
 import { NX, FONT } from './theme';
-import { Avatar } from './components';
-import { useImageZoom } from './components';
+import { Avatar, useImageZoom, useTouchUi } from './components';
+import { useVisualViewport } from '../lib/useVisualViewport';
+import { caretMenuPos } from './caretMenu';
 import AnchoredMenu from '../components/AnchoredMenu';
 import { api } from '../api';
 import { useTaskAi } from './aiStatus';
@@ -292,6 +294,19 @@ export default function RichDescription({
   const records = useRecordSearch(rec ? rec.query : null);
   const recRows = records.rows;
 
+  // A touch screen puts the @ and [[ lists beside the caret, above the keyboard
+  // (phone review, 01/01/2027); a computer keeps them under the box. Read again
+  // as the keyboard slides in and as the page scrolls under the list.
+  const touch = useTouchUi();
+  const listOpen = touch && ((!!rec && (recRows.length > 0 || records.loading)) || (!!mention && matches.length > 0));
+  useVisualViewport(listOpen);
+  const [, replace] = useReducer((n) => n + 1, 0);
+  useEffect(() => {
+    if (!listOpen) return undefined;
+    window.addEventListener('scroll', replace, true);
+    return () => window.removeEventListener('scroll', replace, true);
+  }, [listOpen]);
+
   const scanForMention = useCallback((ed) => {
     const { state } = ed;
     const { from, empty } = state.selection;
@@ -420,6 +435,16 @@ export default function RichDescription({
   const can = useMemo(() => editor?.can().chain().focus(), [editor]);
   if (!editor) return null;
 
+  // The lists' place: under (or over, in a reply box) the box on a computer.
+  const byBox = { position: 'absolute', left: 8, zIndex: 70, ...(compact ? { top: -6, transform: 'translateY(-100%)' } : { bottom: -6, transform: 'translateY(100%)' }) };
+  const byCaret = (from, width, height) => {
+    const at = caretMenuPos(editor, from, width, height);
+    return at ? { ...at, position: 'fixed', zIndex: 5200, overflowY: 'auto', fontFamily: FONT } : { ...byBox, width };
+  };
+  const recAt = !rec ? null : touch ? byCaret(rec.from, 300, Math.max(1, recRows.length) * 32 + 10) : { ...byBox, minWidth: 280, maxWidth: 420 };
+  const mentionAt = !mention ? null : touch ? byCaret(mention.from, 260, matches.length * 36 + 10) : { ...byBox, minWidth: 240 };
+  const place = (at, list) => (at.position === 'fixed' ? createPortal(list, document.body) : list);
+
   const wrap = bare ? { fontFamily: FONT } : { border: `1px solid ${NX.border}`, borderRadius: 10, background: NX.surface, fontFamily: FONT };
 
   return (
@@ -431,10 +456,9 @@ export default function RichDescription({
           <div className="nx-scroll" style={{ maxHeight: compact, overflowY: 'auto', overscrollBehavior: 'contain' }}><EditorContent editor={editor} /></div>
         ) : <EditorContent editor={editor} />}
         {zoomViewer}
-        {rec && (recRows.length > 0 || records.loading) && (
-          <div role="listbox" aria-label="Link to a Record"
-            style={{ position: 'absolute', left: 8, zIndex: 70, ...(compact ? { top: -6, transform: 'translateY(-100%)' } : { bottom: -6, transform: 'translateY(100%)' }),
-                     minWidth: 280, maxWidth: 420, background: NX.surface, border: `1px solid ${NX.border}`,
+        {recAt && (recRows.length > 0 || records.loading) && place(recAt,
+          <div role="listbox" aria-label="Link to a Record" data-no-swipe=""
+            style={{ ...recAt, background: NX.surface, border: `1px solid ${NX.border}`,
                      borderRadius: 10, boxShadow: '0 12px 32px rgba(0,0,0,0.16)', padding: 4 }}>
             {!recRows.length && <div style={{ padding: '6px 8px', fontSize: 13, color: NX.faint }}>Searching…</div>}
             {recRows.map((row, i) => {
@@ -452,11 +476,10 @@ export default function RichDescription({
                 </div>
               );
             })}
-          </div>
+          </div>,
         )}
-        {mention && matches.length > 0 && (
-          <div style={{ position: 'absolute', left: 8, zIndex: 70, ...(compact ? { top: -6, transform: 'translateY(-100%)' } : { bottom: -6, transform: 'translateY(100%)' }),
-                        minWidth: 240, background: NX.surface, border: `1px solid ${NX.border}`,
+        {mentionAt && matches.length > 0 && place(mentionAt,
+          <div data-testid="mention-list" data-no-swipe="" style={{ ...mentionAt, background: NX.surface, border: `1px solid ${NX.border}`,
                         borderRadius: 10, boxShadow: '0 12px 32px rgba(0,0,0,0.16)', padding: 4 }}>
             {matches.map((p, i) => (
               <div key={p.email} onMouseDown={(e) => { e.preventDefault(); insertMention(p); }}
@@ -468,7 +491,7 @@ export default function RichDescription({
                 <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</span>
               </div>
             ))}
-          </div>
+          </div>,
         )}
       </div>
       {compact && dictateOk ? (

@@ -1,5 +1,5 @@
 // Task Module - shared UI atoms (inline-styled to match the export's light theme).
-import { useEffect, useLayoutEffect, useState, useRef, useId, useContext } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useState, useRef, useId, useContext } from 'react';
 import { LayerLift } from '../lib/layerLift';
 import { isBypassing, confirmDiscard, dialogIsDirty, noteEdit } from '../lib/dialogGuard';
 import { useExit, MOTION } from '../lib/motion';
@@ -25,7 +25,7 @@ import { useVisualViewport, readVisualViewport } from '../lib/useVisualViewport'
 import { useScrollLock } from '../lib/useScrollLock';
 import { useDialogFocus, dialogKeyDown, trapTab, focusables } from '../lib/useDialogFocus';
 import { useBackToClose } from '../lib/useBackToClose';
-import { toDownloadUrl } from '../lib/storageView';
+import { isOwnImageUrl, toDownloadUrl } from '../lib/storageView';
 import { canMarkUp, isPdfSource, markupSource, openMarkup } from '../lib/markup';
 import { frequentRows } from './frequentPeople';
 import TeamPicks, { pickableTeams, firstTeamPick, toggleRoster } from './teamPicks';
@@ -94,7 +94,7 @@ export function MobileFab({ onClick, title = 'Create' }) {
       // the Task module, which now always shows its own bottom tab bar on
       // mobile (MobileNav.jsx's TASK_ACTIONS) - float above it, same as
       // MobileTaskBar.jsx's identical offset.
-      position: 'fixed', left: '50%', bottom: 'calc(64px + env(safe-area-inset-bottom) + 18px)', transform: 'translateX(-50%)',
+      position: 'fixed', left: '50%', bottom: 'calc(64px + env(safe-area-inset-bottom) + 18px + var(--nx-float-lift, 0px))', transform: 'translateX(-50%)',
       width: 58, height: 52, borderRadius: 16, border: `1px solid ${NX.border}`,
       background: NX.primary, color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center',
       boxShadow: '0 10px 30px rgba(0,0,0,0.22)', zIndex: 2500, cursor: 'pointer', fontFamily: FONT,
@@ -408,7 +408,7 @@ export { useIsMobile };
 // autofocus, visual-viewport placement, Back closing the sheet) follow this.
 // The full-screen sheet LAYOUT stays on the 640px breakpoint. A mouse-driven
 // desktop is false on both, so it is unchanged.
-function useTouchUi() {
+export function useTouchUi() {
   const isMobile = useIsMobile();
   const coarse = useIsMobile('(pointer: coarse)');
   return isMobile || coarse;
@@ -1929,6 +1929,39 @@ export function TaskCountBadges({ t, store, size = 12 }) {
 // `markupSource` (Mark Up Anything, 11/02/2026): where this attachment lives -
 // { kind: 'task' | 'ticket', id, label, url } - so a board made from it can
 // be attached back. Without one the board remembers the file by name only.
+const PdfDoc = lazy(() => import('../components/esign/PdfDoc').then((m) => ({ default: m.PdfDoc })));
+
+// A PDF on a touch screen (phone review, 01/01/2027): an iPhone draws a PDF in
+// a frame as a picture of its first page, and Android may draw nothing, so the
+// pages are drawn here (the drawer Nexus Sign uses). One of our own files
+// comes through the signed-in viewer, as Mark Up reads it.
+function PdfPages({ att }) {
+  const own = isOwnImageUrl(att.url);
+  const [file, setFile] = useState(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!own) return undefined;
+    let live = true;
+    Promise.resolve().then(() => api.viewerBlob(att.url))
+      .then(({ blob }) => { if (live) setFile(blob); }).catch(() => { if (live) setFailed(true); });
+    return () => { live = false; };
+  }, [own, att.url]);
+  const quiet = { padding: 24, textAlign: 'center', fontSize: 13, color: NX.dim };
+  const waiting = <div role="status" style={quiet}>Opening the PDF…</div>;
+  return (
+    <div data-testid="pdf-pages" className="nx-scroll" style={{ width: '92vw', height: '78vh', overflow: 'auto', overscrollBehavior: 'contain', borderRadius: 8, background: NX.canvas, padding: '26px 8px 8px', boxSizing: 'border-box' }}>
+      {failed ? (
+        <div role="alert" style={{ ...quiet, display: 'grid', gap: 12, justifyItems: 'center' }}>
+          This PDF could not be opened here. Check your connection and try again, or download it.
+          <a href={toDownloadUrl(att.url)} download={att.name} style={{ ...btn('primary'), textDecoration: 'none' }}><Download size={14} /> Download</a>
+        </div>
+      ) : own && !file ? waiting : (
+        <Suspense fallback={waiting}>{own ? <PdfDoc file={file} /> : <PdfDoc url={att.url} />}</Suspense>
+      )}
+    </div>
+  );
+}
+
 export function AttachmentViewer({ att, onClose, markupSource: given = null }) {
   const [marking, setMarking] = useState('');     // '' | 'busy' | 'pages'
   const [pages, setPages] = useState(0);
@@ -1939,6 +1972,12 @@ export function AttachmentViewer({ att, onClose, markupSource: given = null }) {
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   }, [onClose]);
+  // The phone's Back closes the picture, not the task or ticket under it
+  // (phone review, 01/01/2027) - and first the page question, when it is up.
+  const touch = useTouchUi();
+  const isMobile = useIsMobile();
+  useBackToClose(touch && !!att, () => { if (marking === 'pages') setMarking(''); else onClose(); });
+  useScrollLock(isMobile && !!att);
   if (!att) return null;
   const probe = `${att.name || ''} ${att.url || ''}`;
   const isPdf = /\.pdf($|\?)/i.test(probe);
@@ -1975,6 +2014,8 @@ export function AttachmentViewer({ att, onClose, markupSource: given = null }) {
     <img src={att.url} alt={att.name} style={{ maxWidth: '92vw', maxHeight: '78vh', objectFit: 'contain', borderRadius: 8 }} />
   ) : isVideo ? (
     <video src={att.url} controls autoPlay style={{ maxWidth: '92vw', maxHeight: '78vh', borderRadius: 8, background: '#000' }} />
+  ) : isPdf && touch ? (
+    <PdfPages key={att.url} att={att} />
   ) : isPdf ? (
     <iframe src={att.url} title={att.name} style={{ width: '92vw', height: '78vh', border: 'none', borderRadius: 8, background: '#fff' }} />
   ) : (

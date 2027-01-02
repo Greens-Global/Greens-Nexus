@@ -32,6 +32,7 @@ import { ensureStepUp, isStepUpRequired } from '../stepup/StepUp';
 import { ReturnPendingButtons } from './ReturnPending';
 import { ChangeLastDayModal, EXIT_TYPES, MailboxHandoverSteps, OffboardModal, SeparationPackageModal, sayOffboarded } from './HrPersonActions';
 import './offboarding.css';
+import { openFile } from '../lib/openFile';
 
 const MAILBOX_STEP = 'OFF-15';    // exit_statement.MAILBOX_STEP
 const LICENSE_STEP = 'OFF-20';
@@ -129,7 +130,7 @@ function FinalPay({ d, onSaved, toastOk, toastErr, onLeave }) {
   // sign-in first (a 403 "stepup_required"). As People > Documents does:
   // confirm it is them, then open it again - once (People review, 12/29/2026).
   const openPdf = async (checked = false) => {
-    try { const r = await api.getDocUrl(rv.documentId); if (r?.url) window.open(r.url, '_blank', 'noopener'); }
+    try { await openFile(() => api.getDocUrl(rv.documentId)); }
     catch (e) {
       if (!isStepUpRequired(e)) { toastErr?.(e?.message || 'Could not open the PDF'); return; }
       const up = checked ? { ok: false } : await ensureStepUp();

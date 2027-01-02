@@ -373,6 +373,75 @@ describe('Passwords', () => {
     } finally { open.mockRestore(); }
   });
 
+  // An iPhone takes a copy only from the tap itself (phone review, 01/01/2027): a refused copy is never called copied.
+  describe('when the browser refuses the copy', () => {
+    const refuse = () => {
+      let allow = false;
+      const writeText = vi.fn(() => (allow ? Promise.resolve() : Promise.reject(new Error('NotAllowedError'))));
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+      return { writeText, nextTap: () => { allow = true; } };
+    };
+
+    it('says nothing was copied and logs nothing until Tap to Copy worked, without showing the password', async () => {
+      const clip = refuse();
+      render(<CredentialVaultApp />); await ready();
+      fireEvent.click(screen.getByRole('button', { name: 'Copy password for Stripe' }));
+      const card = await screen.findByRole('alertdialog', { name: 'Tap to copy' });
+      expect(screen.queryByText('Password copied. This was logged.')).toBeNull();
+      expect(calls.cvCopied).not.toHaveBeenCalled();
+      expect(document.body.textContent).not.toContain('Corr3ct-Horse!');
+      clip.nextTap();
+      fireEvent.click(within(card).getByRole('button', { name: 'Tap to Copy' }));
+      expect(await screen.findByText('Password copied. This was logged.')).toBeTruthy();
+      expect(clip.writeText).toHaveBeenLastCalledWith('Corr3ct-Horse!');
+      expect(calls.cvCopied).toHaveBeenCalledWith('c1');
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+    });
+
+    it('the sign-in card does not claim the username either', async () => {
+      refuse();
+      const open = vi.spyOn(window, 'open').mockReturnValue(null);
+      try {
+        render(<CredentialVaultApp />); await ready();
+        fireEvent.click(screen.getByRole('button', { name: 'Open Stripe' }));
+        const card = await screen.findByRole('region', { name: 'Signing in to stripe.com' });
+        expect(await within(card).findByText('Username not copied')).toBeTruthy();
+        expect(within(card).getByRole('button', { name: 'Copy Username' })).toBeTruthy();
+      } finally { open.mockRestore(); }
+    });
+  });
+
+  it('hands the password to the clipboard in the tap, before the server answered', async () => {
+    const write = vi.fn((items) => Promise.resolve(items[0].items['text/plain']));
+    window.ClipboardItem = class { constructor(items) { this.items = items; } };
+    Object.defineProperty(navigator, 'clipboard', { value: { write, writeText: vi.fn(() => Promise.reject(new Error('NotAllowedError'))) }, configurable: true });
+    let land;
+    calls.cvReveal.mockImplementationOnce(() => new Promise((r) => { land = r; }));
+    try {
+      render(<CredentialVaultApp />); await ready();
+      fireEvent.click(screen.getByRole('button', { name: 'Copy password for Stripe' }));
+      expect(write).toHaveBeenCalledTimes(1);
+      land({ secret: 'Corr3ct-Horse!' });
+      expect(await screen.findByText('Password copied. This was logged.')).toBeTruthy();
+    } finally { delete window.ClipboardItem; }
+  });
+
+  it('on a phone a login with no username offers the site as its own tap', async () => {
+    const real = window.matchMedia;
+    window.matchMedia = (q) => ({ matches: /pointer: coarse/.test(q), media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} });
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: vi.fn().mockResolvedValue() }, configurable: true });
+    calls.cvCredentials.mockResolvedValue([{ ...mine, username: '' }, theirs]);
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    try {
+      render(<CredentialVaultApp />); await ready();
+      fireEvent.click(screen.getByRole('button', { name: 'Open Stripe' }));
+      const link = await screen.findByRole('link', { name: /Open stripe.com/ });
+      expect(link.getAttribute('href')).toBe('https://stripe.com');
+      expect(link.getAttribute('rel')).toContain('noreferrer');
+      expect(open).not.toHaveBeenCalled();                              // it would have been blocked without a word
+    } finally { window.matchMedia = real; open.mockRestore(); }
+  });
+
   it('a login opened from the header search lands on Passwords with its sign-in card', async () => {
     render(<CredentialVaultApp activeSub="signin-c1" />); await ready();
     const card = await screen.findByRole('region', { name: 'Signing in to stripe.com' });

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Plus, X } from 'lucide-react';
 import { api } from '../../api';
 import { Spinner } from '../AsyncState';
+import { openFile } from '../../lib/openFile';
 
 // Documents We Need From Them (12/22/2026): the ID and bank papers a new hire
 // uploads before signing. The same list in Settings (the starting list of a
@@ -53,11 +54,7 @@ export default function WantedDocsCard({ ev, onChanged, toastOk, toastErr, readO
     setBusy('');
   }
   async function view(d) {
-    const tab = window.open('', '_blank');           // opened by the click, or the browser blocks it
-    await run(d.id, async () => {
-      try { const { url } = await api.hireFileUrl(d.fileId); if (tab) { tab.opener = null; tab.location.href = url; } }
-      catch (e) { tab?.close(); throw e; }
-    });
+    await run(d.id, () => openFile(() => api.hireFileUrl(d.fileId)));
   }
   const small = { fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5 };
   return (

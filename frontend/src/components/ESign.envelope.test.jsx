@@ -70,6 +70,24 @@ describe('fieldSummary', () => {
 });
 
 describe('the envelope panel', () => {
+  // Phone review, 01/01/2027: an iPhone refuses a copy made after an await, and this one failed there every time.
+  it('a signing link the browser would not copy by itself is copied with one more tap', async () => {
+    let allow = false;
+    const writeText = vi.fn(() => (allow ? Promise.resolve() : Promise.reject(new Error('NotAllowedError'))));
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    api.getSignPartyLink = vi.fn(async () => ({ url: 'https://nexus.test/sign/abc' }));
+    const toastOk = vi.fn();
+    panel({ toastOk });
+    fireEvent.click(await screen.findByTitle('Copy their signing link'));
+    const tap = await screen.findByRole('button', { name: 'Tap to Copy' });
+    expect(toastOk).not.toHaveBeenCalled();
+    allow = true;
+    fireEvent.click(tap);
+    await waitFor(() => expect(toastOk).toHaveBeenCalledWith('Signing link copied to clipboard.'));
+    expect(writeText).toHaveBeenLastCalledWith('https://nexus.test/sign/abc');
+    expect(screen.queryByRole('button', { name: 'Tap to Copy' })).toBeNull();
+  });
+
   it('shows the document with every field marked signed or waiting, and no pill for the state', async () => {
     panel();
     const pdf = await screen.findByTestId('pdf');

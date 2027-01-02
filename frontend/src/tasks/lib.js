@@ -2,7 +2,8 @@
 // Operates on the runtime task shape (email used as person id).
 import { NX, PRIORITY_ORDER, PRIORITY_META, STATUS_ORDER, STATUS_META } from './theme';
 import { api } from '../api';
-import { supabase, supabaseUrl, supabaseAnonKey } from '../lib/supabase';
+import { supabase } from '../lib/supabase';
+import { putObject } from '../lib/storageUpload';
 import { formatDate as usFormatDate, formatDateTime as usFormatDateTime } from '../lib/datetime';
 import { toViewUrl, isOwnImageUrl } from '../lib/storageView';
 import { dialog } from '../ui/dialog';
@@ -1278,7 +1279,7 @@ export function screenTaskFiles(list) {
 // `folder` keeps other modules' files apart in the bucket (What's New
 // screenshots and attachments use 'whats-new', Notes' voice notes and videos
 // 'notes' with a 50 MB `maxBytes`).
-export async function storeTaskFile(file, onProgress, folder = 'tasks', maxBytes = ATTACHMENT_MAX_BYTES) {
+export async function storeTaskFile(file, onProgress, folder = 'tasks', maxBytes = ATTACHMENT_MAX_BYTES, { signal } = {}) {
   if (!supabase) {
     if (file.size > ATTACHMENT_MAX_INLINE) return '';
     return new Promise((resolve) => {
@@ -1291,30 +1292,7 @@ export async function storeTaskFile(file, onProgress, folder = 'tasks', maxBytes
   if (file.size > maxBytes) throw new Error(`file is larger than ${Math.round(maxBytes / 1024 / 1024)} MB`);
   const ext = (file.name.split('.').pop() || 'dat').toLowerCase();
   const path = `${folder}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
-  // XHR instead of supabase.storage.upload solely for upload.onprogress -
-  // supabase-js exposes no progress events, and a 20 MB video otherwise looks
-  // frozen. Same endpoint, same anon-key auth, same immutable-cache header the
-  // client would have sent.
-  await new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open('POST', `${supabaseUrl}/storage/v1/object/task-files/${path}`);
-    xhr.setRequestHeader('authorization', `Bearer ${supabaseAnonKey}`);
-    xhr.setRequestHeader('apikey', supabaseAnonKey);
-    xhr.setRequestHeader('x-upsert', 'false');
-    xhr.setRequestHeader('content-type', file.type || 'application/octet-stream');
-    xhr.setRequestHeader('cache-control', 'max-age=31536000');
-    xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress?.(e.loaded / e.total); };
-    xhr.onload = () => {
-      if (xhr.status >= 200 && xhr.status < 300) return resolve();
-      let msg = `upload failed (${xhr.status})`;
-      try { msg = JSON.parse(xhr.responseText).message || msg; } catch { /* not JSON */ }
-      // The storage's answer, so a caller can tell a refusal from no signal
-      // (field offline, lib/offline/outbox.js classify).
-      reject(Object.assign(new Error(msg), { status: xhr.status }));
-    };
-    xhr.onerror = () => reject(Object.assign(new Error('upload failed'), { isNetworkError: true }));
-    xhr.send(file);
-  });
+  await putObject({ bucket: 'task-files', path, file, onProgress, signal });
   return toViewUrl(supabase.storage.from('task-files').getPublicUrl(path).data.publicUrl);
 }
 /** A data: URL as a File, for re-uploading an inline image. */

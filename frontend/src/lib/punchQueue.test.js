@@ -15,13 +15,15 @@ vi.mock('../api', () => ({ api: {
   timeSelfPunch: (...a) => timeSelfPunch(...a),
 } }));
 
-const { punchDurable, replayPending, replayNotice, readPending, clearPending, holdPunch, signedIn } = await import('./punchQueue');
+const { punchDurable, replayPending, replayNotice, readPending, clearPending, holdPunch, signedIn, parkedPunch, parkedText, subscribeParked } = await import('./punchQueue');
 // Round Three (11/11/2026): the same module instance punchQueue reads (a later test resets modules).
 const { setPunchCostCode, rememberCode, rememberedCode } = await import('./punchCostCode');
+const { _setIdentity } = await import('./offline/identity');
 
 const netErr = () => new Error('Failed to fetch');                 // no .status - unknown outcome
 const httpErr = (status, message = 'nope') => Object.assign(new Error(message), { status });
 const iso = (d) => new Date(d).toISOString().slice(0, 19);
+const RECENT = iso(Date.now() - 2 * 60000);   // pressed two minutes ago
 
 // The retry backoff is real time. Drive it with fake timers so the suite proves
 // the retry happened without spending seconds waiting for it.
@@ -45,16 +47,16 @@ describe('punchDurable', () => {
   it('parks the punch, with the time it was MEANT for, once retries run out', async () => {
     timePunch.mockRejectedValue(netErr());
     timeStatus.mockResolvedValue({ lastPunch: { kind: 'break_start' }, allowed: ['break_end', 'out'] });
-    const r = await run(() => punchDurable({ kind: 'break_end', tzOffsetMin: 420, clickedAt: '2026-08-29T20:31:45' }));
+    const r = await run(() => punchDurable({ kind: 'break_end', tzOffsetMin: 420, clickedAt: RECENT }));
     expect(r.ok).toBe(false);
     expect(r.queued).toBe(true);
-    expect(readPending()).toMatchObject({ kind: 'break_end', at: '2026-08-29T20:31:45' });
+    expect(readPending()).toMatchObject({ kind: 'break_end', at: RECENT });
   });
 
   it('does not park a punch that actually committed behind a 5xx', async () => {
     timePunch.mockRejectedValue(httpErr(502));
-    timeStatus.mockResolvedValue({ lastPunch: { kind: 'break_end', at: '2026-08-29T20:31:45' }, allowed: ['out'] });
-    const r = await run(() => punchDurable({ kind: 'break_end', tzOffsetMin: 420, clickedAt: '2026-08-29T20:31:45' }));
+    timeStatus.mockResolvedValue({ lastPunch: { kind: 'break_end', at: RECENT }, allowed: ['out'] });
+    const r = await run(() => punchDurable({ kind: 'break_end', tzOffsetMin: 420, clickedAt: RECENT }));
     expect(r.ok).toBe(true);
     expect(r.recovered).toBe(true);
     expect(readPending()).toBeNull();
@@ -98,7 +100,10 @@ describe('replayPending', () => {
   const park = async (at, kind = 'break_end') => {
     timePunch.mockRejectedValue(netErr());
     timeStatus.mockResolvedValue({ lastPunch: { kind: 'break_start' }, allowed: ['break_end', 'out'] });
+    const now = Date.now();
+    vi.setSystemTime(Date.parse(`${at}Z`) + 1000);          // saved when it was pressed
     await run(() => punchDurable({ kind, tzOffsetMin: 420, clickedAt: at }));
+    vi.setSystemTime(now);
     timePunch.mockReset(); timeStatus.mockReset();
   };
 
@@ -215,12 +220,12 @@ describe('replayPending', () => {
 describe('a sign-in that expired while the tab sat open', () => {
   it('parks a punch that got a 401, at the pressed time, without retrying', async () => {
     timePunch.mockRejectedValue(httpErr(401, 'Not signed in'));
-    const r = await run(() => punchDurable({ kind: 'in', tzOffsetMin: 420, clickedAt: '2026-10-26T15:31:00' }));
+    const r = await run(() => punchDurable({ kind: 'in', tzOffsetMin: 420, clickedAt: RECENT }));
     expect(r.ok).toBe(false);
     expect(r.queued).toBe(true);
     expect(timePunch).toHaveBeenCalledTimes(1);   // the page is leaving - no retries
     expect(timeStatus).not.toHaveBeenCalled();    // and no status read before parking
-    expect(readPending()).toMatchObject({ kind: 'in', at: '2026-10-26T15:31:00' });
+    expect(readPending()).toMatchObject({ kind: 'in', at: RECENT });
   });
 
   it('replays it after sign-in at the time the button was pressed', async () => {
@@ -279,9 +284,9 @@ describe('a sign-in that expired while the tab sat open', () => {
   it('never overwrites a punch that is already parked', async () => {
     timePunch.mockRejectedValue(netErr());
     timeStatus.mockResolvedValue({ allowed: ['break_end'] });
-    await run(() => punchDurable({ kind: 'break_end', tzOffsetMin: 420, clickedAt: '2026-10-26T18:00:00' }));
+    await run(() => punchDurable({ kind: 'break_end', tzOffsetMin: 420, clickedAt: RECENT }));
     await run(() => holdPunch({ kind: 'out', tzOffsetMin: 420 }, async () => ({ ok: false })));
-    expect(readPending()).toMatchObject({ kind: 'break_end', at: '2026-10-26T18:00:00' });
+    expect(readPending()).toMatchObject({ kind: 'break_end', at: RECENT });
   });
 
   it('finds a dead sign-in before a message prompt opens, and lets offline through', async () => {
@@ -327,4 +332,105 @@ describe('the cost code at punch-in', () => {
     expect(rememberedCode('sam@example.com', 'job-1')).toBe('');
     expect(rememberedCode('pat@example.com', 'job-2')).toBe('');
   });
+});
+
+// 01/01/2027: Punch Out at 3:30 PM, the phone locked in the same breath, the
+// app opened again at 8:00 PM - the page carried on and the clock-out was
+// stamped 8:00 PM. A press past the server's window is never sent as an
+// ordinary punch; it goes at its own time, the way a parked one does.
+describe('a phone that slept with the punch in flight', () => {
+  const MIN = 60000;
+  const asleep = (ms) => vi.setSystemTime(Date.now() + ms);
+  const open = (extra = {}) => ({ allowed: ['out', 'break_start'], lastPunch: { kind: 'in', at: iso(Date.now() - 300 * MIN) }, ...extra });
+
+  it('every punch carries the moment it was pressed, even with no prompt in front of it', async () => {
+    timePunch.mockResolvedValue({ punch: { id: 'p1', kind: 'out' } });
+    const at = iso(Date.now());
+    await run(() => holdPunch({ kind: 'out', tzOffsetMin: 420 }, (press) => punchDurable({ kind: 'out', tzOffsetMin: 420, clickedAt: press })));
+    expect(timePunch.mock.calls[0][0].clicked_at).toBe(at);
+  });
+
+  it('asleep during the location wait: recorded at the press, through the saved-punch path', async () => {
+    const at = iso(Date.now());
+    timeStatus.mockResolvedValue(open());
+    timeSelfPunch.mockResolvedValue({ id: 'p1', kind: 'out', at });
+    const r = await run(() => holdPunch({ kind: 'out', tzOffsetMin: 420 }, async (press) => {
+      asleep(270 * MIN);
+      return punchDurable({ kind: 'out', tzOffsetMin: 420, clickedAt: press });
+    }));
+    expect(timePunch).not.toHaveBeenCalled();
+    // queued_at is the press too: the server takes a saved punch only when it was saved as it was pressed.
+    expect(timeSelfPunch).toHaveBeenCalledWith(expect.objectContaining({ kind: 'out', at, queued_at: at, offline_queue: true }));
+    expect(r).toMatchObject({ ok: true, late: true, punch: { at } });
+    expect(readPending()).toBeNull();
+  });
+
+  it('asleep between two tries: the second is not sent late either', async () => {
+    const at = iso(Date.now());
+    timePunch.mockImplementationOnce(async () => { asleep(60 * MIN); throw netErr(); });
+    timeStatus.mockResolvedValue(open());
+    timeSelfPunch.mockResolvedValue({ id: 'p1', kind: 'out', at });
+    const r = await run(() => punchDurable({ kind: 'out', tzOffsetMin: 420, clickedAt: at }));
+    expect(timePunch).toHaveBeenCalledTimes(1);
+    expect(timeSelfPunch).toHaveBeenCalledWith(expect.objectContaining({ at }));
+    expect(r.ok).toBe(true);
+  });
+
+  it('still no signal when it wakes: kept at the press, and whoever retries is told', async () => {
+    const at = iso(Date.now());
+    const heard = []; const off = subscribeParked(() => heard.push(parkedPunch()?.at || ''));
+    timeStatus.mockRejectedValue(netErr());
+    const r = await run(() => holdPunch({ kind: 'out', tzOffsetMin: 420 }, async (press) => { asleep(60 * MIN); return punchDurable({ kind: 'out', tzOffsetMin: 420, clickedAt: press }); }));
+    off();
+    expect(r).toMatchObject({ ok: false, unreachable: true, queued: true });
+    expect(parkedPunch()).toMatchObject({ kind: 'out', at });
+    expect(heard.at(-1)).toBe(at);
+  });
+
+  it('a day message that took half an hour to write is not a late punch: it counts from the send, as the server has it', async () => {
+    timePunch.mockResolvedValue({ punch: { id: 'p1', kind: 'in' } });
+    const pressed = iso(Date.now() - 30 * MIN);
+    await run(() => holdPunch({ kind: 'in', clickedAt: pressed, tzOffsetMin: 420 }, (at) => punchDurable({ kind: 'in', tzOffsetMin: 420, clickedAt: at })));
+    expect(timePunch.mock.calls[0][0].clicked_at).toBe(iso(Date.now()));
+    expect(timeSelfPunch).not.toHaveBeenCalled();
+  });
+});
+
+describe('a saved punch belongs to the person who pressed it', () => {
+  afterEach(() => _setIdentity(undefined));
+  it('the next person on a shared tablet neither sees it nor sends it, and it is there when they are back', async () => {
+    _setIdentity({ email: 'ana@x.com' });
+    timePunch.mockRejectedValue(netErr()); timeStatus.mockRejectedValue(netErr());
+    await run(() => punchDurable({ kind: 'in', tzOffsetMin: 420, clickedAt: RECENT }));
+    expect(readPending()).toMatchObject({ kind: 'in' });
+    _setIdentity({ email: 'ben@x.com' });
+    timeStatus.mockResolvedValue({ allowed: ['in'] });
+    expect(await run(() => replayPending())).toBeNull();
+    expect(readPending()).toBeNull();
+    _setIdentity({ email: 'ana@x.com', actAs: 's1' });
+    expect(readPending()).toBeNull();
+    _setIdentity({ email: 'ana@x.com' });
+    expect(readPending()).toMatchObject({ kind: 'in' });
+    clearPending();
+  });
+});
+
+it('a signal too weak to answer never holds the prompt back for long', async () => {
+  timeStatus.mockImplementation(() => new Promise(() => {}));
+  const p = signedIn();
+  await vi.advanceTimersByTimeAsync(2500);
+  expect(await p).toBe(true);
+});
+
+it('a saved punch the server holds back for its day message says which one, and goes in at its own time after', async () => {
+  const at = iso(Date.now() - 3 * 60000);
+  timePunch.mockRejectedValue(netErr()); timeStatus.mockRejectedValue(netErr());
+  await run(() => punchDurable({ kind: 'in', tzOffsetMin: 420, clickedAt: at }));
+  timeStatus.mockResolvedValue({ allowed: ['in'] });
+  timePunch.mockReset().mockRejectedValueOnce(Object.assign(new Error('Post your Beginning of Day message before you clock in.'), { status: 409, detail: { code: 'bod_required' } }));
+  expect(await run(() => replayPending())).toBeNull();
+  expect(readPending()).toMatchObject({ kind: 'in', at, needs: 'bod' });
+  expect(parkedText(readPending())).toMatch(/needs your Beginning of Day message/);
+  timePunch.mockResolvedValue({ punch: { id: 'p1', at } });
+  expect(await run(() => replayPending())).toMatchObject({ restored: true });
 });

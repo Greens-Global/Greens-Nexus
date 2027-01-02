@@ -4,13 +4,14 @@ import { api } from '../api';
 import { editGuard } from '../asset/lib/editGuard.js';
 import BodModal from './BodModal';
 import { pollWhileVisible } from '../lib/pollWhileVisible';
-import { useTimeStatus, applyPunch } from '../lib/useTimeStatus';
+import { useTimeStatus, applyPunch, savedLine } from '../lib/useTimeStatus';
 import { useLocationTrail } from '../lib/useLocationTrail';
-import { punchDurable, replayPending, replayNotice, readPending, holdPunch, signedIn } from '../lib/punchQueue';
+import { punchDurable, replayPending, replayNotice, readPending, holdPunch, signedIn, retryLabel, parkedText } from '../lib/punchQueue';
+import { useParkedPunch, useParkedRetry, settleParked } from '../lib/useParkedPunch';
 import { punchPosition, keepPositionWarm } from '../lib/geoPosition';
 import { askPunchPosition } from '../lib/punchLocation';
 import { dialog } from '../ui/dialog';
-import { replayPendingBods, bodDurable } from '../lib/bodQueue';
+import { bodDurable } from '../lib/bodQueue';
 import { useRole } from '../contexts/RoleContext';
 import { rememberTimeExempt } from '../lib/timeTracking';
 import { publishTimeclock, useTimeclockClaimed, fmtHM, openTimeClock } from '../lib/timeclockStore';
@@ -50,6 +51,9 @@ async function _localAgentPresent() {
 // monitoring policy has both `enabled` and `trackScreens` on. Cadence follows
 // `intervalMinutes`, and when `randomize` is set each gap is jittered ±25% so the
 // exact capture moment can't be predicted (read from api.timeStatus().monitoring).
+
+// The moment of a tap, in the punch endpoint's own format.
+const pressedNow = () => new Date().toISOString().slice(0, 19);
 
 const SHOT_EVERY_MS = 5 * 60 * 1000;   // fallback until policy loads
 
@@ -96,7 +100,8 @@ export default function TimeclockWidget() {
   // server for every surface). The ack lets the retried punch-out pass the gate.
   const [eodGate, setEodGate] = useState(false);
   const eodAckRef = useRef(false);
-  const [lostOut, setLostOut] = useState(false);   // the quick punch-out did not record
+  const parked = useParkedPunch();                 // saved on this phone, not sent yet
+  const [lost, setLost] = useState(false);         // a punch did not record and could not be saved either
   const [expanded, setExpanded] = useState(false); // capsule collapsed by default; expands upward
   const [localAgent, setLocalAgent] = useState(false); // /nexus/ping answered on THIS machine
   const [agentProbed, setAgentProbed] = useState(false); // ...and the first probe has answered at all
@@ -131,25 +136,16 @@ export default function TimeclockWidget() {
     _localAgentPresent().then((v) => { setLocalAgent(v); setAgentProbed(true); }).catch(() => setAgentProbed(true));
   }, [reloadStatus]);
 
-  // The mini-timer is mounted on every screen, so this is where a punch parked
-  // by a dead connection gets its app-wide second chance - the person does not
-  // have to find their way back to the Time Clock page for it to land.
-  useEffect(() => {
-    // Same app-wide second chance for a day message parked by bodQueue.js.
-    replayPendingBods().catch(() => {});
-    if (!readPending()) return;
-    replayPending().then(r => {
-      if (!r) return;
-      load();
-      // Told here too: this runs on every screen, and the saved copy is gone by
-      // now. `told` - the Time Clock page shares this answer and says it once.
-      if (r.told) return;
-      r.told = true;
-      if (r.stale || (r.restored && !r.backfilled)) say(replayNotice(r));
-      else dialog.alert(replayNotice(r), { title: r.restored ? 'Saved Punch Recorded' : r.requested ? 'Saved Punch Sent for Approval' : 'Saved Punch Not Recorded' });
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  // The mini-timer is mounted on every screen, so this is where a punch (or a
+  // day message) saved by a dead connection is tried again until it lands -
+  // the ONE place that retries (lib/useParkedPunch.js, 01/01/2027: it lived on
+  // the Time Clock page, and a punch saved from Home waited for a restart).
+  // What became of it is said here unless the Time Clock page has said it.
+  const tellSettled = (r) => {
+    if (r.stale || (r.restored && !r.backfilled)) say(replayNotice(r));
+    else dialog.alert(replayNotice(r), { title: r.restored ? 'Saved Punch Recorded' : r.requested ? 'Saved Punch Sent for Approval' : 'Saved Punch Not Recorded' });
+  };
+  useParkedRetry(tellSettled);
 
   useEffect(() => {
     load();
@@ -397,6 +393,7 @@ export default function TimeclockWidget() {
   // it (bounded to 15 minutes) - the Time Clock screen's own order.
   const [breakGate, setBreakGate] = useState(null);
   const breakClickRef = useRef('');
+  const outClickRef = useRef('');     // the same for Punch Out, kept through its message
   const breakPosRef = useRef(null);   // the location fix, started as the prompt opens
   // Set for a tap's whole flow (share, prompt, punch). busy / breakBusy are
   // React state, so a second tap landing before the re-render read them
@@ -406,10 +403,36 @@ export default function TimeclockWidget() {
   // stale shift): drop it right here in the render, or the chip stays
   // disabled and the prompt comes back on the next shift.
   if (!clockedIn && (breakGate || breakBusy)) { setBreakGate(null); setBreakBusy(false); breakClickRef.current = ''; punchFlight.current = false; }
+  // Send the punch saved on this phone, and nothing else. True once it is off
+  // the phone (on the time sheet, with the manager, or given up and said so).
+  async function landParked() {
+    const held = readPending();
+    if (!held) return true;
+    const r = await replayPending();
+    if (!r) { say(parkedText(held)); setExpanded(true); return false; }
+    settleParked(r, tellSettled);
+    return true;
+  }
+  async function retryParked() {
+    if (busy || breakBusy || punchFlight.current) return false;
+    if (readPending()?.needs === 'eod') { setEodGate(true); return false; }
+    punchFlight.current = true;
+    setBusy(true);
+    try { return await landParked(); } finally { punchFlight.current = false; setBusy(false); }
+  }
   async function quickBreak(kind) {
     if (busy || breakBusy || punchFlight.current) return false;   // a sheet must not close on a tap that did nothing
     punchFlight.current = true;
     setBreakBusy(true);
+    breakClickRef.current = pressedNow();
+    const release = () => { breakClickRef.current = ''; setBreakBusy(false); punchFlight.current = false; };
+    // This very break punch is saved on the phone: send that one, at its own
+    // time. Pressing again used to record a new one and throw the saved one
+    // away - a break that ended at 12:30 went in as 1:00 (01/01/2027).
+    const held = readPending();
+    if (held?.kind === kind) {
+      try { return await landParked(); } finally { release(); }
+    }
     // Coming back from a break needs the screen shared where the policy
     // requires it (same rule as the Workday page and the Punch tile): the
     // browser only grants a share on a user gesture, so it starts here,
@@ -419,11 +442,13 @@ export default function TimeclockWidget() {
       try { ok = await (window.__nexusCapture?.start?.() ?? Promise.resolve(true)); } catch { ok = false; }
       if (!ok) {
         say('Share your screen to end your break - choose a screen when your browser asks, then tap again.');
-        setBreakBusy(false);
-        punchFlight.current = false;
+        release();
         return false;
       }
     }
+    // A different punch is still owed: it goes in first, or this one would
+    // take its place for good.
+    if (held && !(await landParked())) { release(); return false; }
     // A break asks for its reason on the way out and offers a note on the way
     // back, posted to the person's chat (BodModal) - the same prompts the Time
     // Clock screen holds the punch behind; the sidebar chip skipped them (Neil,
@@ -433,8 +458,7 @@ export default function TimeclockWidget() {
     if (!status?.bodExempt) {
       // A sign-in that expired while the tab sat open is found before the
       // message is typed, not after (the page goes to sign in now).
-      if (!(await signedIn())) { setBreakBusy(false); punchFlight.current = false; return false; }
-      breakClickRef.current = new Date().toISOString().slice(0, 19);
+      if (!(await signedIn())) { release(); return false; }
       breakPosRef.current = punchPosition(kind);   // runs while they type
       setBreakGate(kind === 'break_start' ? 'break' : 'break_end');
       return true;   // the sheet may close - the prompt stands on its own
@@ -447,22 +471,22 @@ export default function TimeclockWidget() {
     let res;
     try {
       const tzOffsetMin = new Date().getTimezoneOffset();
-      const clickedAt = breakClickRef.current || undefined;
+      const clickedAt = breakClickRef.current;
       // Held on the device from here (punchQueue.holdPunch): a sign-in
       // redirect during the location wait lost the punch.
-      res = await holdPunch({ kind, clickedAt, tzOffsetMin }, async () => {
+      res = await holdPunch({ kind, clickedAt, tzOffsetMin }, async (at) => {
         const first = (await (breakPosRef.current || punchPosition(kind))) ?? await punchPosition(kind);   // a miss asks once more, as before
         breakPosRef.current = null;
         // Still no fix: ask them to share it, or punch without (Visesh, Oct 20).
         const { pos, locationOff } = await askPunchPosition(first);
-        return punchDurable({ kind, tzOffsetMin, pos, locationOff, clickedAt });
+        return punchDurable({ kind, tzOffsetMin, pos, locationOff, clickedAt: at || clickedAt });
       });
       if (res.ok) {
-        setLostOut(false);
+        setLost(false);
         applyPunch(res.punch);   // the chip flips now; the re-read confirms
         window.dispatchEvent(new CustomEvent('nexus:timeclock-changed'));
       } else if (res.unreachable) {
-        setLostOut(true);
+        setLost(!res.queued);
         setExpanded(true);
       } else {
         // Refused by the server (already on a break, a stale shift): say why,
@@ -481,6 +505,7 @@ export default function TimeclockWidget() {
   async function quickPunchOut() {
     if (busy || punchFlight.current) return false;
     punchFlight.current = true;
+    if (!eodAckRef.current) outClickRef.current = pressedNow();   // else the tap its message followed
     // busy is released here too: a throw inside runPunchOut (replay, the
     // position read, the durable punch) used to leave Punch Out dead until
     // a reload.
@@ -493,14 +518,9 @@ export default function TimeclockWidget() {
     // placed and would be dropped silently - turning a five-minute problem into
     // an afternoon of unpaid break. If it still won't go, don't end the day.
     const held = readPending();
-    if (held) {
-      const r = await replayPending();
-      if (!r?.restored && !r?.dropped) {
-        setLostOut(true); setExpanded(true); setBusy(false);
-        return false;
-      }
-      load();
-    }
+    // Saved on the phone and waiting for the End of Day message: ask for it.
+    if (held?.needs && held.kind === 'out' && !eodAckRef.current) { setEodGate(true); setBusy(false); return false; }
+    if (held && (!(await landParked()) || held.kind === 'out')) { eodAckRef.current = false; setBusy(false); return !readPending(); }
     // Durable: a dropped punch-out used to be swallowed here entirely, leaving
     // the shift open with nobody told. Now it retries, parks for replay, and -
     // since this capsule is the only surface the person is looking at - says so.
@@ -515,19 +535,19 @@ export default function TimeclockWidget() {
     const tzOffsetMin = new Date().getTimezoneOffset();
     // Held on the device from here (punchQueue.holdPunch): a sign-in
     // redirect during the location wait lost the punch.
-    const res = await holdPunch({ kind: 'out', tzOffsetMin }, async () => {
+    const res = await holdPunch({ kind: 'out', clickedAt: outClickRef.current, tzOffsetMin }, async (at) => {
       // No fix: ask them to share it, or clock out without (Visesh, Oct 20).
       const { pos, locationOff } = await askPunchPosition(punchPosition('out'));   // short budget: the punch landing comes first
-      return punchDurable({ kind: 'out', tzOffsetMin, pos, locationOff });
+      return punchDurable({ kind: 'out', tzOffsetMin, pos, locationOff, clickedAt: at || outClickRef.current });
     });
     if (res.ok) {
-      setLostOut(false);
+      setLost(false);
       stopCapture();
       applyPunch(res.punch);
       window.dispatchEvent(new CustomEvent('nexus:timeclock-changed'));
       if (res.result?.promptEod) setEodOpen(true); // offer the end-of-day message
     } else if (res.unreachable) {
-      setLostOut(true);
+      setLost(!res.queued);
       setExpanded(true);   // never leave this hiding inside a collapsed capsule
     } else if (res.error?.detail?.code === 'eod_required') {
       setEodGate(true);    // a stale status let it go out without its message
@@ -563,14 +583,18 @@ export default function TimeclockWidget() {
   const offSince = mine.lastOutLabel.startsWith('Last clocked out at ') ? mine.lastOutLabel.replace('Last clocked out at ', 'since ') : mine.lastOutLabel;
   // Today's shift track (lib/shiftTrack.js, via deriveMyTime) travels with
   // the view-model, so the sidebar chip and the phone sheet draw it.
-  const vm = !live ? { state: mine.state, sinceLabel: offSince, track: mine.track } : {
+  // One line while the clock is not the live one: the punch saved on this
+  // phone with a button that names it, or the copy the app opened from.
+  const saved = savedLine(status);
+  const vm = !live ? { state: mine.state, sinceLabel: offSince, track: mine.track, saved } : {
     state: mine.state,
     timer: fmtHM(onBreak ? Math.floor(elapsedSec / 60) : mine.todayMin),
     todayMin: mine.todayMin,
     targetMin: shiftMin || 480,
     track: mine.track,
     sinceLabel: mine.sinceLabel,
-    lost: lostOut, note, busy, breakBusy,
+    lost: parked ? { text: parkedText(parked), retry: retryLabel(parked.kind) } : lost ? { text: 'That punch did not record, and this phone could not save it. Try it again.' } : null,
+    saved, note, busy, breakBusy,
     capture: browserCaptures ? {
       screens: capturing, expected: Math.max(expectedScreens, capturing),
       paused: capturing > 0 && onBreak, needed: capturing === 0 && !onBreak,
@@ -580,6 +604,7 @@ export default function TimeclockWidget() {
     actions: {
       toggleBreak: () => quickBreak(onBreak ? 'break_end' : 'break_start'),
       punchOut: quickPunchOut,
+      retry: retryParked,
       startCapture: () => startCapture(),
       stopCapture,
       openClock: openTimeClock,
@@ -643,7 +668,9 @@ export default function TimeclockWidget() {
   // Save/Discard buttons underneath are never covered. editGuard.dirty is the
   // same flag that save bar renders from, and this component re-renders every
   // second, so the offset tracks it closely enough.
-  const bottom = editGuard.dirty ? 88 : 18;
+  // Above the module's bottom tabs too (--nx-nav-h, style.css), which it used to
+  // cover two of, and clear of an iPhone's home bar (01/01/2027).
+  const bottom = editGuard.dirty ? 88 : 'calc(18px + env(safe-area-inset-bottom, 0px) + var(--nx-nav-h, 0px))';
   // Back to the plain corner (Neil, Sep 21: the AI Assistant bubble - the
   // thing this used to dodge - is hidden for now, see ASSISTANT_ENABLED in
   // AssistantWidget.jsx). Re-apply the clearance offset alongside re-enabling
