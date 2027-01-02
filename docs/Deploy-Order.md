@@ -30,6 +30,18 @@ live even though it is older. Production can also swap the staging slot back:
 see the last comments in `main_greens-nexus-api.yml`. The next merge goes forward
 from there as usual.
 
+## Settings on Both Copies
+
+Production has two copies of the server, and a release swaps them. A setting goes
+with the copy it was saved on, so one saved on a single copy is gone after the next
+release and back after the one that follows. That turned iPhone notifications off on
+01/01/2027. Each production release now copies two kinds from production to the other
+copy before it swaps: the password vault key, and the iPhone push settings
+(`backend/slot_settings.py`, `backend/test_slot_settings.py`).
+
+Any other setting added in Azure goes on BOTH: the production app, and its staging
+slot.
+
 ## Not Covered
 
 The website deploys by itself through Cloudflare. A skipped deploy shows green
