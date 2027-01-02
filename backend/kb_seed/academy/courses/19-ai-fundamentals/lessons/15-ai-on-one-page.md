@@ -17,15 +17,9 @@ Not sure how to ask? "Ask me what you need to know before you start."
 
 ## The Right Tool
 
-| The work is | Use |
-|---|---|
-| A question, a draft or my mail | claude.ai |
-| A folder on my computer | The desktop app |
-| In front of me on site | The phone app |
-| On a website | Claude in Chrome |
-| In an open Office file | The Excel, Word, PowerPoint or Outlook add-in |
-| The same every month | A project, then a skill |
-| The same every week, reading only | A scheduled task |
+```figure
+{"kind": "icons", "title": "The Work Is...", "items": [{"icon": "globe", "label": "A question, a draft or my mail", "note": "claude.ai"}, {"icon": "folder", "label": "A folder on my computer", "note": "the desktop app"}, {"icon": "smartphone", "label": "In front of me on site", "note": "the phone app"}, {"icon": "mouse-pointer", "label": "On a website", "note": "Claude in Chrome"}, {"icon": "table", "label": "In an open Office file", "note": "the Excel, Word, PowerPoint or Outlook add-in"}, {"icon": "layers", "label": "The same every month", "note": "a project, then a skill"}, {"icon": "clock", "label": "The same every week, reading only", "note": "a scheduled task"}]}
+```
 
 ## Before It Leaves My Desk
 
@@ -36,11 +30,9 @@ Not sure how to ask? "Ask me what you need to know before you start."
 
 ## Never
 
-- Passwords, codes, Social Security, ID, bank or card numbers.
-- Medical details, or tenants' personal details.
-- HR files and pay, unless that is my job.
-- Company work in a personal account.
-- Skip all approvals.
+```figure
+{"kind": "icons", "items": [{"icon": "key", "label": "Passwords, codes, ID, bank or card numbers", "note": ""}, {"icon": "heart-pulse", "label": "Medical details, or tenants' personal details", "note": ""}, {"icon": "file-lock", "label": "HR files and pay", "note": "unless that is my job"}, {"icon": "user", "label": "Company work in a personal account", "note": ""}, {"icon": "ban", "label": "Skip all approvals", "note": ""}]}
+```
 
 ## When Something Goes Wrong
 

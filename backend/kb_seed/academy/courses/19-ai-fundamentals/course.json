@@ -10,12 +10,12 @@
   "Know what never goes into Claude, and approve what it does",
   "Use ready-made asks for your own job from day one"
  ],
- "est_minutes": 90,
+ "est_minutes": 60,
  "level": "foundations",
  "tags": "claude, ai, connectors, new hire",
  "teaches": "",
  "departments": "",
- "min_reading_minutes": 30,
+ "min_reading_minutes": 20,
  "publish": true,
  "delivery": "online",
  "lessons": [
@@ -47,7 +47,7 @@
      "answer": [
       1
      ],
-     "explanation": "Tone tells you nothing. The source does.",
+     "explanation": "Claude sounds the same when it is right and when it is guessing, so confidence tells you nothing. Ask which document or email the date came from, then open it and look.",
      "lesson": "01-what-claude-is-for.md"
     },
     {
@@ -62,7 +62,7 @@
      "answer": [
       1
      ],
-     "explanation": "Your account shows beside your name at the bottom left. It must say Greens Global.",
+     "explanation": "Your name and the account you are in stand at the bottom left. It must say Greens Global. A personal account looks the same everywhere else on the screen.",
      "lesson": "02-get-in-and-look-around.md"
     },
     {
@@ -77,7 +77,7 @@
      "answer": [
       0
      ],
-     "explanation": "Say what you want, who it is for, give the material, and say how it should come back.",
+     "explanation": "The job says what you want. The background says who it is for. The material is the real file or email. The finish says how long and in what form. Leave one out and Claude has to guess it.",
      "lesson": "03-ask-for-it-the-right-way.md"
     },
     {
@@ -90,7 +90,7 @@
      "answer": [
       1
      ],
-     "explanation": "Correct it first. Start over only when the conversation goes in circles.",
+     "explanation": "The first answer is a draft. Saying what is wrong with it is faster than explaining everything again. Start over only when the conversation goes in circles.",
      "lesson": "03-ask-for-it-the-right-way.md"
     },
     {
@@ -105,7 +105,7 @@
      "answer": [
       1
      ],
-     "explanation": "The phone is your camera and notepad on site.",
+     "explanation": "The phone app takes the picture and hears you describe it while you stand there. The work carries on at your desk in the same conversation.",
      "lesson": "04-which-claude-tool-for-which-job.md"
     }
    ]
@@ -133,7 +133,7 @@
      "answer": [
       1
      ],
-     "explanation": "A connector works as you, with your access and nothing more.",
+     "explanation": "A connector signs in as you. If Egnyte would refuse you, it refuses Claude too.",
      "lesson": "05-connect-claude-to-our-apps.md"
     },
     {
@@ -148,7 +148,7 @@
      "answer": [
       1
      ],
-     "explanation": "The source is one click away. Open it before you rely on it.",
+     "explanation": "Claude may have read an older email or mixed up two numbers. Opening the email takes one click and settles it.",
      "lesson": "06-mail-calendar-and-teams.md"
     },
     {
@@ -163,7 +163,7 @@
      "answer": [
       2
      ],
-     "explanation": "Pay, HR papers and passwords never leave Nexus this way. Your own tasks and tickets do.",
+     "explanation": "Pay, passwords and HR files never leave Nexus through Claude. Your own tasks, tickets and schedule do.",
      "lesson": "07-nexus-egnyte-cubby-and-ramp.md"
     },
     {
@@ -178,7 +178,7 @@
      "answer": [
       1
      ],
-     "explanation": "Units, not people.",
+     "explanation": "Cubby can tell you about units, rates and occupancy. Names, phone numbers, IDs and cards belong to tenants and stay out of a conversation.",
      "lesson": "07-nexus-egnyte-cubby-and-ramp.md"
     }
    ]
@@ -214,7 +214,7 @@
      "answer": [
       2
      ],
-     "explanation": "ID, bank and card numbers stay out, every time.",
+     "explanation": "Social Security, ID, bank and card numbers can be used to steal from a person, and nobody needs them to write or sort anything. Site notes, proposals and slides are ordinary work.",
      "lesson": "11-what-never-goes-into-claude.md"
     },
     {
@@ -229,7 +229,7 @@
      "answer": [
       1
      ],
-     "explanation": "Delete it, change it, and send a ticket that does not repeat the password.",
+     "explanation": "Deleting the conversation takes the password out of sight, changing it makes the old one useless, and IT can check the rest. Do not repeat the password in the ticket.",
      "lesson": "11-what-never-goes-into-claude.md"
     },
     {
@@ -244,7 +244,7 @@
      "answer": [
       2
      ],
-     "explanation": "Manual asks before it acts. Use it for anything that sends, changes or deletes.",
+     "explanation": "A message to thirty people cannot be taken back. Manual stops and shows it to you before it goes. Auto may not ask.",
      "lesson": "12-you-approve-what-claude-does.md"
     },
     {
@@ -257,7 +257,7 @@
      "answer": [
       1
      ],
-     "explanation": "Text in an email or web page can be written to trick Claude. Stop and tell IT.",
+     "explanation": "Claude works for you, not for whoever wrote the email. Text like that is a known way to trick an AI into sending files out. Stop it and tell IT.",
      "lesson": "12-you-approve-what-claude-does.md"
     }
    ]
@@ -292,7 +292,7 @@
     "answer": [
      1
     ],
-    "explanation": "Drafts are quick to check and easy to fix.",
+    "explanation": "A draft is quick to check and easy to fix, and nothing happens until you send it. The others are decisions a person has to own.",
     "lesson": "01-what-claude-is-for.md"
    },
    {
@@ -308,7 +308,7 @@
      0,
      2
     ],
-    "explanation": "Claude can prepare the facts. A person decides and approves.",
+    "explanation": "Claude can lay out the facts for both, but hiring and money going out need a person who answers for them. Summaries and sorting are quick to check.",
     "lesson": "01-what-claude-is-for.md"
    },
    {
@@ -321,7 +321,7 @@
     "answer": [
      1
     ],
-    "explanation": "It may guess and sound certain. That is why you ask for the source.",
+    "explanation": "It may guess and sound certain. Nothing in the tone gives it away, which is why you ask for the source.",
     "lesson": "01-what-claude-is-for.md"
    },
    {
@@ -336,7 +336,7 @@
     "answer": [
      2
     ],
-    "explanation": "Your name is on it.",
+    "explanation": "Your name is on the email, whoever wrote the words. That is why you read every number, name and date before you send.",
     "lesson": "01-what-claude-is-for.md"
    },
    {
@@ -351,7 +351,7 @@
     "answer": [
      0
     ],
-    "explanation": "Those are the things that do harm when they are wrong.",
+    "explanation": "A wrong number, name or date does real harm and is easy to miss because the rest reads well. The font never hurt anybody.",
     "lesson": "01-what-claude-is-for.md"
    },
    {
@@ -366,7 +366,7 @@
     "answer": [
      1
     ],
-    "explanation": "They are separate. Click your name at the bottom left to switch.",
+    "explanation": "The two accounts are separate and share nothing. Press your name at the bottom left to switch, and make sure it says Greens Global before you work.",
     "lesson": "02-get-in-and-look-around.md"
    },
    {
@@ -381,7 +381,7 @@
     "answer": [
      2
     ],
-    "explanation": "Every person has their own seat, and IT gives them out.",
+    "explanation": "Each person needs their own seat in our account, and IT gives them out. A personal account or a coworker's sign-in puts company work in the wrong place.",
     "lesson": "02-get-in-and-look-around.md"
    },
    {
@@ -394,7 +394,7 @@
     "answer": [
      1
     ],
-    "explanation": "Company work belongs in the Greens Global account only.",
+    "explanation": "Who pays does not matter. Work in a personal account is outside the company: nobody here can protect it, find it or help you with it.",
     "lesson": "02-get-in-and-look-around.md"
    },
    {
@@ -409,7 +409,7 @@
     "answer": [
      0
     ],
-    "explanation": "One subject each keeps the answers sharp.",
+    "explanation": "Claude reads the whole conversation each time. When it holds one subject, the answers stay on that subject.",
     "lesson": "02-get-in-and-look-around.md"
    },
    {
@@ -424,7 +424,7 @@
     "answer": [
      1
     ],
-    "explanation": "Save it for hard work.",
+    "explanation": "They think longer, so they cost more of your allowance. They can still be wrong, so you check them the same way.",
     "lesson": "02-get-in-and-look-around.md"
    },
    {
@@ -439,7 +439,7 @@
     "answer": [
      1
     ],
-    "explanation": "The allowance comes back by itself.",
+    "explanation": "The limit resets by itself after a few hours or at the week's end. Long conversations use it up fastest, so start a new one for each subject.",
     "lesson": "02-get-in-and-look-around.md"
    },
    {
@@ -454,7 +454,7 @@
     "answer": [
      2
     ],
-    "explanation": "It has the job, the reader, the facts and the finish.",
+    "explanation": "It says what to write, who reads it, the facts, what to do instead, and the form. The others leave Claude to guess all of that.",
     "lesson": "03-ask-for-it-the-right-way.md"
    },
    {
@@ -469,7 +469,7 @@
     "answer": [
      1
     ],
-    "explanation": "Let Claude ask the questions.",
+    "explanation": "It turns the work around: Claude asks for what it is missing and you only have to answer. It works best when the job is big or unclear.",
     "lesson": "03-ask-for-it-the-right-way.md"
    },
    {
@@ -484,7 +484,7 @@
     "answer": [
      0
     ],
-    "explanation": "Correct it the way you would correct a person.",
+    "explanation": "Telling Claude what is wrong and who the reader is fixes it in one step. Starting over throws away everything it already got right.",
     "lesson": "03-ask-for-it-the-right-way.md"
    },
    {
@@ -497,7 +497,7 @@
     "answer": [
      1
     ],
-    "explanation": "Give it the real thing.",
+    "explanation": "Your description leaves things out without you noticing. From the real file, Claude can quote it, count it and name the page.",
     "lesson": "03-ask-for-it-the-right-way.md"
    },
    {
@@ -512,7 +512,7 @@
     "answer": [
      0
     ],
-    "explanation": "It makes the doubtful parts visible, so you know what to check.",
+    "explanation": "\"Are you sure?\" usually gets a yes. Asking what it is not sure about makes it point at the weak spots, and those are what you check.",
     "lesson": "03-ask-for-it-the-right-way.md"
    },
    {
@@ -527,7 +527,7 @@
     "answer": [
      0
     ],
-    "explanation": "The desktop app reaches the folders you choose while it is open.",
+    "explanation": "The desktop app can open the folders you choose on that computer while it is running. The browser and the phone cannot reach them.",
     "lesson": "04-which-claude-tool-for-which-job.md"
    },
    {
@@ -542,7 +542,7 @@
     "answer": [
      0
     ],
-    "explanation": "It works on the file in front of you.",
+    "explanation": "The add-in sees the sheet you have open and points to the cells it used, so you can follow the answer.",
     "lesson": "04-which-claude-tool-for-which-job.md"
    },
    {
@@ -555,7 +555,7 @@
     "answer": [
      0
     ],
-    "explanation": "So close private pages before you start it.",
+    "explanation": "It reads the page beside you, including anything private on it. Close bank, payroll and medical tabs before you start.",
     "lesson": "04-which-claude-tool-for-which-job.md"
    },
    {
@@ -570,7 +570,7 @@
     "answer": [
      2
     ],
-    "explanation": "Never on banking or payroll sites.",
+    "explanation": "A bank page shows account numbers, and one wrong click there moves money. The same goes for payroll. The other three are public pages.",
     "lesson": "04-which-claude-tool-for-which-job.md"
    },
    {
@@ -583,7 +583,7 @@
     "answer": [
      1
     ],
-    "explanation": "Same account, same conversations, different door.",
+    "explanation": "Your conversations belong to your account, not to the device. Start one on the phone at the site and finish it at your desk.",
     "lesson": "04-which-claude-tool-for-which-job.md"
    },
    {
@@ -598,7 +598,7 @@
     "answer": [
      1
     ],
-    "explanation": "It lets Claude read, and sometimes act in, an app with your own access.",
+    "explanation": "It lets Claude read, and sometimes act in, an app with your own sign-in and your own access. It never gets more than you have.",
     "lesson": "05-connect-claude-to-our-apps.md"
    },
    {
@@ -613,7 +613,7 @@
     "answer": [
      0
     ],
-    "explanation": "They hold your mail, calendar, tasks and tickets.",
+    "explanation": "Microsoft 365 holds your mail and calendar, and Nexus holds your tasks and tickets. Together they answer most questions about your day.",
     "lesson": "05-connect-claude-to-our-apps.md"
    },
    {
@@ -627,7 +627,7 @@
      "Ask a question only that app can answer"
     ],
     "answer": [],
-    "explanation": "Account first, test last.",
+    "explanation": "The account comes first, because an app connected to a personal account is company data in the wrong place. The question at the end proves that it works.",
     "lesson": "05-connect-claude-to-our-apps.md"
    },
    {
@@ -640,7 +640,7 @@
     "answer": [
      1
     ],
-    "explanation": "Your connection is yours alone.",
+    "explanation": "The connection uses your sign-in and is yours alone. Nobody else can ask Claude about your mail.",
     "lesson": "05-connect-claude-to-our-apps.md"
    },
    {
@@ -655,7 +655,7 @@
     "answer": [
      2
     ],
-    "explanation": "That step is IT's.",
+    "explanation": "Only an administrator can approve that step. A picture of the message tells IT exactly which one it is.",
     "lesson": "05-connect-claude-to-our-apps.md"
    },
    {
@@ -670,7 +670,7 @@
     "answer": [
      1
     ],
-    "explanation": "It says who, what and what to give back.",
+    "explanation": "It names the person and the subject, and asks for the quote and the date, so you can open the email and check. The others leave Claude to guess what you mean.",
     "lesson": "06-mail-calendar-and-teams.md"
    },
    {
@@ -685,7 +685,7 @@
     "answer": [
      1
     ],
-    "explanation": "You press send.",
+    "explanation": "You read it before anybody else does, and nothing goes out without you. Changing one thing makes sure that you really read it.",
     "lesson": "06-mail-calendar-and-teams.md"
    },
    {
@@ -700,7 +700,7 @@
     "answer": [
      0
     ],
-    "explanation": "The right words to the wrong person are still a mistake.",
+    "explanation": "The right words sent to the wrong person cannot be taken back. Everything else in the draft can still be fixed afterward.",
     "lesson": "06-mail-calendar-and-teams.md"
    },
    {
@@ -713,7 +713,7 @@
     "answer": [
      1
     ],
-    "explanation": "It cannot. Add a link from Egnyte yourself.",
+    "explanation": "It can write the email but not attach a file. Paste a link from Egnyte instead, which also keeps everybody on the newest version.",
     "lesson": "06-mail-calendar-and-teams.md"
    },
    {
@@ -728,7 +728,7 @@
     "answer": [
      1
     ],
-    "explanation": "Changes in Nexus need your yes.",
+    "explanation": "Claude shows you exactly what it will write and waits. Nothing is posted until you say yes.",
     "lesson": "07-nexus-egnyte-cubby-and-ramp.md"
    },
    {
@@ -743,7 +743,7 @@
     "answer": [
      2
     ],
-    "explanation": "Picking the right version is your call.",
+    "explanation": "Claude cannot know which one was signed. Open both, compare the dates and the signatures, and say which one to use.",
     "lesson": "07-nexus-egnyte-cubby-and-ramp.md"
    },
    {
@@ -758,7 +758,7 @@
     "answer": [
      0
     ],
-    "explanation": "Pay, Time Sheets and HR papers stay in Nexus.",
+    "explanation": "Pay, Time Sheets, HR papers and passwords are never shown through Claude, whoever asks. Open Nexus for those.",
     "lesson": "07-nexus-egnyte-cubby-and-ramp.md"
    },
    {
@@ -771,7 +771,7 @@
      "Prove it: do the totals match?"
     ],
     "answer": [],
-    "explanation": "Read, plan, build, prove.",
+    "explanation": "Reading and planning first show you a misunderstanding before it is built into the sheet. Proving it at the end catches what is left.",
     "lesson": "08-documents-and-spreadsheets.md"
    },
    {
@@ -786,7 +786,7 @@
     "answer": [
      0
     ],
-    "explanation": "If either is off, stop and ask why.",
+    "explanation": "A missing row or a total that is off means something was dropped or counted twice. Those two checks find most mistakes in a minute.",
     "lesson": "08-documents-and-spreadsheets.md"
    },
    {
@@ -801,7 +801,7 @@
     "answer": [
      2
     ],
-    "explanation": "Page numbers let you open the lease and look.",
+    "explanation": "A page number lets you open the lease and look. \"What does this say?\" gives you a summary you can only believe or not.",
     "lesson": "08-documents-and-spreadsheets.md"
    },
    {
@@ -816,7 +816,7 @@
     "answer": [
      2
     ],
-    "explanation": "Claude is where you make it, not where it lives.",
+    "explanation": "Egnyte is where the company keeps its files, and where your coworkers will look for it. A conversation is only where it was made.",
     "lesson": "08-documents-and-spreadsheets.md"
    },
    {
@@ -831,7 +831,7 @@
     "answer": [
      0
     ],
-    "explanation": "Give it the background once.",
+    "explanation": "A new conversation starts without the files from the last one. A project keeps them, so you stop uploading the same file and repeating the same rules.",
     "lesson": "09-projects-and-memory.md"
    },
    {
@@ -846,7 +846,7 @@
     "answer": [
      1
     ],
-    "explanation": "Narrow projects work better.",
+    "explanation": "A narrow project holds only the files and rules for one job, so Claude is not confused by the rest. The name also tells you what belongs in it.",
     "lesson": "09-projects-and-memory.md"
    },
    {
@@ -861,7 +861,7 @@
     "answer": [
      1
     ],
-    "explanation": "Everyone you share with sees every file.",
+    "explanation": "Everyone you share with can open every file inside. If one person may not see one of them, take the file out or do not share.",
     "lesson": "09-projects-and-memory.md"
    },
    {
@@ -874,7 +874,7 @@
     "answer": [
      1
     ],
-    "explanation": "Account owners can export incognito chats too. The company account is a company record.",
+    "explanation": "The account owners can export incognito chats too. Incognito keeps a chat out of Claude's memory and your list, not out of the company's records.",
     "lesson": "09-projects-and-memory.md"
    },
    {
@@ -889,7 +889,7 @@
     "answer": [
      0
     ],
-    "explanation": "Get the job right once, then save how it is done.",
+    "explanation": "It saves how a job is done, so you do not explain it again. Do the job well once, then ask Claude to turn it into a skill.",
     "lesson": "10-skills-and-scheduled-work.md"
    },
    {
@@ -904,7 +904,7 @@
     "answer": [
      1
     ],
-    "explanation": "Scheduled work reads and reports. It does not send, buy, approve or delete.",
+    "explanation": "Nobody is watching when it runs. A report that is wrong can be ignored, but a payment, a deletion or a reply cannot be taken back.",
     "lesson": "10-skills-and-scheduled-work.md"
    },
    {
@@ -919,7 +919,7 @@
     "answer": [
      1
     ],
-    "explanation": "If you still correct it each time, it is not ready.",
+    "explanation": "If you still correct it each time, it will make the same mistakes with nobody looking. Three good runs by hand show that it is ready.",
     "lesson": "10-skills-and-scheduled-work.md"
    },
    {
@@ -934,7 +934,7 @@
     "answer": [
      1
     ],
-    "explanation": "Use the ones from Greens Global. IT looks at the others.",
+    "explanation": "A plugin can read and do things as you, and some are badly made or unsafe. IT checks them first. The ones from Greens Global are already checked.",
     "lesson": "10-skills-and-scheduled-work.md"
    },
    {
@@ -950,7 +950,7 @@
      0,
      2
     ],
-    "explanation": "Tenants' personal details and anyone's medical details stay out.",
+    "explanation": "Tenants' personal details and anyone's medical details are private, and Claude does not need them to help you. A public price list and a safety talk are ordinary work.",
     "lesson": "11-what-never-goes-into-claude.md"
    },
    {
@@ -965,7 +965,7 @@
     "answer": [
      1
     ],
-    "explanation": "Claude does not need the name to write the letter.",
+    "explanation": "The letter reads the same without the name, and you fill in the blank yourself. Nothing private ever enters the conversation.",
     "lesson": "11-what-never-goes-into-claude.md"
    },
    {
@@ -978,7 +978,7 @@
     "answer": [
      1
     ],
-    "explanation": "The thumbs buttons send the whole conversation to Anthropic as feedback.",
+    "explanation": "Either thumb sends the whole conversation to Anthropic as feedback. With company information in it, leave both alone.",
     "lesson": "11-what-never-goes-into-claude.md"
    },
    {
@@ -993,7 +993,7 @@
     "answer": [
      1
     ],
-    "explanation": "It stays with the people whose job it already is.",
+    "explanation": "Those papers stay with the people whose job they already are, and even they use only what the task needs. Being careful does not change who may see them.",
     "lesson": "11-what-never-goes-into-claude.md"
    },
    {
@@ -1008,7 +1008,7 @@
     "answer": [
      2
     ],
-    "explanation": "Doing changes something or reaches another person.",
+    "explanation": "Searching, opening and looking change nothing. A message reaches another person and cannot be taken back, so it deserves your eyes first.",
     "lesson": "12-you-approve-what-claude-does.md"
    },
    {
@@ -1023,7 +1023,7 @@
     "answer": [
      0
     ],
-    "explanation": "Four looks, every time.",
+    "explanation": "The right person, the right words, the right place, and a way back. Most mistakes show up in one of those four.",
     "lesson": "12-you-approve-what-claude-does.md"
    },
    {
@@ -1036,7 +1036,7 @@
     "answer": [
      1
     ],
-    "explanation": "Nothing checks the work in that setting. We never use it.",
+    "explanation": "In that setting nothing checks the work, and being in a hurry is when mistakes happen. We never use it at Greens.",
     "lesson": "12-you-approve-what-claude-does.md"
    },
    {
@@ -1051,7 +1051,7 @@
     "answer": [
      1
     ],
-    "explanation": "Changed bank details are a common fraud. Call first.",
+    "explanation": "Changed bank details are one of the most common frauds, and the email can look perfect. Call a number you already had, never the one in the email.",
     "lesson": "12-you-approve-what-claude-does.md"
    },
    {
@@ -1066,7 +1066,7 @@
     "answer": [
      1
     ],
-    "explanation": "It may have read hidden instructions.",
+    "explanation": "A page or an email may have given it hidden instructions. Stopping costs you nothing, and IT needs to know about it.",
     "lesson": "12-you-approve-what-claude-does.md"
    },
    {
@@ -1081,7 +1081,7 @@
     "answer": [
      0
     ],
-    "explanation": "It keeps Claude on your material and shows the gaps.",
+    "explanation": "It keeps Claude on your material and makes it show the gaps instead of filling them in. The other three invite it to make things up.",
     "lesson": "13-ten-asks-for-your-job.md"
    },
    {
@@ -1096,7 +1096,7 @@
     "answer": [
      1
     ],
-    "explanation": "Buttons move. Telling us fixes it for the next person.",
+    "explanation": "Claude moves its buttons now and then, so the word is usually close by. Naming the lesson in a ticket gets it fixed for the next person.",
     "lesson": "14-whats-new-in-claude.md"
    },
    {
@@ -1111,7 +1111,7 @@
     "answer": [
      1
     ],
-    "explanation": "Checked work is finished work.",
+    "explanation": "Claude finishing is not the same as the work being right. It counts when you opened the source and it held up.",
     "lesson": "16-show-you-can-do-it.md"
    }
   ]

@@ -4,19 +4,13 @@ summary: Finish five real tasks with Claude from your own work, and check every 
 part: Make It a Habit
 ---
 
-Reading about Claude does not make you good at it. These five tasks do. Use your own work, take a day or two if you need it, and do not tick a box until the result is something you would really send or use.
+Reading about Claude does not make you good at it. These five tasks do. Use your own work, and do not tick a box until the result is something you would really send or use.
 
 ## The Five Tasks
 
 ```figure
-{"kind": "steps", "title": "From New to Ready", "items": [{"label": "Find", "note": "an answer in our apps"}, {"label": "Draft", "note": "a message you really send"}, {"label": "Build", "note": "a finished file"}, {"label": "Repeat", "note": "a project or a skill"}, {"label": "Catch", "note": "a mistake"}]}
+{"kind": "icons", "title": "From New to Ready", "items": [{"icon": "search", "label": "1. Find", "note": "Ask one question that needs two connected apps, and open both sources."}, {"icon": "pencil", "label": "2. Draft", "note": "Write a real email with Claude, correct it twice, and send it yourself."}, {"icon": "hammer", "label": "3. Build", "note": "Turn a real file into a finished Word, Excel or PowerPoint file, in Egnyte."}, {"icon": "repeat", "label": "4. Repeat", "note": "Set up a project, a skill or a scheduled task for a job you do every month."}, {"icon": "eye", "label": "5. Catch", "note": "Find one thing Claude got wrong or could not prove, and write down how you noticed."}]}
 ```
-
-1. Find. Ask one question that needs two connected apps. Open both sources.
-2. Draft. Write a real email with Claude, correct it twice, and send it yourself.
-3. Build. Turn a real file into a finished Word, Excel or PowerPoint file, and save it in Egnyte.
-4. Repeat. Set up one project, skill or scheduled task for a job you do every month.
-5. Catch. Find one thing Claude got wrong or could not prove. Write down how you noticed.
 
 The last one is the hardest and matters most. If you never catch a mistake, you are not looking closely enough.
 
@@ -31,7 +25,7 @@ The last one is the hardest and matters most. If you never catch a mistake, you 
 | Catch | You can say what gave it away |
 
 > [!TIP]
-> Stuck on one? Tell Claude which task you are on and what you do all day, and ask it to suggest something.
+> Stuck on one? Tell Claude which task you are on and what you do all day, and ask for an idea.
 
 ## Try It Now
 

@@ -81,13 +81,14 @@ CALLOUT_KINDS = ("warning", "tip", "note", "safety")
 # size, follows the theme, needs no storage and carries no license. Each kind
 # has a small shape; `_clean_figure` keeps only these keys, short strings and
 # finite numbers, so a figure can never carry markup.
-FIGURE_KINDS = ("steps", "timeline", "compare", "sizes", "bars", "stats", "layout", "cycle", "drawing", "drawings", "screen", "shot")
+FIGURE_KINDS = ("steps", "timeline", "compare", "sizes", "bars", "stats", "layout", "cycle", "drawing", "drawings", "icons", "asks", "screen", "shot")
 _FIGURE_KEYS = {"title", "caption", "unit", "max", "cols", "rows", "items", "columns", "regions",
                 "label", "note", "at", "tone", "name", "facts", "w", "h", "x", "y", "value", "low", "text", "draw",
                 # screen (Neil, 11/07/2026: "realistic screenshots, not real"): a Nexus screen drawn from data
                 "device", "module", "sub", "tabs", "tab", "actions", "parts", "kind", "buttons", "fields", "state",
                 "badge", "callouts", "n", "hint", "primary",
                 "app",   # app: "claude" draws Claude's own window (AI Fundamentals), no app = Nexus
+                "icon",   # icons (01/01/2027): one of ICON_NAMES, on an icons, asks or steps item and a compare column
                 "src", "alt"}   # shot: a real screenshot with numbered outlines (Neil, 12/30/2026: "real screenshots ... with clear annotations")
 # A shot's picture ships with the app (frontend/public/course-shots); any other address is dropped.
 SHOT_SRC = re.compile(r"/course-shots/[a-z0-9-]+/[a-z0-9-]+\.webp")
@@ -105,6 +106,24 @@ DRAWING_NAMES = (
     "plan-drive-in", "plan-pull-through", "plan-angled", "plan-site",
     "facility-gate", "building-drive-up", "building-multi-story", "unit-mesh-ceiling", "facility-fence",
 )
+
+
+# The icons a figure may name (frontend/src/kb/components/figIcons.js draws
+# them; its test keeps the two lists equal).
+ICON_NAMES = (
+    "alert", "ban", "book", "building", "calendar", "camera", "check", "check-check", "clock", "copy", "credit-card", "dollar",
+    "eye", "file-lock", "file-text", "files", "flag", "folder", "globe", "hammer", "hand", "hash", "heart-pulse", "help-circle",
+    "home", "id-card", "inbox", "key", "landmark", "laptop", "layers", "layout", "list", "list-checks", "log-in", "mail",
+    "message", "mouse-pointer", "paperclip", "pencil", "plug", "presentation", "quote", "receipt", "repeat", "scale", "scissors", "search",
+    "send", "share", "shield-check", "smartphone", "smile", "sunrise", "table", "target", "ticket", "trash", "undo", "user",
+    "user-check", "user-cog", "users", "wand", "wrench", "x", "zap",
+)
+
+
+def figure_icons(node: dict) -> list[str]:
+    """The icon names a figure asks for."""
+    d = (node.get("attrs") or {}).get("data") or {}
+    return [it["icon"] for k in ("items", "columns") for it in d.get(k) or [] if isinstance(it, dict) and isinstance(it.get("icon"), str)]
 
 
 def figure_drawings(node: dict) -> list[str]:
@@ -163,7 +182,7 @@ def figure_text(node: dict) -> str:
     def walk(v):
         if isinstance(v, dict):
             for k, x in v.items():
-                if k not in ("tone", "src"):
+                if k not in ("tone", "src", "icon"):
                     walk(x)
         elif isinstance(v, list):
             for x in v:

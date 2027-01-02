@@ -4,21 +4,19 @@ summary: Teach Claude a job once so it does it your way every time, then let it 
 part: Do Real Work
 ---
 
-Once Claude does a job well, you should not have to explain that job again. That is what a skill is for. And if the job comes back every week, Claude can start it without you.
+Once Claude does a job well, you should not have to explain it again. That is a skill. If the job comes back every week, Claude can start it without you. That is a schedule.
 
 ## Skills Teach It How
 
-A skill is a set of written steps Claude follows whenever the job comes up. You do not have to write it from nothing. Do the job together once, get it right, then say:
+```figure
+{"kind": "steps", "title": "From One Good Job to a Skill", "items": [{"icon": "users", "label": "Do it together", "note": "once, until it is right"}, {"icon": "wand", "label": "Ask for the skill", "note": "\"Turn what we just did into a skill.\""}, {"icon": "eye", "label": "Read it", "note": "the steps, the format, the mistakes to avoid"}, {"icon": "share", "label": "Keep it and share it", "note": "a coworker can use it, not change it"}]}
+```
 
-"Turn what we just did into a skill called Weekly Vendor Update. Include the steps, the format and the mistakes to avoid."
-
-Claude writes it and shows it to you. Read it, then keep it. You can share a skill with a coworker, and they can use it but not change it.
-
-A plugin is a bundle of skills and connections that somebody else made. There are thousands. Most are fine and some are not, so use the ones from Greens Global. If you want another one, ask IT first.
+A plugin is a bundle of skills and connections that somebody else made. Use the ones from Greens Global. If you want another one, ask IT first.
 
 ## Scheduled Work Runs Without You
 
-To make one, just say it: "Every Monday at 7 AM, look at my calendar, my email and Nexus. Tell me what is late, who is waiting on me and what I should prepare." Claude sets it up in the conversation. Then open **Scheduled** in the left menu and check the job. It runs even when your computer is off.
+To make one, just say it. Then open **Scheduled** in the left menu and check the job. It runs even when your computer is off.
 
 ```figure
 {"kind": "shot", "title": "Say It Once", "src": "/course-shots/ai-fundamentals/schedule-ask.webp", "alt": "A request for a Monday calendar brief and the scheduled task Claude made", "w": 820, "h": 362, "callouts": [{"x": 326, "y": 20, "w": 472, "h": 76, "text": "Say when, what to look at, and what it may never do."}, {"x": 326, "y": 97, "w": 320, "h": 21, "text": "\"Only read and report\" keeps it safe."}, {"x": 62, "y": 281, "w": 520, "h": 64, "text": "The job. In Auto it is on right away, with no second question. Press it to check it."}]}
@@ -30,15 +28,14 @@ To make one, just say it: "Every Monday at 7 AM, look at my calendar, my email a
 
 ## Rules for Work That Runs Alone
 
-Nobody is watching when it runs, so keep it safe:
+Nobody is watching when it runs, so keep it safe.
 
-- Let it read and report. Do not let it send, buy, approve or delete.
-- Keep private information out of it.
-- Read the first three results closely. After that, look now and then.
-- Pause what you no longer read.
+```figure
+{"kind": "compare", "columns": [{"name": "Let it", "tone": "ok", "icon": "eye", "facts": ["Read your mail, calendar and Nexus", "Report what is late", "Draft something for you to check"]}, {"name": "Never let it", "tone": "bad", "icon": "ban", "facts": ["Send or reply", "Buy or approve", "Delete", "Touch private information"]}]}
+```
 
 > [!TIP]
-> Do a job by hand with Claude three times before you schedule it. If you still correct it each time, it is not ready.
+> Do a job by hand with Claude three times before you schedule it. If you still correct it each time, it is not ready. Then read the first three results closely.
 
 ## Try It Now
 

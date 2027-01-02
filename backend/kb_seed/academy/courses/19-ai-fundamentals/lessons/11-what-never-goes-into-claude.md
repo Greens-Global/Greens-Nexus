@@ -4,44 +4,35 @@ summary: Know the short list of things that stay out, what to do instead, and wh
 part: Stay Safe
 ---
 
-Claude is a company tool, and you should use it for real work with real documents. A few things still stay out. The list is short on purpose, so you can remember it.
+Use Claude for real work with real documents. A few things still stay out. The list is short on purpose, so you can remember it.
 
 ## The List
 
-| Never | What to do instead |
-|---|---|
-| Passwords, codes and keys | Keep them in **Passwords** in Nexus |
-| Social Security, ID, bank and card numbers | Delete them from the file first, or write XXXX |
-| Medical details about anyone | Talk to HR |
-| Tenants' personal details | Say "a tenant in unit 114" and leave out who it is |
-| HR files and pay, unless that is your job | HR and Accounting only, and only what the task needs |
+```figure
+{"kind": "icons", "title": "Keep These Out", "items": [{"icon": "key", "label": "Passwords, codes and keys", "note": "Keep them in Passwords in Nexus."}, {"icon": "credit-card", "label": "Social Security, ID, bank and card numbers", "note": "Delete them from the file first, or write XXXX."}, {"icon": "heart-pulse", "label": "Medical details about anyone", "note": "Talk to HR."}, {"icon": "home", "label": "Tenants' personal details", "note": "Say \"a tenant in unit 114\" and leave out who it is."}, {"icon": "file-lock", "label": "HR files and pay", "note": "HR and Accounting only, and only what the task needs."}]}
+```
 
-When you are not sure, ask yourself this: would I be comfortable if this conversation were read out in a meeting? If not, take it out or ask your manager.
+Not sure? Would you be comfortable if this conversation were read out in a meeting? If not, take it out or ask your manager.
 
 ## Company Work, Company Account
 
-Everything about work goes into the Greens Global account. Not a personal Claude account, not another AI website, not a free app that a friend recommended.
+Everything about work goes into the Greens Global account. Not a personal Claude account, not another AI website, not a free app a friend recommended. Under the company plan, Anthropic says it does not train its models on what we type by default.
 
-There is a real difference. Under the company plan, Anthropic says it does not train its models on what we type by default. A personal account has different terms, and nobody here can help you if something goes wrong in it.
-
-One exception to know: the thumbs up and thumbs down buttons send that whole conversation to Anthropic as feedback. Do not press them on a conversation with company information in it.
+One exception: the thumbs up and thumbs down buttons send that whole conversation to Anthropic. Do not press them on a conversation with company information in it.
 
 ## Take It Out in Ten Seconds
 
 ```figure
-{"kind": "compare", "title": "The Same Question, Made Safe", "columns": [{"name": "Do not write", "facts": ["Maria Lopez in 114 lost her job and her card was declined", "Here is her card number and her phone", "Write her a letter"]}, {"name": "Write", "facts": ["A tenant is 20 days late and told us money is tight", "No names and no numbers", "Write a kind letter with a blank for the name"]}]}
+{"kind": "compare", "title": "The Same Question, Made Safe", "columns": [{"name": "Do not write", "tone": "bad", "icon": "x", "facts": ["Maria Lopez in 114 lost her job and her card was declined", "Here is her card number and her phone", "Write her a letter"]}, {"name": "Write", "tone": "ok", "icon": "check", "facts": ["A tenant is 20 days late and told us money is tight", "No names and no numbers", "Write a kind letter with a blank for the name"]}]}
 ```
 
 Claude does not need the name to write the letter. It almost never does.
 
 ## If Something Slips In
 
-It happens. Do this the same day:
-
-1. Stop, and do not share the conversation.
-2. Delete the conversation.
-3. Send IT a ticket saying what it was. Do not repeat the private part in the ticket.
-4. If it was a password, change it now.
+```figure
+{"kind": "steps", "title": "The Same Day", "items": [{"icon": "hand", "label": "Stop", "note": "do not share it"}, {"icon": "trash", "label": "Delete", "note": "the whole conversation"}, {"icon": "ticket", "label": "Tell IT", "note": "what it was, without repeating it"}, {"icon": "key", "label": "Change it", "note": "if it was a password"}]}
+```
 
 Telling us quickly is always the right call.
 

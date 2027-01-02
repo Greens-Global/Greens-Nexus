@@ -4,36 +4,25 @@ summary: Know when to use the browser, the desktop app, your phone, Chrome, and 
 part: Start Here
 ---
 
-Claude is one assistant with several doors. Your account, your conversations and your connected apps are the same behind each door. Start with the browser. Add another one when a job calls for it.
+Claude is one assistant with several doors. Your account, your conversations and your connected apps are the same behind each one. Start with the browser.
 
-## The Doors
-
-| Tool | Use it when | Good to know |
-|---|---|---|
-| claude.ai in your browser | Any question, draft or file | Nothing to install. This is home. |
-| Claude on your computer | The work is in a folder on your computer | Claude reaches only the folders you choose, and only while the app is open. |
-| Claude on your phone | You are on site or in the truck | Take a picture, or speak. Start a job here and finish it at your desk. |
-| Claude in Chrome | The work is on a website | Claude reads the page beside you and can click and type. |
-| Claude in Excel, Word, PowerPoint and Outlook | You are already in the file | It works on the file in front of you, and in Excel it points to the cells it used. |
-| Claude Duet | You want a daily brief and follow-up | It works in the background from your connected apps, so set up the rest first. |
-
-There is also Claude Code. It is for people who write software. Unless you are in IT, you can ignore it.
-
-## Pick One in Five Seconds
+## Where Is the Work?
 
 ```figure
-{"kind": "steps", "title": "Where Is the Work?", "items": [{"label": "In my head or my mail", "note": "claude.ai"}, {"label": "In a folder on my computer", "note": "the desktop app"}, {"label": "In front of me on site", "note": "the phone app"}, {"label": "On a website", "note": "Claude in Chrome"}, {"label": "In an open Office file", "note": "the add-in"}]}
+{"kind": "icons", "title": "Pick the Door", "items": [{"icon": "globe", "label": "In my head or my mail", "note": "claude.ai in the browser. Nothing to install. This is home."}, {"icon": "folder", "label": "In a folder on my computer", "note": "The desktop app. It reaches only the folders you choose, while it is open."}, {"icon": "smartphone", "label": "In front of me on site", "note": "The phone app. Take a picture or speak, and finish at your desk."}, {"icon": "mouse-pointer", "label": "On a website", "note": "Claude in Chrome. It reads the page beside you, and can click and type."}, {"icon": "table", "label": "In an open Office file", "note": "The Excel, Word, PowerPoint or Outlook add-in. It works on that file."}, {"icon": "sunrise", "label": "I want a daily brief", "note": "Claude Duet. It works from your connected apps, so set up the rest first."}]}
 ```
+
+There is also Claude Code, for people who write software. Unless you are in IT, you can ignore it.
 
 ## Getting Them
 
-- The desktop and phone apps are at claude.com/download. Sign in with your work email.
-- Claude in Chrome is an extension from the Chrome Web Store. It works in Google Chrome on a computer only.
-- The Office add-ins come from the Microsoft store inside Excel, Word, PowerPoint and Outlook. If yours is blocked, send IT a ticket.
+- The desktop and phone apps: claude.com/download, with your work email.
+- Claude in Chrome: the Chrome Web Store, on a computer only.
+- The Office add-ins: the Microsoft store inside Excel, Word, PowerPoint and Outlook. Blocked? Send IT a ticket.
 
 ## Take Care With the Browser
 
-Claude in Chrome sees what is on the page you have open. Before you start it, close the bank, payroll and medical tabs. Begin with sites you know. If it starts doing something you did not ask for, stop it right away.
+Claude in Chrome sees the page you have open. Close the bank, payroll and medical tabs first, and begin with sites you know. If it does something you did not ask for, stop it right away.
 
 > [!WARNING]
 > Never use Claude in Chrome on a banking or payroll site, and never let it type a password for you.
@@ -41,8 +30,8 @@ Claude in Chrome sees what is on the page you have open. Before you start it, cl
 ## Try It Now
 
 - [ ] Put the Claude app on your phone and sign in to Greens Global.
-- [ ] Take a picture of something at work, such as a sign, a label or a printed page, and ask what it says.
-- [ ] Open an Excel file you know well and ask Claude to explain one formula in it.
+- [ ] Take a picture of a sign or a label at work and ask what it says.
+- [ ] Open an Excel file you know and ask Claude to explain one formula.
 
 ## Key Points
 

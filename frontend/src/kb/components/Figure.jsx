@@ -14,15 +14,22 @@
 //   cycle     { title, caption, items: [{ label, note }] }            a loop
 //   drawing   { title, caption, draw, label, note, callouts: [{ label, note }] }  one line drawing (drawings.jsx), large; callouts number its parts
 //   drawings  { title, caption, items: [{ draw, label, note }] }      a gallery of drawings
+//   icons     { title, caption, items: [{ icon, label, note, tone }] }  things side by side, each with its icon (figIcons.js)
+//   asks      { title, caption, items: [{ icon, label, note }] }   words to use as they are, each with Copy
 //   screen    { title, caption, device, module, tabs, tab, actions, parts, callouts }  a realistic Nexus screen (Screen.jsx)
 //   shot      { title, caption, src, alt, w, h, callouts: [{ x, y, w, h, text }] }  a REAL screenshot of another product (AI Fundamentals);
 //             w and h are the picture's pixels, each callout a box in those pixels, numbered in order;
 //             the number stands left of the box, or `at`: top | right | bottom | in (inside, at the right end)
 //
+// `icon` (figIcons.js) also goes on a steps item, in place of its number, and on a compare column.
+//
 // tone: '' | 'ok' (green) | 'live' (the live accent) | 'warn' (amber) | 'bad' (red)
-import { ChevronRight } from 'lucide-react';
+import { useState } from 'react';
+import { Check, ChevronRight, Copy, X } from 'lucide-react';
 import Drawing, { marksFor } from './drawings';
 import Screen from './Screen';
+import { FIG_ICONS } from './figIcons';
+import { copyText } from '../lib';
 
 const TONE = { ok: 'var(--kb-green)', live: 'var(--wk-live, #ed631a)', warn: '#d97706', bad: '#dc2626' };
 const tone = (t) => TONE[t] || '';
@@ -37,13 +44,19 @@ function Frame({ kind, title, caption, children, wide = false }) {
   );
 }
 
+function FigIcon({ name, size = 22 }) {
+  const Icon = FIG_ICONS[name];
+  return Icon ? <Icon size={size} strokeWidth={1.75} aria-hidden="true" /> : null;
+}
+
 function Steps({ d }) {
   const items = d.items || [];
+  const drawn = items.length > 0 && items.every((it) => FIG_ICONS[it.icon]);   // all or none: a row never mixes icons and numbers
   return (
-    <ol className="kb-fig-steps">
+    <ol className={`kb-fig-steps${drawn ? ' drawn' : ''}`} style={drawn ? { '--n': Math.min(items.length, 5) } : undefined}>
       {items.map((it, i) => (
         <li key={i}>
-          <span className="kb-fig-n">{i + 1}</span>
+          {drawn ? <span className="kb-fig-ico"><FigIcon name={it.icon} /></span> : <span className="kb-fig-n">{i + 1}</span>}
           <span className="kb-fig-text"><b>{it.label}</b>{it.note && <span>{it.note}</span>}</span>
           {i < items.length - 1 && <span className="kb-fig-arrow" aria-hidden="true"><ChevronRight size={16} /></span>}
         </li>
@@ -71,10 +84,10 @@ function Compare({ d }) {
   return (
     <div className="kb-fig-compare" style={{ '--n': Math.max(1, Math.min(cols.length, 4)) }}>
       {cols.map((c, i) => (
-        <div key={i} className="kb-fig-col">
-          <div className="kb-fig-colname">{c.name}</div>
+        <div key={i} className={`kb-fig-col${c.tone === 'ok' || c.tone === 'bad' ? ` ${c.tone}` : ''}`}>
+          <div className="kb-fig-colname"><FigIcon name={c.icon} size={20} />{c.name}</div>
           {c.note && <div className="kb-fig-colnote">{c.note}</div>}
-          <ul>{(c.facts || []).map((f, j) => <li key={j}>{f}</li>)}</ul>
+          <ul>{(c.facts || []).map((f, j) => <li key={j}>{c.tone === 'ok' ? <Check size={15} aria-hidden="true" /> : c.tone === 'bad' ? <X size={15} aria-hidden="true" /> : null}{f}</li>)}</ul>
         </div>
       ))}
     </div>
@@ -215,6 +228,37 @@ function Drawings({ d }) {
   );
 }
 
+// Side by side, an icon each: a list a person scans instead of reads.
+function Icons({ d }) {
+  return (
+    <ul className="kb-fig-icons">
+      {(d.items || []).map((it, i) => (
+        <li key={i} style={tone(it.tone) ? { '--tone': tone(it.tone) } : undefined}>
+          <FigIcon name={it.icon} size={26} />
+          <span className="kb-fig-text"><b>{it.label}</b>{it.note && <span>{it.note}</span>}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+// Words meant to be used as they are (an ask for Claude): one press copies them.
+function Asks({ d }) {
+  const [done, setDone] = useState(-1);
+  const copy = (it, i) => { copyText(it.label); setDone(i); setTimeout(() => setDone((x) => (x === i ? -1 : x)), 1600); };
+  return (
+    <ul className="kb-fig-asks">
+      {(d.items || []).map((it, i) => (
+        <li key={i}>
+          <FigIcon name={it.icon} />
+          <span className="kb-fig-text"><b>{it.label}</b>{it.note && <span>{it.note}</span>}</span>
+          <button type="button" className={`kb-fig-copy${done === i ? ' done' : ''}`} onClick={() => copy(it, i)} aria-label={`Copy: ${it.label}`}>{done === i ? <><Check size={14} />Copied</> : <><Copy size={14} />Copy</>}</button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 // The outlines are drawn over the picture, not into it: they stay crisp, and a
 // new screenshot or a moved button is a change of numbers, not of artwork.
 function Shot({ d }) {
@@ -238,7 +282,7 @@ function Shot({ d }) {
   );
 }
 
-const KINDS = { steps: Steps, timeline: Timeline, compare: Compare, sizes: Sizes, bars: Bars, stats: Stats, layout: Layout, cycle: Cycle, drawing: OneDrawing, drawings: Drawings, screen: Screen, shot: Shot };
+const KINDS = { steps: Steps, timeline: Timeline, compare: Compare, sizes: Sizes, bars: Bars, stats: Stats, layout: Layout, cycle: Cycle, drawing: OneDrawing, drawings: Drawings, icons: Icons, asks: Asks, screen: Screen, shot: Shot };
 
 export default function Figure({ kind, data }) {
   const Body = KINDS[kind];
@@ -259,6 +303,8 @@ export const FIGURE_TEMPLATES = {
   cycle: { title: 'Round and round', items: [{ label: 'Rent due' }, { label: 'Autopay runs' }, { label: 'Paid through' }] },
   drawing: { title: 'Measure hitch to bumper', draw: 'measure-length', label: 'The storage length', note: 'from the coupler to the rearmost thing on the back' },
   drawings: { title: 'What they look like', items: [{ draw: 'rv-class-a', label: 'Class A', note: '25 to 45 ft' }, { draw: 'rv-travel-trailer', label: 'Travel trailer', note: '12 to 35 ft, plus the tongue' }] },
+  icons: { title: 'Bring These', items: [{ icon: 'id-card', label: 'Your ID', note: 'a license or a passport' }, { icon: 'key', label: 'Your keys' }, { icon: 'smartphone', label: 'Your phone', note: 'signed in to Nexus' }] },
+  asks: { title: 'Say This', items: [{ icon: 'message', label: 'Thank you for calling Greens Storage. How can I help?', note: 'when you pick up' }] },
   screen: { title: 'The Time Clock', device: 'computer', module: 'Workday', tabs: ['Overview', 'Time Sheet', 'Time Off', 'Performance'], tab: 'Overview', badge: 2,
     parts: [{ kind: 'clock', state: 'in', value: '3h 12m', label: 'Punched in at 8:02 AM', tabs: ['Today', 'This Week', 'Pay Period'], tab: 'Today', buttons: [{ label: 'Start Break', n: 1 }, { label: 'Punch Out', primary: true, n: 2 }] }],
     callouts: [{ n: 1, text: 'Start Break pauses your paid time.' }, { n: 2, text: 'Punch Out ends your day.' }] },

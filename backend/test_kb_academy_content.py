@@ -240,3 +240,24 @@ def test_every_screenshot_is_there_and_its_marks_stand_on_it():
             for m in d["callouts"]:
                 assert m["x"] >= 0 and m["y"] >= 0 and m["x"] + m["w"] <= d["w"] and m["y"] + m["h"] <= d["h"], (md.name, m["text"])
     assert seen
+
+
+def test_ai_fundamentals_is_light():
+    """Neil, 01/01/2027: the course was "very text heavy and not very good with
+    icons and graphics". Every lesson has pictures, and no lesson runs more
+    than two paragraphs without something to look at."""
+    c = next(c for c in kb_academy.load().courses if c.slug == "ai-fundamentals")
+    for L in [L for L in c.lessons if L["type"] == "text"]:
+        kinds = [b["type"] for b in L["blocks"]["content"]]
+        run = longest = 0
+        for k in kinds:
+            run = run + 1 if k == "paragraph" else 0
+            longest = max(longest, run)
+        assert kinds.count("figure") >= 1, L["title"]
+        assert longest <= 2, (L["title"], longest)
+    for q in c.quiz["questions"] + [q for L in c.lessons for q in L.get("questions") or []]:
+        assert len(q["explanation"].split()) >= 12, q["q"]   # a miss teaches why, not a slogan
+
+
+def test_an_unknown_icon_is_a_problem(tmp_path):
+    _has(_probs(tmp_path, lambda c: c.update(lesson=c["lesson"] + '\n```figure\n{"kind": "icons", "items": [{"icon": "nope", "label": "X"}]}\n```\n')), "no icon named 'nope'")

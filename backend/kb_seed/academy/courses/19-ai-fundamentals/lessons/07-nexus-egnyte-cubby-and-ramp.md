@@ -5,45 +5,33 @@ part: Connect Your Work
 teaches: Tasks, Tickets, Files
 ---
 
-These four connections are what make our Claude different from anybody else's. They let you ask about our work, in our apps, with the access you already have.
+These four connections are what make our Claude different from anybody else's. You ask about our work, in our apps, with the access you already have.
 
-## Greens Nexus
+## What to Ask Each One
 
-Claude reads Nexus as you. Ask for what you would look up by hand:
+```figure
+{"kind": "asks", "title": "One to Try in Each", "items": [{"icon": "list-checks", "label": "What do I owe anyone this week? Put the late ones first.", "note": "Greens Nexus"}, {"icon": "book", "label": "What does the Knowledge Base say about cutting a lock?", "note": "Greens Nexus"}, {"icon": "folder", "label": "Find the current lease for our Temecula office and tell me when it renews. Give me the file path.", "note": "Egnyte"}, {"icon": "building", "label": "Which unit sizes are over 95 percent full at Fairfield?", "note": "Cubby"}, {"icon": "credit-card", "label": "Which of my card charges are missing a receipt?", "note": "Ramp"}]}
+```
 
-- "What do I owe anyone this week? Put the late ones first."
-- "What is the status of ticket 81, and whose move is it?"
-- "What does the Knowledge Base say about cutting a lock?"
+Always ask for the path or a link. If Claude finds two versions of a file, look at the dates yourself.
 
-It can also do small things for you, such as adding a task, commenting or opening a ticket. It shows you a preview first and waits for your yes. What it writes in a comment is marked as coming through an AI assistant, so your coworkers can tell.
+## What It Can Change in Nexus
 
-Some things never leave Nexus this way: pay, Time Sheets, HR papers, passwords, investor records and tenants. If you need those, open Nexus.
+Claude can add a task, comment or open a ticket. It shows you a preview first and waits for your yes, and its comments are marked as coming through an AI assistant.
 
-## Egnyte
+## What Stays Out
 
-Egnyte is where our documents live. Claude can find a file, read it and answer from it.
-
-- "Find the current lease for our Temecula office and tell me when it renews. Give me the file path."
-- "Compare these two plan sets and list what changed."
-
-Always ask for the path or a link, so you can open the real document. If Claude finds two versions, do not let it choose. Look at the dates yourself.
-
-## Cubby and Ramp
-
-Cubby knows our units, rates and occupancy. Ramp knows our cards and charges.
-
-- "Which unit sizes are over 95 percent full at Fairfield?"
-- "Which of my card charges are missing a receipt?"
+```figure
+{"kind": "icons", "title": "Never Through Claude", "items": [{"icon": "dollar", "label": "Pay and Time Sheets", "note": "open Nexus"}, {"icon": "file-lock", "label": "HR papers and passwords", "note": "open Nexus"}, {"icon": "landmark", "label": "Investor records", "note": "open Nexus"}, {"icon": "id-card", "label": "Tenants", "note": "ask Cubby about units, not about people"}]}
+```
 
 > [!WARNING]
-> Ask Cubby about units, not about people. Do not pull tenant names, phone numbers, IDs or payment details into a conversation.
+> Do not pull tenant names, phone numbers, IDs or payment details into a conversation.
 
 ## Ask Across All of Them
 
-This is where it gets good. One question can use several apps:
-
 ```figure
-{"kind": "steps", "title": "One Question, Three Apps", "items": [{"label": "You ask", "note": "What is holding up the Fairfield gate repair?"}, {"label": "Nexus", "note": "the ticket and who has it"}, {"label": "Outlook", "note": "the vendor's last email"}, {"label": "Egnyte", "note": "the signed proposal"}, {"label": "One answer", "note": "with a source for each part"}]}
+{"kind": "steps", "title": "One Question, Three Apps", "items": [{"icon": "message", "label": "You ask", "note": "what is holding up the Fairfield gate repair?"}, {"icon": "ticket", "label": "Nexus", "note": "the ticket and who has it"}, {"icon": "mail", "label": "Outlook", "note": "the vendor's last email"}, {"icon": "folder", "label": "Egnyte", "note": "the signed proposal"}, {"icon": "check", "label": "One answer", "note": "with a source for each part"}]}
 ```
 
 Name the apps when you want to be sure: "Use Nexus, Outlook and Egnyte."

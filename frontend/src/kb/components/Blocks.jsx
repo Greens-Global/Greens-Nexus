@@ -2,11 +2,14 @@
 // describes). The reader, the review compare, the course player and the
 // phone all draw through this, so a page looks the same everywhere.
 import { useState } from 'react';
-import { AlertTriangle, Lightbulb, Info, ShieldAlert, Play, BookOpen, Camera, Paperclip, Download } from 'lucide-react';
+import { AlertTriangle, Lightbulb, Info, ShieldAlert, Play, BookOpen, Camera, Paperclip, Download, Target, KeyRound, Building2 } from 'lucide-react';
 import { fileSize } from '../editor/extensions.jsx';
 import Figure from './Figure';
 import { goKb } from '../lib';
 import { fontStack } from '../../lib/wordFonts';
+
+// The sections a lesson closes with, each with its own mark (01/01/2027).
+const SECTION_ICONS = { 'try-it-now': Target, 'key-points': KeyRound, 'common-mistakes': AlertTriangle, 'at-greens': Building2 };
 
 // What the Document Builder's ribbon can do to a line (only the Employee
 // Handbook stores it - kb_blocks.STYLES on the server keeps the shapes safe).
@@ -82,7 +85,8 @@ export default function Blocks({ doc, embeds = {}, onOpenPage, interactive = fal
         const Tag = `h${nested ? L + 1 : L}`;
         // data-h names the section (key-points, common-mistakes) so a lesson can dress its closing lists
         const name = kids.map((k) => k.text || '').join('').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-        return <Tag key={key} id={path === '' && !nested ? `h-${key}` : undefined} data-h={name || undefined} style={lineStyle(n.attrs)}><Inline nodes={kids} /></Tag>;
+        const Mark = L === 2 && !nested ? SECTION_ICONS[name] : null;   // a course only (kb.css)
+        return <Tag key={key} id={path === '' && !nested ? `h-${key}` : undefined} data-h={name || undefined} style={lineStyle(n.attrs)}>{Mark && <span className="kb-h2-ico" aria-hidden="true"><Mark size={19} /></span>}<Inline nodes={kids} /></Tag>;
       }
       case 'bulletList': return <ul key={key} style={lineStyle(n.attrs)}>{kids.map((c, i) => render(c, i, `${path}/${key}`))}</ul>;
       case 'orderedList': return <ol key={key} start={n.attrs?.start} type={n.attrs?.type}>{kids.map((c, i) => render(c, i, `${path}/${key}`))}</ol>;

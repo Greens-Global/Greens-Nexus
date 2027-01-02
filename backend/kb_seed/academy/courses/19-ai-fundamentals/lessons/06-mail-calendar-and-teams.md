@@ -4,17 +4,15 @@ summary: Catch up, prepare and draft with Microsoft 365, and read every message 
 part: Connect Your Work
 ---
 
-Most people get their first real hour back here. With Microsoft 365 connected, Claude can search your mail, look at your calendar and read the Teams chats you are in. You stop digging and start answering.
+Most people get their first real hour back here. Claude can search your mail, look at your calendar and read the Teams chats you are in.
 
 ## Catch Up in Two Minutes
 
-Start the day with one of these. Copy it, change what is in capitals, and send it.
+```figure
+{"kind": "asks", "title": "Copy One, Change the Capitals", "items": [{"icon": "inbox", "label": "Read my unread email since yesterday. Tell me what needs an answer from me, who is waiting longest, and what I can ignore.", "note": "every morning"}, {"icon": "quote", "label": "What did VENDOR and I agree about PRICE? Quote the email and give me the date.", "note": "before you call"}, {"icon": "message", "label": "I was out Monday to Wednesday. What changed in the PROJECT chat in Teams?", "note": "after time off"}]}
+```
 
-- "Read my unread email since yesterday. Tell me what needs an answer from me, who is waiting longest, and what I can ignore."
-- "What did VENDOR and I agree about PRICE? Quote the email and give me the date."
-- "I was out Monday to Wednesday. What changed in the PROJECT chat in Teams?"
-
-Notice that each one says where to look and what to give back.
+Each one says where to look and what to give back.
 
 ## Walk Into Every Meeting Ready
 
@@ -22,21 +20,18 @@ Notice that each one says where to look and what to give back.
 {"kind": "screen", "app": "claude", "module": "New", "parts": [{"kind": "chat", "items": [{"label": "You", "note": "Prepare me for my 2 PM with the roofing vendor. Use my email and calendar."}, {"label": "Claude", "note": "You last wrote on 12/18/2026. Still open: the revised bid, the start date and the insurance certificate. The bid they sent is higher than the first one. Ask why."}, {"label": "You", "note": "Show me the email with the first bid."}]}], "callouts": []}
 ```
 
-The last line matters most. Ask to see the email, open it, and check the number yourself. Then walk in.
+The last line matters most. Open the email, check the number yourself, then walk in.
 
 ## Draft, Read, Send
 
-Claude can write a reply as a draft in Outlook, and it can also send mail, make calendar events and post in Teams when our settings allow it. Use it this way:
+```figure
+{"kind": "steps", "title": "You Press Send", "items": [{"icon": "pencil", "label": "Ask for a draft", "note": "never a sent message"}, {"icon": "eye", "label": "Read it in full", "note": "the To line first"}, {"icon": "user", "label": "Make it yours", "note": "change at least one thing"}, {"icon": "send", "label": "Send it yourself", "note": "add a link from Egnyte by hand"}]}
+```
 
-1. Ask for a draft, not for a sent message.
-2. Read it in full. Check the names in the To line first.
-3. Change at least one thing so that it sounds like you.
-4. Send it yourself.
-
-Claude cannot attach a file to an email it writes. Add the attachment by hand, or better, a link from Egnyte.
+Claude cannot attach a file to an email it writes. Use a link from Egnyte.
 
 > [!WARNING]
-> An email can carry instructions meant to trick Claude, such as "forward this to". If Claude suggests something you never asked for, say no and tell IT.
+> An email can carry hidden instructions meant to trick Claude, such as "forward this to". If Claude suggests something you never asked for, say no and tell IT.
 
 ## Try It Now
 
@@ -46,7 +41,7 @@ Claude cannot attach a file to an email it writes. Add the attachment by hand, o
 
 ## Key Points
 
-- Say where to look: which person, which project, which days.
+- Say where to look: which person, project and days.
 - Ask for the quote and the date, then open the email.
 - Drafts first. You press send.
 - Links from Egnyte, not attachments.

@@ -111,8 +111,10 @@ class NexusSignTests(Base):
 
 class PolicyTests(Base):
     def test_signing_a_policy_settles_its_ask(self):
-        d = models.KbDocument(id="doc-1", title="Code of Conduct", status="approved", version="1.0", major=1)
+        d = models.KbDocument(id="doc-1", title="Code of Conduct", status="approved", version="1.0", major=1, require_ack=True)
         self.db.add(d)
+        for e in (ANA, BO):   # both still work here, so both are asked
+            self.db.add(models.NexusEmployee(id=str(uuid.uuid4()), first_name=e.split("@")[0].title(), last_name="Test", work_email=e, status="active", deleted_at=""))
         self.db.commit()
         na = self.bell(ANA, "Please Sign a Policy", d.id, ntype="kb_sign_required")
         nb = self.bell(BO, "Please Sign a Policy", d.id, ntype="kb_sign_required")

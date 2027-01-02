@@ -35,7 +35,7 @@ export function RateCourse({ course, onSaved }) {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'center', width: '100%', maxWidth: 420 }}>
       <div className="kb-title">How Was This Course?</div>
       <Stars value={rating} onPick={setRating} />
-      <textarea className="kb-textarea" style={{ minHeight: 60, width: '100%' }} aria-label="Comment" value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Optional: what was clear, what was not. The owner sees it without your name." />
+      <textarea className="kb-textarea" style={{ minHeight: 84, width: '100%' }} aria-label="Comment" value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Optional: what was clear, what was not. The owner sees it without your name." />
       <button type="button" className="kb-btn sm pri" disabled={busy || !rating} onClick={send}><Send />Send Feedback</button>
     </div>
   );

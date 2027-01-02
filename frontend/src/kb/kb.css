@@ -50,7 +50,7 @@ html.nx-kb .page-trail { text-transform: none; letter-spacing: 0; font-size: 13p
 .kb .kb-field > label, .kb .kb-label { font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--kb-dim); }
 .kb .kb-help { font-size: 13px; color: var(--kb-dim); }
 .kb .kb-check { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
-.kb .kb-check input { width: 16px; height: 16px; accent-color: var(--kb-green); }
+.kb .kb-check input { flex: none; width: 16px; height: 16px; accent-color: var(--kb-green); }
 .kb .kb-radio { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--kb-line); border-radius: 10px; cursor: pointer; }
 .kb .kb-radio.on { border-color: var(--kb-green); background: var(--kb-green-soft); }
 .kb .kb-radio input { margin-top: 3px; accent-color: var(--kb-green); }
@@ -902,7 +902,7 @@ html.nx-kb .page-trail { text-transform: none; letter-spacing: 0; font-size: 13p
 .kb .kb-rev-fold svg { transition: transform var(--dur-md) var(--ease-out); }
 .kb :is(.kb-rev-lesson, .kb-rev-link, .kb-rev-fold):focus-visible { outline: 2px solid var(--kb-green); outline-offset: 3px; border-radius: 4px; }
 
-.kb .kb-cert-wrap { margin-top: 24px; max-width: 760px; }
+.kb .kb-cert-wrap { margin-top: 24px; }
 .kb .kb-cert { display: block; width: 100%; height: auto; border-radius: 6px; box-shadow: 0 1px 2px rgba(15,23,42,.10), 0 12px 32px rgba(15,23,42,.14); font-family: 'Inter', sans-serif; }
 .kb .kb-finish-actions { margin-top: 20px; }
 .kb .kb-finish-rate { margin-top: 32px; padding-top: 24px; border-top: 1px solid var(--kb-line); }
@@ -943,3 +943,42 @@ html.nx-kb .page-trail { text-transform: none; letter-spacing: 0; font-size: 13p
 .kb.kb-two.wide { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); }
 .kb .kb-two.three { grid-template-columns: 1.4fr 1fr 1fr; }
 @media (max-width: 640px) { .kb.kb-two, .kb.kb-two.wide, .kb .kb-two, .kb .kb-two.three { grid-template-columns: minmax(0, 1fr); } }
+
+/* Figures with icons (01/01/2027): steps drawn as a line of icons, things side by side, words to copy. */
+.kb .kb-fig-steps.drawn { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 20px 0; }
+.kb .kb-fig-steps.drawn li { position: relative; flex-direction: column; align-items: center; gap: 10px; max-width: none; padding: 0 10px; text-align: center; }
+.kb .kb-fig-steps.drawn li::before { content: ''; position: absolute; top: 25px; left: calc(50% + 34px); right: calc(-50% + 34px); height: 2px; background: color-mix(in srgb, var(--kb-green) 30%, var(--kb-card)); }
+.kb .kb-fig-steps.drawn li:last-child::before { display: none; }
+.kb .kb-fig-steps.drawn .kb-fig-arrow { display: none; }
+.kb .kb-fig-ico { position: relative; width: 52px; height: 52px; border-radius: 50%; background: var(--kb-green-soft); color: var(--kb-green-ink); display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; }
+.kb .kb-fig-colname { display: flex; align-items: center; gap: 8px; }
+.kb .kb-fig-col.ok .kb-fig-colname svg, .kb .kb-fig-col.ok li svg { color: var(--kb-green-ink); }
+.kb .kb-fig-col.bad .kb-fig-colname svg, .kb .kb-fig-col.bad li svg { color: var(--dk-red-ink, #b91c1c); }
+.kb .kb-fig-col:is(.ok, .bad) li { display: flex; gap: 8px; align-items: flex-start; padding-left: 0; }
+.kb .kb-fig-col:is(.ok, .bad) li::before { display: none; }
+.kb .kb-fig-col:is(.ok, .bad) li svg { flex: 0 0 auto; margin-top: 3px; }
+.kb .kb-fig-icons { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 20px 28px; }
+.kb .kb-fig-icons li { display: flex; gap: 14px; align-items: flex-start; margin: 0; }
+.kb .kb-fig-icons li > svg { flex: 0 0 auto; margin-top: 1px; color: var(--tone, var(--kb-green-ink)); }
+.kb .kb-fig-asks { list-style: none; margin: 0; padding: 0; border-bottom: 1px solid var(--kb-line); }
+.kb .kb-fig-asks li { display: flex; gap: 14px; align-items: flex-start; margin: 0; padding: 12px 0; border-top: 1px solid var(--kb-line); }
+.kb .kb-fig-asks li > svg { flex: 0 0 auto; margin-top: 1px; color: var(--kb-green-ink); }
+.kb .kb-fig-asks .kb-fig-text { flex: 1 1 auto; }
+.kb .kb-fig-asks .kb-fig-text b { font-weight: 500; }
+.kb .kb-fig-copy { flex: 0 0 84px; display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; min-height: 28px; padding: 0; border: 0; background: none; font: inherit; font-size: var(--fs-body); font-weight: 600; color: var(--kb-dim); cursor: pointer; }
+.kb .kb-fig-copy:hover, .kb .kb-fig-copy.done { color: var(--kb-green-ink); }
+.kb .kb-fig-copy:focus-visible { outline: 2px solid var(--kb-green); outline-offset: 3px; border-radius: 4px; }
+.kb .kb-doc :is(.kb-fig-icons, .kb-fig-asks, .kb-fig-steps), .kb .kb-course .kb-lesson-article .kb-doc :is(.kb-fig-icons, .kb-fig-asks, .kb-fig-steps) { margin: 0; padding: 0; }
+.kb .kb-course .kb-lesson-article .kb-doc :is(.kb-fig-icons, .kb-fig-asks, .kb-fig-steps) li { margin-top: 0; margin-bottom: 0; }
+/* the sections every lesson ends on carry their own mark, in every course */
+.kb .kb-doc h2 > .kb-h2-ico { display: none; }
+.kb .kb-course .kb-doc h2 > .kb-h2-ico { display: inline-flex; vertical-align: -3px; margin-right: 9px; color: var(--kb-green-ink); }
+@media (max-width: 640px) {
+  .kb .kb-fig-steps.drawn { grid-template-columns: 1fr; gap: 14px; }
+  .kb .kb-fig-steps.drawn li { flex-direction: row; text-align: left; padding: 0; }
+  .kb .kb-fig-steps.drawn li::before { top: 46px; bottom: -8px; left: 21px; right: auto; width: 2px; height: auto; }
+  .kb .kb-fig-steps.drawn .kb-fig-ico { width: 44px; height: 44px; }
+  .kb .kb-fig-copy { flex: 0 0 44px; min-height: 44px; margin: -11px -12px -11px -8px; justify-content: center; font-size: 0; }   /* type-ok: the mark alone, its name is in the label */
+  .kb .kb-fig-copy svg { width: 18px; height: 18px; }
+}
+@media (prefers-reduced-motion: no-preference) { .kb .kb-fig-copy.done svg { animation: kb-tick var(--dur-lg) var(--ease-out); } }

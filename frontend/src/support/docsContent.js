@@ -3034,8 +3034,8 @@ export const DOCS = [
         title: 'Take a Course',
         steps: [
           'Click the Training tab. My Learning lists what is assigned to you, with due dates.',
-          'Open the course and work through each lesson, clicking Mark Lesson Complete. Checkpoints along the way check you understood.',
-          'Click Start the Quiz, answer every question and click Submit Answers. Pass to get your certificate (Download Certificate); otherwise Reread these shows what to go over before you Try Again.',
+          'Open the course and work through each lesson, clicking Complete and Continue. Checkpoints along the way check you understood, and say why each answer is right.',
+          'Click Start the Quiz, answer every question and click Submit Answers. Pass and your certificate opens right there (Download Certificate), with What You Missed under it: your answer, the right one, why, and the lesson it came from. Not yet? Reread These Before You Try Again shows what you picked, why it is not right and the lesson to open. The right answers show once you pass.',
         ],
       },
       {
@@ -3044,6 +3044,7 @@ export const DOCS = [
           'Click + New on the Library (writers only), or Import to bring in a Word file, a PDF, pasted text or screenshots.',
           'Give it a title, pick What kind of page and the collection, and write with Add Block (steps, checklists, callouts, tables, images, videos). Edit with Nexus suggests changes one at a time.',
           'Click Send for Review. The collection owner or the named reviewer publishes it or asks for changes. A published page edits as a revision: readers keep the live version until the revision is approved.',
+          'While it is in review, Take It Back returns it to you to change. A reviewer can fix a word with Edit Before Approving. A Super Administrator can approve their own change; everyone else needs someone else to approve theirs.',
         ],
       },
       {
@@ -3060,7 +3061,8 @@ export const DOCS = [
       { name: 'Ask Nexus', desc: 'Answers only from published pages you can read, and lists its Sources (written answers need AI, which is off unless an administrator turns it on - search results always work). When nothing fits, Request a Page tells the collection owner.' },
       { name: 'Page', desc: 'A clean column with On This Page, the owner, the version and its review date. Share (Copy Link, Copy as Text), Print, Version History, Start as Task, Report a Problem (goes to the owner), and Was this page helpful? Yes or No.' },
       { name: 'Translations', desc: 'Switch a page to Español or हिन्दी where it has been translated (new translations need AI to be on). A translation is machine-made and the English page is the one that counts; an out-of-date translation says so.' },
-      { name: 'Training', desc: 'Four screens: My Learning (your assigned courses and paths, the Refresher, policies to sign and completed courses with their certificates), Catalog (every published course and open path, shelved by department, with what is meant for you), Compliance and, for authors, Courses. A course opens on its Course Home - the outline and what you learn - before the lessons. Certificate Check confirms whether a certificate is valid.' },
+      { name: 'Training', desc: 'My Learning (your assigned courses and paths, the Refresher, policies to sign and completed courses with their certificates), Catalog (every published course and open path, shelved by department, with what is meant for you), Compliance and, for authors, Courses. A course opens on its Course Home - the outline and what you learn - before the lessons. Certificate Check confirms whether a certificate is valid.' },
+      { name: 'Certificates and Status', desc: 'Every certificate is filed by itself in the person\'s Egnyte folder, under Training and Certificates. HR and the person\'s managers see what is done, in progress and overdue on the person\'s Performance tab in People, and can download a certificate there. Managers also have My Team in Training, where Unlock gives someone who ran out of quiz tries another go.' },
       { name: 'Learning Paths', desc: 'A path is a set of courses in stages: Onboarding (the Academy plan, four stages), a role path for a job title, department training, or a custom one. Its ladder fills in as each stage is done. An open path can be started by anyone from the Catalog; Manage > Learning Paths suggests one for every job title and department that has none.' },
       { name: 'Refresher', desc: 'Three short questions a day from the courses you passed, on My Learning (and as a Dashboard widget). A right answer waits longer before it comes back, up to 60 days; a wrong one comes back tomorrow. Never a score, never chased.' },
       { name: 'Courses That Keep Up', desc: 'A course names the Nexus modules it teaches. When What\'s New releases a change to one of them, the course is flagged for its owner to review; Publish or Mark Reviewed clears it. The Help panel\'s Learn This Screen card offers the course for the screen you are on.' },

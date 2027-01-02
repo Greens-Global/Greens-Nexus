@@ -238,3 +238,44 @@ paths:
   task assigned to Pranshu): a pull
   request Neil approves, never an automatic publish, and never the Anthropic
   API key.
+
+- **Quizzes teach, certificates show (Neil, 01/01/2027: "it told me I passed
+  but never showed me what I missed"; `training/Quiz.jsx`, `QuizReview.jsx`,
+  `CourseFinish.jsx`, `Certificate.jsx`):** a pass opens the certificate
+  itself, then What You Missed: the answer picked, the right one, why, and
+  the lesson to open. A try that did not pass shows what was picked, why and
+  the lesson, and the server leaves the right answer out until the course is
+  passed (`kb_training._question_review`). A checkpoint always shows all of
+  it. Every question carries `explain` as a full reason, never a hint. A
+  checkpoint is an attempt with version `CHECKPOINT` (-1) and never counts as
+  a final try; a try is graded on the version it opened on. Out of tries
+  rings the manager (`kb_quiz_locked`), settled by Unlock.
+- **Where a certificate goes (Neil, 01/01/2027; `backend/kb_certificate.py`):**
+  the PDF is filed in the person's own Egnyte folder (employee or
+  contractor), under "Training and Certificates", by `process_filing` in the
+  background, in production only, behind the Automations switch
+  `kb_certificate_filing`. A refusal is tried again (1, 10, 60 minutes, then
+  daily for 60 days) and HR gets one notice. `may_see` is the ONE rule for
+  who opens another person's certificate or training status: the person, HR,
+  their managers up the line, and Administrators in their scope. The status
+  stands on the person's Performance tab (`people/PersonTraining.jsx`) and in
+  Training > My Team, which a manager has with no Knowledge Base grant. A
+  certificate is dated by the PERSON'S own day, never UTC.
+- **Revisions (Neil, 01/01/2027: "I couldn't accept my own revision"):** a
+  Super Administrator approves their own change (`kb_access.self_approves`,
+  never while acting as someone else); everyone else needs another person. A
+  revision in review is READ ONLY to all but a reviewer (Edit Before
+  Approving) and its author after Take It Back - the editor never lets
+  someone type into a page whose saves would be refused. Every editor saves
+  through `kb/useAutosave.js`: a refused save says so and keeps the words.
+  A signature carries the version that was read.
+- **Lighter lessons (Neil, 01/01/2027: "very text heavy and not very good
+  with icons and graphics"):** the figure kinds `icons` (a row of marks with
+  a few words) and `asks` (text to copy, with Copy), an `icon` on `steps`
+  and a good / bad tone on `compare`. Icon names are one list kept twice,
+  `kb_blocks.ICON_NAMES` and `kb/components/figIcons.js`. In a course, Try
+  It Now, Key Points, Common Mistakes and At Greens carry their own icon
+  (`SECTION_ICONS` in `Blocks.jsx`). AI Fundamentals is held to its length
+  by `test_ai_fundamentals_is_light`. Motion is the block at the foot of
+  `kb.css`: once, short, on the `--dur-*` / `--ease-*` tokens, and off when
+  the device asks for less motion.

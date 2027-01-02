@@ -4,7 +4,7 @@ summary: See what changed in Claude lately, what it means for you here, and what
 part: Make It a Habit
 ---
 
-Claude changes nearly every week. You do not have to follow it. Once a year we go through the official list, update this course and write the few things that matter to us on this page. In between, your screen may be ahead of the pictures here.
+Claude changes nearly every week, and you do not have to follow it. Once a year we go through the official list and write down the few things that matter to us. In between, your screen may be ahead of the pictures here.
 
 Last checked: 12/30/2026.
 
@@ -23,15 +23,15 @@ Last checked: 12/30/2026.
 
 ## Not Switched On Here
 
-You may read about these online. They are off in our account, so do not look for them:
+You may read about these online. They are off in our account.
 
-- Letting Claude control your whole computer.
-- Moving files in and out of connected apps through Claude. Save the file and put it in Egnyte yourself.
-- Sharing a conversation with people outside the company.
+```figure
+{"kind": "icons", "items": [{"icon": "laptop", "label": "Claude running your whole computer", "note": ""}, {"icon": "files", "label": "Moving files in and out of connected apps", "note": "save the file and put it in Egnyte yourself"}, {"icon": "share", "label": "Sharing a conversation outside the company", "note": ""}]}
+```
 
 ## If Your Screen Does Not Match
 
-Buttons move. Look for the same word somewhere close by, or ask Claude: "Where did Projects go?" If a lesson in this course is wrong, tell us, so that the next person does not get stuck. Send IT a ticket and name the lesson.
+Buttons move. Look for the same word somewhere close by, or ask Claude: "Where did Projects go?" If a lesson here is wrong, send IT a ticket and name the lesson.
 
 ## Try It Now
 

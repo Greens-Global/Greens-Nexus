@@ -63,7 +63,7 @@ Kinds and their keys (`kb_blocks.FIGURE_KINDS`, drawn by
 facts), `sizes` (unit, items: name, w, h, note - floors to scale, one row each with the name and note beside it, so a note may say what fits), `bars`
 (unit, max, items: label, value, low, text, tone), `stats` (items: value,
 label, note), `layout` (cols, rows, regions: label, note, x, y, w, h, tone),
-`cycle` (items: label, note), `drawing` (draw, label, note - one line drawing, large; or draw + `callouts`: [{label, note}] to NUMBER its parts and name each in a key - the order and how many are the drawing's own, `DRAWING_MARKS` in `frontend/src/kb/components/drawings.jsx`), `drawings` (items: draw, label, note - a gallery) and `screen` (a REALISTIC Nexus screen drawn from data, never a real screenshot: `device` computer | phone, `module`, `sub` (the back line), `tabs` + `tab`, `actions` (header buttons), `badge` (the bell count), `parts` in order - each `{kind, ...}` with kind tiles (items: label, value) | card (title, note, rows: label, value, tone; buttons) | clock (state in | out | break, label, value, tabs, buttons) | table (columns, rows of cells) | form (title, fields: label, value, hint, kind text | select | textarea | check; buttons) | list (items: label, note, badge, tone) | banner (tone, text, buttons) | dialog or sheet (title, text, fields, buttons) | bell (text, items, buttons) | toast (text, buttons) | text (text) - a button is a string or `{label, primary}`; any part, row, item or button may carry `n` to show a numbered badge, explained in `callouts` (n, text)). A `draw` names one of `kb_blocks.DRAWING_NAMES` (RVs, boats, spaces, measuring, locks, unit types, the site's parts - fence, gate, buildings, inside a unit, the roll-up door, the hasp, the cylinder core - and the shapes of space from above; drawn by `components/drawings.jsx`). `tone` is ok | live | warn | bad. Every
+`cycle` (items: label, note), `drawing` (draw, label, note - one line drawing, large; or draw + `callouts`: [{label, note}] to NUMBER its parts and name each in a key - the order and how many are the drawing's own, `DRAWING_MARKS` in `frontend/src/kb/components/drawings.jsx`), `drawings` (items: draw, label, note - a gallery), `icons` (items: icon, label, note, tone - things side by side with an icon each; use it where a table or a bullet list would only be scanned), `asks` (items: icon, label, note - words to use as they are, each with a Copy button) and `screen` (a REALISTIC Nexus screen drawn from data, never a real screenshot: `device` computer | phone, `module`, `sub` (the back line), `tabs` + `tab`, `actions` (header buttons), `badge` (the bell count), `parts` in order - each `{kind, ...}` with kind tiles (items: label, value) | card (title, note, rows: label, value, tone; buttons) | clock (state in | out | break, label, value, tabs, buttons) | table (columns, rows of cells) | form (title, fields: label, value, hint, kind text | select | textarea | check; buttons) | list (items: label, note, badge, tone) | banner (tone, text, buttons) | dialog or sheet (title, text, fields, buttons) | bell (text, items, buttons) | toast (text, buttons) | text (text) - a button is a string or `{label, primary}`; any part, row, item or button may carry `n` to show a numbered badge, explained in `callouts` (n, text)). A `draw` names one of `kb_blocks.DRAWING_NAMES` (RVs, boats, spaces, measuring, locks, unit types, the site's parts - fence, gate, buildings, inside a unit, the roll-up door, the hasp, the cylinder core - and the shapes of space from above; drawn by `components/drawings.jsx`). `tone` is ok | live | warn | bad; a `compare` column with tone ok or bad marks its facts with checks or crosses. `icon` names one of `kb_blocks.ICON_NAMES`; it also goes on a `steps` item (on every one of them, in place of the numbers) and on a `compare` column. Every
 figure may carry a `title` and a `caption`. Put the figure right under the
 heading it illustrates, and only where it says something the prose cannot
 say as fast: a sequence, a ladder of days, things to scale, numbers side by
@@ -152,7 +152,8 @@ pages may not keep a fill-in placeholder (the bracketed marker `problems()` in k
 
 ## Add a question
 `{"type": "single|multi|tf|order|short", "q", "options", "answer": [indexes],
-"explanation", "keywords"}`. `tf` options are `["True", "False"]`; `order`
+"explanation", "keywords"}`. The explanation is what a person learns from a miss (Neil, 01/01/2027): one to
+three plain sentences that say WHY the right answer is right, never only a slogan or "see lesson 3". `tf` options are `["True", "False"]`; `order`
 options are in the RIGHT order; `short` needs keywords with no digits (numbers
 are `single`). Limits: q 600, option 300, explanation 400 characters, 6
 options. No `photo` questions. Checkpoints: 10 questions at most. Quiz bank:
@@ -164,6 +165,12 @@ checkpoint's title. The loader gives every lesson a stable id
 (`l_<course slug>_<NN>`, NN = its position) and turns `lesson` into the
 question's `lessonId`, so a failed quiz's "Reread these" lists that lesson.
 A `lesson` that names nothing in the course fails the content test.
+
+## Fewer words (01/01/2027)
+Neil, after taking AI Fundamentals: "very text heavy and not very good with icons and graphics to help break it up."
+No more than two short paragraphs in a row without something to look at. A list of things is an `icons` figure,
+words to copy are `asks`, a sequence is `steps` with icons, do and do not is a `compare` with tones. The words in a
+figure are labels, not sentences moved into a box. `test_ai_fundamentals_is_light` holds course 19 to it.
 
 ## Copy rules
 American English, Title Case titles, no em or en dashes, no ISO dates, say

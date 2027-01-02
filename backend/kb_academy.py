@@ -193,12 +193,12 @@ MIN_READING = {"nexus-fundamentals": 50, "self-storage-fundamentals": 100, "rv-b
                "cubby-fundamentals": 80, "customer-service-sales-fundamentals": 90, "hands-on-check": 5,
                "property-vendor-management": 60, "fundamentals-of-accounting": 50, "intacct-fundamentals": 35, "leading-with-nexus": 45,
                "nexus-tasks": 11, "nexus-tickets": 11, "egnyte": 11, "nexus-operations": 11, "it-fundamentals": 11,
-               "networking-fundamentals": 11, "nexus-it": 11, "nexus-accounting": 11, "ai-fundamentals": 30}
+               "networking-fundamentals": 11, "nexus-it": 11, "nexus-accounting": 11, "ai-fundamentals": 20}
 EST_MINUTES = {"nexus-fundamentals": 100, "self-storage-fundamentals": 170, "rv-boat-storage-fundamentals": 140,
                "cubby-fundamentals": 150, "customer-service-sales-fundamentals": 170, "hands-on-check": 90,
                "property-vendor-management": 120, "fundamentals-of-accounting": 100, "intacct-fundamentals": 80, "leading-with-nexus": 90,
                "nexus-tasks": 30, "nexus-tickets": 30, "egnyte": 30, "nexus-operations": 30, "it-fundamentals": 30,
-               "networking-fundamentals": 30, "nexus-it": 30, "nexus-accounting": 30, "ai-fundamentals": 90}
+               "networking-fundamentals": 30, "nexus-it": 30, "nexus-accounting": 30, "ai-fundamentals": 60}
 
 
 def _title_case(t: str) -> bool:
@@ -323,4 +323,7 @@ def problems(a: Academy) -> list[str]:
                         for name in kb_blocks.figure_drawings(b):
                             if name not in kb_blocks.DRAWING_NAMES:
                                 out.append(f"{c.slug} {L['title']!r}: no drawing named {name!r}")
+                        for name in kb_blocks.figure_icons(b):
+                            if name not in kb_blocks.ICON_NAMES:
+                                out.append(f"{c.slug} {L['title']!r}: no icon named {name!r}")
     return out

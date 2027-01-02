@@ -1,8 +1,11 @@
 // Figures (11/07/2026): every kind draws from its data, an unknown kind draws
 // nothing, and the reader's Blocks hands a figure node to it.
-import { describe, it, expect, afterEach } from 'vitest';
-import { render, screen, cleanup } from '@testing-library/react';
+import fs from 'fs';
+import path from 'path';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import Figure, { FIGURE_TEMPLATES, FIGURE_KINDS } from './Figure';
+import { FIG_ICON_NAMES } from './figIcons';
 import Blocks from './Blocks';
 
 afterEach(cleanup);
@@ -14,6 +17,26 @@ describe('Figure', () => {
       expect(screen.getByRole('group', { name: FIGURE_TEMPLATES[kind].title })).toBeTruthy();
       unmount();
     }
+  });
+  it('names the same icons as backend/kb_blocks.py ICON_NAMES', () => {
+    const py = fs.readFileSync(path.join(__dirname, '..', '..', '..', '..', 'backend', 'kb_blocks.py'), 'utf8');
+    const list = py.slice(py.indexOf('ICON_NAMES = ('), py.indexOf(')', py.indexOf('ICON_NAMES = (')));
+    expect([...list.matchAll(/"([a-z-]+)"/g)].map((m) => m[1]).sort()).toEqual(FIG_ICON_NAMES);
+  });
+  it('steps are drawn with icons only when every step has one', () => {
+    const items = [{ icon: 'eye', label: 'Look' }, { icon: 'send', label: 'Send' }];
+    const { container, rerender } = render(<Figure kind="steps" data={{ items }} />);
+    expect(container.querySelectorAll('.kb-fig-ico svg').length).toBe(2);
+    rerender(<Figure kind="steps" data={{ items: [items[0], { label: 'Send' }] }} />);
+    expect([...container.querySelectorAll('.kb-fig-n')].map((n) => n.textContent)).toEqual(['1', '2']);
+  });
+  it('an ask is copied with one press', async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.assign(navigator, { clipboard: { writeText } });
+    render(<Figure kind="asks" data={{ items: [{ icon: 'mail', label: 'What needs an answer from me?' }] }} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Copy: What needs an answer from me?' }));
+    expect(writeText).toHaveBeenCalledWith('What needs an answer from me?');
+    expect(screen.getByText('Copied')).toBeTruthy();
   });
   it('draws sizes to one scale and bars as a share of the max', () => {
     render(<Figure kind="sizes" data={{ title: 'Sizes', unit: 'ft', items: [{ name: '5x5', w: 5, h: 5 }, { name: '10x30', w: 10, h: 30 }] }} />);
