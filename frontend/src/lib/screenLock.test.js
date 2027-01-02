@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 
-const api = vi.hoisted(() => ({ screenLock: vi.fn(), screenLockNow: vi.fn(), screenUnlock: vi.fn() }));
+const api = vi.hoisted(() => ({ screenLock: vi.fn(), screenLockNow: vi.fn(), screenUnlock: vi.fn(), screenLockReady: vi.fn() }));
 const device = vi.hoisted(() => ({ computer: true }));
 vi.mock('../api', () => ({ api }));
 vi.mock('./computer', () => ({ isComputer: () => device.computer }));
@@ -21,6 +21,7 @@ beforeEach(() => {
   api.screenLock.mockReset().mockResolvedValue({ ...SERVER, locked: true });
   api.screenLockNow.mockReset().mockResolvedValue({ ...SERVER, locked: true });
   api.screenUnlock.mockReset().mockResolvedValue({ ok: true });
+  api.screenLockReady.mockReset().mockResolvedValue({ ok: true });
 });
 afterEach(() => { L._resetScreenLock(); vi.useRealTimers(); });
 
@@ -82,6 +83,48 @@ describe('who it never touches', () => {
   it('a sign-in without a session (local development)', async () => { L.startScreenLock({ email: 'a@example.com', screenLock: null }); await never(); });
 });
 
+describe('one browser, several tabs and people', () => {
+  const gone = () => { const replace = vi.fn(); vi.stubGlobal('location', { ...window.location, replace }); return replace; };
+  afterEach(() => vi.unstubAllGlobals());
+  it("somebody else's PIN never opens this person's page", async () => {
+    const replace = gone();
+    L.startScreenLock(me({ locked: true }));
+    api.screenUnlock.mockResolvedValue({ ok: true, who: 'other@example.com' });
+    L.tryPin('7391'); await settle();
+    expect(replace).toHaveBeenCalledWith('/');
+    expect(L.lockState().covered).toBe(true);
+  });
+  it('nor does their having no PIN at all', async () => {
+    const replace = gone();
+    L.startScreenLock(me()); L.lockNow();
+    api.screenLockNow.mockRejectedValue({ status: 409, detail: { code: 'no_pin' } });
+    api.screenLock.mockResolvedValue({ ...SERVER, pinSet: false, who: 'other@example.com' });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(replace).toHaveBeenCalledWith('/');
+    expect(L.lockState().covered).toBe(true);
+  });
+  it('everything wiped (signed out or in elsewhere): asked at once', async () => {
+    const replace = gone();
+    L.startScreenLock(me({ locked: true }));
+    api.screenLock.mockResolvedValue({ ...SERVER, who: 'other@example.com' });
+    window.dispatchEvent(new StorageEvent('storage', { key: null })); await settle();
+    expect(replace).toHaveBeenCalled();
+  });
+  it('a tab opened with no signal still says somebody is here, and reads the lock when it is back', async () => {
+    L.startScreenLock({ email: 'desk@example.com', offline: true });
+    await vi.advanceTimersByTimeAsync(10 * MIN); move();
+    expect(Number(localStorage.getItem('nexus:last-here'))).toBe(Date.now());
+    api.screenLock.mockResolvedValue({ ...SERVER });
+    window.dispatchEvent(new Event('online')); await settle();
+    expect(L.lockState().usable).toBe(true);
+  });
+  it('the server is told once that this is a computer, and only with a PIN', () => {
+    L.startScreenLock(me({ pinSet: false })); expect(api.screenLockReady).not.toHaveBeenCalled();
+    L._resetScreenLock(); L.startScreenLock(me()); expect(api.screenLockReady).toHaveBeenCalledTimes(1);
+    L._resetScreenLock(); L.startScreenLock(me({ ready: true })); expect(api.screenLockReady).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('opening the app', () => {
   it('opens on the lock when the server holds it', () => { L.startScreenLock(me({ locked: true })); expect(L.lockState().covered).toBe(true); });
   it('opens on the lock when the last visit was over an hour ago', () => {
@@ -128,12 +171,15 @@ describe('the PIN', () => {
     expect(api.screenLockNow).toHaveBeenCalledTimes(1);
     expect(L.lockState().covered).toBe(true);
   });
-  it('the server will not lock this browser: the page comes back', async () => {
+  it('the server will not lock this browser: the page comes back, the app is drawn', async () => {
     api.screenLockNow.mockRejectedValue({ status: 409, detail: { code: 'no_pin' } });
+    api.screenLock.mockResolvedValue({ ...SERVER, pinSet: false });
     L.startScreenLock(me()); L.lockNow();
+    const open = vi.fn(); L.whenOpen().then(open);
     expect(L.lockState().covered).toBe(true);
     await vi.advanceTimersByTimeAsync(2000);
     expect(L.lockState().covered).toBe(false);
+    expect(open).toHaveBeenCalled();
   });
   it('is offered once a day, never over something open', () => {
     L.startScreenLock(me({ pinSet: false }));

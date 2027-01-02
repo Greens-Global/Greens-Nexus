@@ -281,7 +281,7 @@ def _email_from_session(request: Request) -> str:
             row = bff_session.get_session(db, sid)
             if row is not None:
                 import screen_lock
-                screen_lock.refuse_if_locked(row, request.url.path)   # a 423 (below), never "signed out"
+                screen_lock.refuse_if_locked(row, request.scope.get("path", ""))   # a 423 (below), never "signed out"
             return row.user_email if row else ""
         finally:
             db.close()

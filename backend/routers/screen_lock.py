@@ -3,6 +3,7 @@ are in screen_lock.py).
 
   GET  /screen-lock              this browser's lock: on, locked, pinSet, minutes...
   POST /screen-lock/lock         lock it (a computer, with a PIN set)
+  POST /screen-lock/ready        the page says this is a computer: keep the hour with no page open
   POST /screen-lock/unlock       {pin}
   GET  /screen-lock/code         where a code can go (masked)
   POST /screen-lock/code         {channel: sms|email}
@@ -16,11 +17,12 @@ get_current_user (Act As would answer as somebody else).
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 import bff_session as bff
+import client_ip
 import screen_lock as lock
 from database import get_db
 from models import VaultOtpSession
@@ -52,11 +54,15 @@ def read(request: Request, sess=Depends(browser_session), db: Session = Depends(
 
 
 @router.post("/lock")
-def lock_now(request: Request, response: Response, sess=Depends(browser_session), db: Session = Depends(get_db)):
-    from routers.auth_bff import _SESSION_MAX_AGE, _set_cookie
+def lock_now(request: Request, sess=Depends(browser_session), db: Session = Depends(get_db)):
     lock.lock(db, sess, _ua(request))
-    _set_cookie(response, lock.COOKIE, "1", max_age=_SESSION_MAX_AGE)
     return lock.state(db, sess, _ua(request))
+
+
+@router.post("/ready")
+def ready(request: Request, sess=Depends(browser_session), db: Session = Depends(get_db)):
+    lock.ready(db, sess, _ua(request))
+    return {"ok": True}
 
 
 class PinIn(BaseModel):
@@ -64,10 +70,8 @@ class PinIn(BaseModel):
 
 
 @router.post("/unlock")
-def unlock(body: PinIn, response: Response, sess=Depends(browser_session), db: Session = Depends(get_db)):
-    out = lock.unlock(db, sess, body.pin)
-    response.delete_cookie(lock.COOKIE, path="/")
-    return out
+def unlock(body: PinIn, request: Request, sess=Depends(browser_session), db: Session = Depends(get_db)):
+    return lock.unlock(db, sess, body.pin, ip=client_ip.client_ip(request), user_agent=_ua(request))
 
 
 @router.get("/code")

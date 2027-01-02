@@ -515,7 +515,7 @@ export default function MyProfileModal({ onClose, theme, onThemeToggle, wkTheme,
     ),
     // Security (Neil, 11/02/2026): where you are signed in, sign the other
     // devices out, and the recent sign-ins the new-device notice is about.
-    security: <><ScreenLockSettings onSetPin={onClose} /><SecuritySection isMobile={isMobile} /><NexusMcpTokens /></>,
+    security: <><ScreenLockSettings /><SecuritySection isMobile={isMobile} /><NexusMcpTokens /></>,
   };
   const current = SECTIONS.find(([k]) => k === section) || SECTIONS[0];
 

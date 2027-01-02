@@ -21,8 +21,8 @@ paths:
     this is for desktops laptops and web only"): never a phone, a tablet, the
     iPhone app, the desktop agent or a Nexus MCP token. Decided twice:
     `lib/computer.js` (by the device, never the window's width; when it cannot
-    tell, no) and `screen_lock.is_computer`. On anything else no listener, no
-    timer and no element is added (`mountScreenLock`).
+    tell, no) and `screen_lock.is_computer`. On anything else nothing listens,
+    nothing is timed and nothing is added to the page (`mountScreenLock`).
   - **No PIN, no lock** ("Make sure lock screen doesn't turn on until a pin is
     set"). Setting one is offered once a day on a computer, with Not Now.
   - **PIN only** - no face, no fingerprint, no passkey ("just keep it simple
@@ -44,9 +44,15 @@ paths:
   keeps them equal); add a path only when a locked screen truly needs it.
   Under the lock the app's requests WAIT (`lockGate.afterOpen`) and go when it
   opens, so no screen behind it fails - never turn that into an error.
-  A sign-in from a locked browser asks Microsoft for the password
-  (`prompt=login`, checked by `auth_time`), signed out first or not (the
-  `nx_locked` cookie): a live Microsoft session must never walk past the lock.
+  While a person has a locked computer, a sign-in as them from any COMPUTER must
+  be a password typed after that lock (`screen_lock.must_type`, the token's
+  `auth_time`): cookies cleared, signed out first, another browser, or somebody
+  else signed in meanwhile - Microsoft remembering them must never walk past
+  it. A locked session that is signed out is emptied, not deleted, to remember.
+  Phones and tablets are never asked. With no page open the server keeps the
+  hour itself (`lock_if_gone`), for a browser whose page said it is a computer.
+- A page checks WHOSE session it is (`who`) before it opens: somebody else may
+  have signed in from the lock in another tab.
 - The PIN belongs to the person SIGNED IN, never the one they act as. It is a
   salted, stretched hash encrypted with the server key; nobody can read or set
   another person's.

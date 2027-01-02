@@ -44,7 +44,7 @@ import { registerServiceWorker } from './lib/pwa'
 import { BFF_MODE, bffBootstrap, bffMe } from './bffAuth'
 import { showPreviewMark, autoPreviewSignIn } from './lib/previewSignIn'
 import { warmStart } from './lib/warmStart'
-import { startScreenLock, whenOpen } from './lib/screenLock'
+import { startScreenLock, whenOpen, giveUpScreen } from './lib/screenLock'
 import { mountScreenLock } from './components/lock/mount'
 import { watchViewportFit } from './lib/viewportFit'
 
@@ -203,7 +203,7 @@ if (BFF_MODE && !isPublicPath) {
       // On a phone, a tablet and everywhere else this resolves at once. Never in
       // the app's way: if it cannot start, the server's lock still holds.
       if (authed) {
-        try { startScreenLock(bffMe()); mountScreenLock(); } catch (e) { console.error('[screen-lock]', e); }
+        try { startScreenLock(bffMe()); mountScreenLock(); } catch (e) { console.error('[screen-lock]', e); giveUpScreen(); }
         whenOpen().then(openApp);
       } else renderLanding();
     });

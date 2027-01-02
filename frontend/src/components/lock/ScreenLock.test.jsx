@@ -5,8 +5,11 @@ const store = vi.hoisted(() => ({ s: {}, tryPin: vi.fn(), openUp: vi.fn(), close
 const api = vi.hoisted(() => ({ screenPinTargets: vi.fn(), screenPinCode: vi.fn(), screenPinCheck: vi.fn(), saveScreenPin: vi.fn() }));
 vi.mock('../../api', () => ({ api }));
 vi.mock('../../bffAuth', () => ({ bffLogout: vi.fn() }));
-vi.mock('../../lib/screenLock', () => ({ useScreenLock: () => store.s, tryPin: store.tryPin, openUp: store.openUp, closePinSetup: store.closePinSetup }));
-import ScreenLock from './ScreenLock';
+vi.mock('../../lib/screenLock', () => ({ useScreenLock: () => store.s, tryPin: store.tryPin, openUp: store.openUp, closePinSetup: store.closePinSetup, setLockServer: vi.fn() }));
+import ScreenLock, { guardKeys } from './ScreenLock';
+import { hasUnsavedWork } from '../../lib/dialogGuard';
+
+guardKeys();
 
 const SERVER = { on: true, locked: true, pinSet: true, minutes: 60, maxMinutes: 60, triesLeft: 5, waiting: 3, clock: { state: 'in', minutes: 350, at: new Date().toISOString() }, lockedAt: new Date().toISOString() };
 const show = (s) => { store.s = { covered: true, setup: null, why: 'away', me: { email: 'desk@example.com', name: 'Desk Person' }, server: SERVER, ...s }; return render(<ScreenLock />, { container: Object.assign(document.body.appendChild(document.createElement('div')), { id: 'nx-screen-lock' }) }); };
@@ -34,6 +37,16 @@ describe('ScreenLock', () => {
     unmount();
     expect(app.inert).toBe(false);
     window.removeEventListener('keydown', heard);
+  });
+  it('work in a popup behind it is still unsaved work, and its own box is not', () => {
+    const app = Object.assign(document.body.appendChild(document.createElement('div')), { id: 'root' });
+    app.innerHTML = '<div class="modal-overlay" data-nx-dirty="1" style="position:fixed"><div class="modal-content"><textarea></textarea></div></div>';
+    const { unmount } = show();
+    hasUnsavedWork();
+    expect(app.querySelector('[data-nx-dirty]')).toBeTruthy();
+    expect(document.querySelector('.nxlk').closest('[data-nx-noguard]')).toBeTruthy();
+    unmount();
+    expect(app.hasAttribute('data-nxlk')).toBe(false);
   });
   it('takes digits only and asks on the fourth', async () => {
     store.tryPin.mockRejectedValue({ status: 400, detail: { code: 'screen_pin_wrong', triesLeft: 1 } });

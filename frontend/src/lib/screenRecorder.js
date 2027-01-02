@@ -5,6 +5,8 @@
 // from other modules). This one just returns a video Blob via callback and
 // never touches routing, so any module can drop it in.
 
+import { keepOpen } from './screenLock';
+
 let _screenStream = null;
 let _micStream = null;
 // Build Mode's switchable mic (micSwitch): the recording carries ONE audio
@@ -15,6 +17,8 @@ let _mediaRec = null;
 let _chunks = [];
 let _pill = null;
 let _recording = false;
+let _letGo = null;      // recording another window is somebody here (lib/screenLock.js)
+function _setRecording(on) { _recording = on; if (on) _letGo ??= keepOpen(); else { _letGo?.(); _letGo = null; } }
 
 function _pickMime() {
   const opts = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
@@ -259,7 +263,7 @@ export function stopScreenRecording() { _finishCurrent?.(); }
 // CLONED, so stopping this recording leaves the caller's own stream running
 // and the person is not asked to share twice.
 export async function startScreenRecording({ voice = false, quiet = false, stream: given = null, micSwitch = false } = {}, onDone) {
-  if (_recording) { try { _mediaRec?.stop(); } catch { /* already stopped */ } _cleanupTracks(); _removePill(); _recording = false; }
+  if (_recording) { try { _mediaRec?.stop(); } catch { /* already stopped */ } _cleanupTracks(); _removePill(); _setRecording(false); }
   if (!given && !navigator.mediaDevices?.getDisplayMedia) {
     throw new Error('Screen recording isn\'t supported in this browser.');
   }
@@ -286,11 +290,11 @@ export async function startScreenRecording({ voice = false, quiet = false, strea
   }
   _mediaRec = new MediaRecorder(_screenStream, { mimeType: _pickMime() });
   _mediaRec.ondataavailable = (e) => e.data.size && _chunks.push(e.data);
-  _recording = true;
+  _setRecording(true);
 
   const finish = () => {
     if (!_recording) return;
-    _recording = false;
+    _setRecording(false);
     const rec = _mediaRec;
     const done = (blob) => { _removePill(); _cleanupTracks(); _finishCurrent = null; _bringTabBack(); if (blob && !quiet) _showRecordingToast(blob); onDone?.(blob); };
     if (!rec || rec.state === 'inactive') { done(_chunks.length ? new Blob(_chunks, { type: 'video/webm' }) : null); return; }
@@ -298,7 +302,7 @@ export async function startScreenRecording({ voice = false, quiet = false, strea
     try { rec.stop(); } catch { done(null); }
   };
   const cancel = () => {
-    _recording = false;
+    _setRecording(false);
     try { _mediaRec?.stop(); } catch { /* ignore */ }
     _removePill(); _cleanupTracks(); _finishCurrent = null;
     onDone?.(null);

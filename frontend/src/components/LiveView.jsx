@@ -413,6 +413,12 @@ export default function LiveView({ email, name, onClose, assist = false }) {
   // ── Popout window ───────────────────────────────────────────────────────────
   // A separate movable/resizable window showing the selected screen (handy on a
   // second monitor). The modal stays open - it owns the session and the polls.
+  // A locked screen covers this page only: the window beside it closes (lib/screenLock.js).
+  useEffect(() => {
+    const shut = () => { try { popoutRef.current?.close(); } catch { /* already closed */ } };
+    window.addEventListener('nexus:covered', shut);
+    return () => window.removeEventListener('nexus:covered', shut);
+  }, []);
   const openPopout = () => {
     if (popoutRef.current && !popoutRef.current.closed) { popoutRef.current.focus(); return; }
     const w = window.open('', 'nexus-live-view', 'width=1380,height=840');
