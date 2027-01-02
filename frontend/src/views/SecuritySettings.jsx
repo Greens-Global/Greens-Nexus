@@ -38,6 +38,20 @@ const GROUPS = [
         desc: 'The longest a Personal Vault stays unlocked after the password is entered. The screen still locks itself sooner when idle.' },
     ],
   },
+  // The screen lock on a shared computer (Neil, 01/01/2027, lib/screenLock.js).
+  {
+    title: 'Screen Lock',
+    desc: 'Covers Nexus on a computer when someone walks away. Phones and tablets never lock, and nobody is locked before they set a PIN.',
+    fields: [
+      { key: 'screenLock', label: 'Lock Nexus When Away',
+        desc: 'People stay signed in, and their work is where they left it behind the lock.',
+        off: 'With Screen Lock off, a computer left open stays open to anyone who sits down at it.' },
+      { key: 'screenLockMin', label: 'Lock After',
+        desc: 'Time away from Nexus. People can pick a shorter time for themselves, never a longer one.' },
+      { key: 'screenLockTries', label: 'Wrong PINs Allowed',
+        desc: 'After this many, only signing in again opens Nexus, and the person gets a notification and an email.' },
+    ],
+  },
   {
     title: 'Guest Sign-In',
     desc: 'Partners and guests sign in with a one-time code instead of a Microsoft account.',
@@ -121,10 +135,10 @@ export default function SecuritySettings({ toastOk, toastErr, groups = GROUPS })
       setSwitching(null);
     }
   };
-  const toggle = async (key, label, on) => {
+  const toggle = async (key, label, on, off) => {
     const was = !!data?.settings?.[key]?.value;
     if (!on) {
-      const ok = await dialog.confirm(`Turning off ${label} weakens sign-in security for everyone, from their next sign-in.`,
+      const ok = await dialog.confirm(off || `Turning off ${label} weakens sign-in security for everyone, from their next sign-in.`,
         { title: `Turn Off ${label}?`, confirmText: 'Turn Off', cancelText: 'Keep It On', danger: true });
       if (!ok) return;
     }
@@ -256,7 +270,7 @@ export default function SecuritySettings({ toastOk, toastErr, groups = GROUPS })
                       <input id={inputId} type="checkbox" role="switch" className="nx-switch"
                         checked={switching?.key === f.key ? switching.on : !!s.value} disabled={disabled}
                         aria-label={f.label} aria-describedby={`${inputId}-desc`}
-                        onChange={e => toggle(f.key, f.label, e.target.checked)} />
+                        onChange={e => toggle(f.key, f.label, e.target.checked, f.off)} />
                     </>
                   ) : (
                     <>

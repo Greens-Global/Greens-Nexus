@@ -3,6 +3,7 @@ import { apiTokenRequest, loginRequest } from './authConfig';
 import { BFF_MODE, csrfToken, bffLogin } from './bffAuth';
 import { rewriteResponseText, restoreRequestBody, fromViewUrl } from './lib/storageView';
 import { sessionDead401 } from './lib/session401';
+import { waits, afterOpen, isLockAnswer, lockedByServer } from './lib/lockGate';
 import { isDevRefusal, markRefused } from './lib/devSite';
 import { isActAsEnded, markActAsEnded } from './lib/actAsEnd';
 import { noteWrite } from './lib/dialogEdits';
@@ -347,6 +348,8 @@ async function req(path, options = {}, attempt = 1, tokenRefreshed = false) {
 }
 
 async function send(path, options, attempt, tokenRefreshed) {
+  // Locked (lib/lockGate.js): it waits for the PIN instead of failing.
+  if (waits(path)) return afterOpen(path, () => send(path, options, attempt, tokenRefreshed), { read: _isGet(options) });
   if (attempt === 1 && !tokenRefreshed && (!options.method || options.method === 'GET') && asksFresh(path)) path = freshPath(path);
   const authHeader = await getAuthHeader(tokenRefreshed);
   const timeoutMs = options.timeoutMs ?? FETCH_TIMEOUT_MS;
@@ -394,6 +397,7 @@ async function send(path, options, attempt, tokenRefreshed) {
     throw _networkError(err);
   }
   _emitApiRequest(path, options, res.status, _startedAt, _apiBodyWanted(path, res) ? res.clone() : null);
+  if (await isLockAnswer(res, path)) { lockedByServer(); return send(path, options, attempt, tokenRefreshed); }   // refused before it ran: safe to send again
 
   // Only the sign-in check's own 401 is a dead sign-in (lib/session401.js). A
   // route's 401 - "Insufficient permissions", Egnyte refusing its token - is an
@@ -485,6 +489,7 @@ function cachedGet(path, ttlMs = 60_000) {
 // than JSON - returns the blob plus the filename the server suggested via
 // Content-Disposition, so the caller can trigger a download.
 async function reqBlob(path, options = {}, attempt = 1, tokenRefreshed = false) {
+  if (waits(path)) return afterOpen(path, () => reqBlob(path, options, attempt, tokenRefreshed), { read: false });
   const authHeader = await getAuthHeader(tokenRefreshed);
   const timeoutMs = options.timeoutMs ?? FETCH_TIMEOUT_MS;
   const askedAs = _actAsSessionId;
@@ -510,6 +515,7 @@ async function reqBlob(path, options = {}, attempt = 1, tokenRefreshed = false) 
     }
     throw _networkError(err);
   }
+  if (await isLockAnswer(res, path)) { lockedByServer(); return reqBlob(path, options, attempt, tokenRefreshed); }
   const dead = await sessionDead401(res);   // as in req(): a route's own 401 is not a dead sign-in
   if (dead && BFF_MODE) {
     // Same as req(): absorb a transient 401 with one retry before a full-page re-login.
@@ -4672,3 +4678,16 @@ api.caVacationWithdraw = (day) => req(`/leave-balances/ca-vacation/${encodeURICo
 api.saveMarketingGroupChanges = (groups, { changed, deleted }) => req('/marketing/groups', { method: 'PUT', body: JSON.stringify({ groups, changed, deleted }) });
 // The item types as they are now (getItemTypes may be a minute old).
 api.getItemTypesNow = () => req('/items/types');
+
+// The screen lock on a shared computer (01/01/2027, lib/screenLock.js). As the
+// person signed in, whoever they are acting as.
+const lockReq = (path, method, body) => req(`/screen-lock${path}`, { asSelf: true, ...(method ? { method, body: JSON.stringify(body || {}) } : {}) });
+api.screenLock = () => lockReq('');
+api.screenLockNow = () => lockReq('/lock', 'POST');
+api.screenLockReady = () => lockReq('/ready', 'POST');
+api.screenUnlock = (pin) => lockReq('/unlock', 'POST', { pin });
+api.screenPinTargets = () => lockReq('/code');
+api.screenPinCode = (channel) => lockReq('/code', 'POST', { channel });
+api.screenPinCheck = (challengeId, code) => lockReq('/code/check', 'POST', { challengeId, code });
+api.saveScreenPin = (pin) => lockReq('/pin', 'PUT', { pin });
+api.saveScreenLockMinutes = (minutes) => lockReq('/minutes', 'PUT', { minutes });

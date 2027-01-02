@@ -50,6 +50,8 @@ const MEMO = 'nexus.ownPhoto.';
 function recall(key) {
   try { return localStorage.getItem(MEMO + key) || ''; } catch { return ''; }
 }
+/** The photo this browser remembers for its own person, asking nobody (the screen lock). */
+export const rememberedPhoto = (email) => recall((email || '').toLowerCase());
 export function usePersonPhoto(email) {
   const photos = usePhotoMap();
   const key = (email || '').toLowerCase();

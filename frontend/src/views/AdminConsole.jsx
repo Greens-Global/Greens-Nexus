@@ -402,8 +402,8 @@ const GROUPS = [
   // Security
   { id: 'sign-in-sessions', subject: 'security', face: 'org', scope: 'org', icon: ShieldCheck, title: 'Sign-In & Sessions',
     needs: { role: 'administrator' },
-    sub: 'How long web, Act As and Passwords sessions last, and guest sign-in codes.',
-    keywords: 'session timeout idle act as vault unlock guest partner code lockout invite security' },
+    sub: 'How long web, Act As and Passwords sessions last, the screen lock, and guest sign-in codes.',
+    keywords: 'screen lock pin lockout away desk session timeout idle act as vault unlock guest partner code lockout invite security' },
   { id: 'signin-policy', subject: 'security', face: 'org', scope: 'org', icon: FileCheck, title: 'Sign-In Policy',
     // A Super Administrator publishes (Neil, 01/01/2027); an Administrator reads it and who has not accepted.
     needs: { role: 'administrator' },

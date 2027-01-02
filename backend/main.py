@@ -1540,6 +1540,12 @@ def _run_migrations():
             "ALTER TABLE server_sessions ADD COLUMN user_agent VARCHAR DEFAULT ''",
             "ALTER TABLE server_sessions ADD COLUMN ua_summary VARCHAR DEFAULT ''",
             "ALTER TABLE server_sessions ADD COLUMN location VARCHAR DEFAULT ''",
+            # The screen lock (Neil, 01/01/2027, screen_lock.py). models.ServerSession.
+            "ALTER TABLE server_sessions ADD COLUMN locked_at VARCHAR DEFAULT ''",
+            "ALTER TABLE server_sessions ADD COLUMN lock_tries INTEGER DEFAULT 0",
+            "ALTER TABLE server_sessions ADD COLUMN lock_left INTEGER DEFAULT 0",
+            "ALTER TABLE server_sessions ADD COLUMN lock_ready INTEGER DEFAULT 0",
+            "ALTER TABLE server_sessions ADD COLUMN pin_reset_at VARCHAR DEFAULT ''",
             # The weather follows the jobsite (Neil, 10/30/2026) - see the Postgres list.
             "ALTER TABLE scheduled_shifts ADD COLUMN jobsite VARCHAR DEFAULT ''",
             "ALTER TABLE weather_outlook ADD COLUMN place VARCHAR DEFAULT ''",
@@ -3971,6 +3977,13 @@ def _run_migrations():
         "ALTER TABLE server_sessions ADD COLUMN IF NOT EXISTS ua_summary VARCHAR DEFAULT ''",
         "ALTER TABLE server_sessions ADD COLUMN IF NOT EXISTS location VARCHAR DEFAULT ''",
         "ALTER TABLE nexus_sign_ins ENABLE ROW LEVEL SECURITY",
+        # The screen lock (Neil, 01/01/2027, screen_lock.py). models.ServerSession / NexusScreenPin.
+        "ALTER TABLE server_sessions ADD COLUMN IF NOT EXISTS locked_at VARCHAR DEFAULT ''",
+        "ALTER TABLE server_sessions ADD COLUMN IF NOT EXISTS lock_tries INTEGER DEFAULT 0",
+        "ALTER TABLE server_sessions ADD COLUMN IF NOT EXISTS lock_left INTEGER DEFAULT 0",
+        "ALTER TABLE server_sessions ADD COLUMN IF NOT EXISTS lock_ready INTEGER DEFAULT 0",
+        "ALTER TABLE server_sessions ADD COLUMN IF NOT EXISTS pin_reset_at VARCHAR DEFAULT ''",
+        "ALTER TABLE nexus_screen_pins ENABLE ROW LEVEL SECURITY",
         # The weather follows the jobsite (Neil, call of 10/30/2026): a shift
         # names where it is worked ('' = the team's site, 'project-<id>' a
         # construction project, 'site-<id>' a company site - jobsites.py), and
@@ -7022,6 +7035,8 @@ from routers import forms as forms_router  # noqa: E402 - doc_form_entries: crea
 app.include_router(forms_router.router)  # Forms & Checklists: fill a form on the phone, entries, review, PDF, CSV (Neil, 11/02/2026)
 from routers import me_sessions as me_sessions_router  # noqa: E402 - nexus_sign_ins: create_all + explicit RLS line
 app.include_router(me_sessions_router.router)  # My Profile > Security: where you are signed in, sign out other devices, recent sign-ins (Neil, 11/02/2026)
+from routers import screen_lock as screen_lock_router  # noqa: E402 - nexus_screen_pins: create_all + explicit RLS line
+app.include_router(screen_lock_router.router)  # the lock on a shared computer, and its PIN (Neil, 01/01/2027)
 from routers import pdf_tools as pdf_tools_router  # noqa: E402 - writes audit_logs rows only, no new table
 app.include_router(pdf_tools_router.router)  # PDF Tools: who did what - one Audit Log row per action, never the file (Neil, 11/02/2026)
 from routers import privacy_notice as privacy_notice_router  # noqa: E402 - reads only, no new table

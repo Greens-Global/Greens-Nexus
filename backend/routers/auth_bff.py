@@ -9,6 +9,7 @@ docs/BFF-Migration-Plan.md.
 import os
 import json
 import secrets
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Request, Depends
 from fastapi.responses import RedirectResponse, JSONResponse
@@ -16,6 +17,7 @@ from fastapi.responses import RedirectResponse, JSONResponse
 import secret_box
 import bff_session as bff
 import client_ip
+import screen_lock
 import sign_in_watch
 from database import SessionLocal
 from auth import get_current_user
@@ -47,8 +49,46 @@ def _set_cookie(resp, name, value, *, http_only=True, max_age=None):
                     httponly=http_only, secure=True, samesite="lax")
 
 
+def _from_locked(request: Request) -> bool:
+    """Ask for the password from the start when this browser is locked. (When
+    its cookies are gone the callback finds out, and comes back here.)"""
+    sid = request.cookies.get(bff.SESSION_COOKIE, "")
+    if not sid:
+        return False
+    db = SessionLocal()
+    try:
+        return screen_lock.locked_session(db, sid) is not None
+    except Exception as e:   # noqa: BLE001 - a database blip never stands between a person and Microsoft
+        print(f"[screen-lock] login could not look: {type(e).__name__}: {e}")
+        return True
+    finally:
+        db.close()
+
+
+def _end_locked(db, request: Request, sid: str) -> None:
+    """The sign-in is done; the locked session it replaces ends with it."""
+    try:
+        screen_lock.signed_in(db, request.cookies.get(bff.SESSION_COOKIE, ""), sid)
+    except Exception as e:   # noqa: BLE001 - never in the way of a sign-in
+        db.rollback()
+        print(f"[screen-lock] old session not ended: {type(e).__name__}: {e}")
+
+
+def _walks_past(db, request: Request, token_resp: dict) -> tuple[bool, float]:
+    """(True, when) if this sign-in is only Microsoft remembering someone whose
+    computer is locked. `when` is the token's `auth_time`, their last real
+    sign-in there; 0 = the token does not say."""
+    claims = bff._decode_id_claims(token_resp.get("id_token", ""))
+    try:
+        when = float(claims.get("auth_time") or 0)
+    except (TypeError, ValueError):
+        when = 0.0
+    who = bff.normalize_email(claims)
+    return bool(who) and screen_lock.must_type(db, who, when, request.headers.get("user-agent", "")), when
+
+
 @router.get("/login")
-def login(request: Request, next: str = "/", hint: str = ""):
+def login(request: Request, next: str = "/", hint: str = "", again: int = 0):
     if not bff.configured() or not _redirect_uri():
         return JSONResponse(status_code=503, content={"error": "BFF login not configured on the server"})
     verifier, challenge = bff.new_pkce()
@@ -60,8 +100,11 @@ def login(request: Request, next: str = "/", hint: str = ""):
     hint = hint.strip().lower() if isinstance(hint, str) and "@" in hint and len(hint) < 200 else ""
     # Carry state + PKCE verifier + return path across the redirect in a short-lived,
     # encrypted, HttpOnly cookie (no server-side state table needed).
-    payload = secret_box.encrypt(json.dumps({"s": state, "v": verifier, "n": nxt}))
-    resp = RedirectResponse(bff.authorize_url(_redirect_uri(), state, challenge, login_hint=hint), status_code=302)
+    # A locked computer (screen_lock.py): the password is asked for again, and
+    # the callback checks that it was ("l").
+    retype = bool(again) or _from_locked(request)
+    payload = secret_box.encrypt(json.dumps({"s": state, "v": verifier, "n": nxt, **({"l": 1} if retype else {})}))
+    resp = RedirectResponse(bff.authorize_url(_redirect_uri(), state, challenge, login_hint=hint, **({"again": True} if retype else {})), status_code=302)
     _set_cookie(resp, bff.LOGIN_COOKIE, payload, http_only=True, max_age=_LOGIN_MAX_AGE)
     return resp
 
@@ -82,8 +125,17 @@ def callback(request: Request, code: str = "", state: str = "", error: str = "")
         token_resp = bff.exchange_code(code, _redirect_uri(), saved.get("v", ""))
     except Exception:
         return fail
+    nxt = saved.get("n") or "/"
+    nxt = nxt if isinstance(nxt, str) and nxt.startswith("/") else "/"
     db = SessionLocal()
     try:
+        past, when = _walks_past(db, request, token_resp)
+        if past and not saved.get("l"):
+            return RedirectResponse(f"{APP_URL}/api/auth/login?" + urlencode({"again": 1, "next": nxt}), status_code=302)
+        if past and when:
+            return fail                    # the password was asked for, and not typed
+        if past:
+            print("[screen-lock] WARNING: no auth_time in the Microsoft token - add it under Token configuration")
         sid, csrf, email = bff.create_session(db, token_resp)
     except Exception:
         # e.g. the DB pool isn't ready yet during a restart. Never surface a raw
@@ -96,12 +148,11 @@ def callback(request: Request, code: str = "", state: str = "", error: str = "")
             # way of the sign-in - sign_in_watch.watch cannot raise.
             sign_in_watch.watch(db, email=email, session_id=sid, ip=client_ip.client_ip(request),
                                 user_agent=request.headers.get("user-agent", ""))
+            _end_locked(db, request, sid)
     finally:
         db.close()
     if not sid:
         return fail
-    nxt = saved.get("n") or "/"
-    nxt = nxt if isinstance(nxt, str) and nxt.startswith("/") else "/"
     resp = RedirectResponse(f"{APP_URL}{nxt}", status_code=302)
     _set_cookie(resp, bff.SESSION_COOKIE, sid, http_only=True, max_age=_SESSION_MAX_AGE)
     _set_cookie(resp, bff.CSRF_COOKIE, csrf, http_only=False, max_age=_SESSION_MAX_AGE)
@@ -161,11 +212,13 @@ def me(request: Request, user: dict = Depends(get_current_user)):
     real name (not the raw email) under cookie auth."""
     sid = request.cookies.get(bff.SESSION_COOKIE, "")
     name = ""
+    lock = None
     if sid:
         db = SessionLocal()
         try:
             from models import ServerSession
             row = db.query(ServerSession).filter(ServerSession.id == sid).first()
+            lock = _screen_lock(request, db, row)
             if row and row.id_token_enc:
                 claims = bff._decode_id_claims(secret_box.decrypt(row.id_token_enc))
                 name = (claims.get("name") or "").strip()
@@ -193,7 +246,19 @@ def me(request: Request, user: dict = Depends(get_current_user)):
         # phone opening with no signal stops trusting its remembered sign-in
         # once the session must have expired (bffAuth.js offline boot).
         "sessionIdleDays": _idle_days(),
+        # The screen lock (screen_lock.py): a locked browser opens on the lock,
+        # not on the app. None = this sign-in has none.
+        "screenLock": lock,
     }
+
+
+def _screen_lock(request: Request, db, row):
+    try:
+        return screen_lock.state(db, row, request.headers.get("user-agent", "")) if row else None
+    except Exception as e:   # noqa: BLE001 - the app opens without it; the 423 still holds
+        db.rollback()
+        print(f"[screen-lock] state not read at sign-in check: {type(e).__name__}: {e}")
+        return None
 
 
 def _idle_days() -> int:

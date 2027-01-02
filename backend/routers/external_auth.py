@@ -411,6 +411,8 @@ def _session_response(db, email: str, payload: dict, request: Request = None) ->
     if request is not None:
         sign_in_watch.watch(db, email=email, session_id=sid, ip=client_ip.client_ip(request),
                             user_agent=request.headers.get("user-agent", ""))
+        from routers.auth_bff import _end_locked
+        _end_locked(db, request, sid)
     resp = JSONResponse(content=payload)
     _set_cookie(resp, bff.SESSION_COOKIE, sid, http_only=True, max_age=_SESSION_MAX_AGE)
     _set_cookie(resp, bff.CSRF_COOKIE, csrf, http_only=False, max_age=_SESSION_MAX_AGE)
@@ -467,7 +469,7 @@ def _signed_in_identity(request: Request, db) -> dict | None:
         return None
     from models import ServerSession
     row = db.query(ServerSession).filter(ServerSession.id == sid).first()
-    if not row or not (row.user_email or "").strip():
+    if not row or not row.csrf_token or not (row.user_email or "").strip():    # no token: signed out (screen_lock.end_session)
         return None
     email = row.user_email.lower()
     return {"email": email, "name": _display_name(db, email)}
@@ -704,7 +706,12 @@ def request_code(body: RequestCodeIn, request: Request):
     try:
         emp = _active_external(db, email)
         if emp and not _locked_out(db, email) and not _rate_limited(db, email, ip):
-            force_email = (body.channel or "").lower() == "email"
+            # On their own locked computer the mailbox is likely open too: the
+            # code goes to the phone they verified (screen_lock.py).
+            import screen_lock
+            on_phone = (bool((getattr(emp, "phone_verified_at", "") or "").strip())
+                        and screen_lock.must_type(db, email, 0, request.headers.get("user-agent", "")))
+            force_email = (body.channel or "").lower() == "email" and not on_phone
             _deliver_code(db, emp, "login", ip, force_email=force_email)
         signed_in_as, conflict = _session_conflict(request, db, email)
         return {"ok": True, "message": GENERIC_MSG,

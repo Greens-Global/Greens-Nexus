@@ -36,13 +36,23 @@ const { scaleFor } = await import('./pageDrawer');
 const fileOf = (name, pages) => ({ arrayBuffer: async () => ({ name, pages }) });
 let observers;
 // Tell each observer what is in its reach: `near` for the drawing, `sight` for what counts as read.
-const look = (kind, names, on) => act(async () => {
+const reach = (o) => (o.opts.threshold === 0.35 ? 'sight' : o.opts.rootMargin ? 'near' : 'other');
+const look = async (kind, names, on) => {
+  // The pages are in the document a moment before anything watches them (an
+  // effect): told too early, on a busy machine, nobody was listening.
+  await waitFor(() => {
+    const watched = observers.filter((o) => reach(o) === kind).flatMap((o) => [...o.els].map((el) => el.dataset.at));
+    expect(watched).toEqual(expect.arrayContaining(names));
+  });
+  return act(async () => { tell(kind, names, on); });
+};
+const tell = (kind, names, on) => {
   for (const o of observers) {
-    if ((o.opts.threshold === 0.35 ? 'sight' : o.opts.rootMargin ? 'near' : 'other') !== kind) continue;
+    if (reach(o) !== kind) continue;
     const entries = [...o.els].filter((el) => names.includes(el.dataset.at)).map((target) => ({ target, isIntersecting: on, intersectionRatio: on ? 1 : 0 }));
     if (entries.length) o.cb(entries);
   }
-});
+};
 const overlay = (doc) => (i) => <b data-testid={`${doc}${i + 1}`} ref={(el) => { if (el) el.parentElement.dataset.at = `${doc}${i + 1}`; }} />;
 
 beforeEach(() => {

@@ -41,9 +41,11 @@ import CrisisSupportHost from './components/CrisisSupportCard'
 import { installErrorReporter } from './lib/errorReporter'
 import { installDomGuard } from './lib/domGuard'
 import { registerServiceWorker } from './lib/pwa'
-import { BFF_MODE, bffBootstrap } from './bffAuth'
+import { BFF_MODE, bffBootstrap, bffMe } from './bffAuth'
 import { showPreviewMark, autoPreviewSignIn } from './lib/previewSignIn'
 import { warmStart } from './lib/warmStart'
+import { startScreenLock, whenOpen, giveUpScreen } from './lib/screenLock'
+import { mountScreenLock } from './components/lock/mount'
 import { watchViewportFit } from './lib/viewportFit'
 
 installDomGuard();        // a page translated by the browser must not crash a screen
@@ -180,6 +182,13 @@ const isPublicPath = PUBLIC_PATH.test(window.location.pathname);
 // render the sign-in landing (no auto-redirect to Microsoft). MSAL mode renders
 // immediately, exactly as before.
 if (BFF_MODE && !isPublicPath) {
+  const openApp = () => {
+    // Signed in: the role and the groups start now, beside the policy check
+    // the app opens on, instead of after it (lib/warmStart.js).
+    warmStart();
+    renderApp();
+    showPreviewMark();
+  };
   // Show "Reconnecting…" only if the session check is slow (a backend blip); a
   // fast normal load resolves before the timer and goes straight to the app.
   const _slow = setTimeout(() => renderConnecting(0), 600);
@@ -189,11 +198,14 @@ if (BFF_MODE && !isPublicPath) {
       // A Build Mode preview opened from a pin goes straight to the dev site's
       // sign-in (once a minute at most - a failed round lands on the sign-in screen).
       if (!authed && autoPreviewSignIn()) return;
-      // Signed in: the role and the groups start now, beside the policy check
-      // the app opens on, instead of after it (lib/warmStart.js).
-      if (authed) warmStart();
-      authed ? renderApp() : renderLanding();
-      if (authed) showPreviewMark();
+      // The screen lock (Neil, 01/01/2027; lib/screenLock.js): a computer that is
+      // locked opens on the lock, and the app is not drawn until the PIN is in.
+      // On a phone, a tablet and everywhere else this resolves at once. Never in
+      // the app's way: if it cannot start, the server's lock still holds.
+      if (authed) {
+        try { startScreenLock(bffMe()); mountScreenLock(); } catch (e) { console.error('[screen-lock]', e); giveUpScreen(); }
+        whenOpen().then(openApp);
+      } else renderLanding();
     });
 } else {
   // MSAL mode, or a public path (/sign, /verify, /privacy, /terms) which App.jsx

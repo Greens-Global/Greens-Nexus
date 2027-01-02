@@ -279,6 +279,9 @@ def _email_from_session(request: Request) -> str:
         db = SessionLocal()
         try:
             row = bff_session.get_session(db, sid)
+            if row is not None:
+                import screen_lock
+                screen_lock.refuse_if_locked(row, request.scope.get("path", ""))   # a 423 (below), never "signed out"
             return row.user_email if row else ""
         finally:
             db.close()
@@ -286,6 +289,8 @@ def _email_from_session(request: Request) -> str:
         # Connection refused/exhausted or pool_timeout exceeded - only reachable
         # with a session cookie present, so Bearer clients are unaffected.
         raise HTTPException(status_code=503, detail="Session store unavailable, retry shortly")
+    except HTTPException:
+        raise             # the screen lock's own answer: a locked browser never falls through to Bearer
     except Exception:
         return ""
 

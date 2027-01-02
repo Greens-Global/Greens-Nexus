@@ -72,6 +72,7 @@ both.
 - `field-offline.md` - Frontline reach and field offline. Push, announcements, the service worker, the one outbox, idempotency keys.
 - `forms.md` - Forms. Field forms as templates, entries, reach, review.
 - `teams-outlook.md` - Discuss in Teams, department Teams, time off in Outlook. The one Teams button, department teams, Out of Office events.
+- `screen-lock.md` - The screen lock. Computers only, no PIN no lock, the server's 423, requests that wait, the way back in.
 - `settings.md` - Settings is one tab. Subjects, groups, scopes, layered settings, links into Settings.
 - `workflows.md` - Workflows. The one automation engine, emit, packs, the catalog lock.
 - `documents.md` - Documents, Sheets and where papers are filed. The library, templates, the builder on a phone, sheets, live editing, filing follows the record.

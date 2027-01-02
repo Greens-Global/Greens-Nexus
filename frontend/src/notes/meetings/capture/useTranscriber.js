@@ -17,6 +17,7 @@
 // The audio itself is never kept or sent.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../../api';
+import { keepOpen } from '../../../lib/screenLock';
 import { Chunker, attribute, segmentId, RATE } from './audio';
 import { createCapture, canCapture, canShareTab, isPhoneLike } from './capture';
 import { BrowserSpeech, browserSpeech, getEngine, pickModel, whisperSupported, MODELS } from './engine';
@@ -40,6 +41,9 @@ export function useTranscriber(noteId, { onStarted } = {}) {
   const [state, setState] = useState({ phase: 'idle' });   // idle | starting | loading | listening | finishing | error
   const [live, setLive] = useState([]);                      // this recording's words, as they come
   const r = useRef({});
+  // A meeting being recorded is somebody here: the screen lock waits (lib/screenLock.js).
+  const recording = ['starting', 'loading', 'listening', 'finishing'].includes(state.phase);
+  useEffect(() => (recording ? keepOpen() : undefined), [recording]);
   const set = (patch) => setState((s) => ({ ...s, ...patch }));
 
   const sendNow = useCallback(async () => {

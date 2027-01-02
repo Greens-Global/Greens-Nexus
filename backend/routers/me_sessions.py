@@ -19,6 +19,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 import bff_session as bff
+import screen_lock
 from auth import get_current_user
 from database import get_db
 from models import NexusSignIn, ServerSession
@@ -65,7 +66,7 @@ def _ser_session(r: ServerSession, current: bool) -> dict:
 def list_sessions(request: Request, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     me = _me(user)
     sid = _current_sid(request)
-    rows = _live(db.query(ServerSession).filter(ServerSession.user_email == me).all(), db)
+    rows = _live(db.query(ServerSession).filter(ServerSession.user_email == me, ServerSession.csrf_token != "").all(), db)
     # Most recently seen first, this device above them all (stable sorts).
     rows.sort(key=lambda r: r.last_seen or "", reverse=True)
     rows.sort(key=lambda r: 0 if r.id == sid else 1)
@@ -76,10 +77,13 @@ def list_sessions(request: Request, user: dict = Depends(get_current_user), db: 
 def sign_out_others(request: Request, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     me = _me(user)
     sid = _current_sid(request)
-    q = db.query(ServerSession).filter(ServerSession.user_email == me)
+    q = db.query(ServerSession).filter(ServerSession.user_email == me, ServerSession.csrf_token != "")
     if sid:
         q = q.filter(ServerSession.id != sid)
-    n = q.delete(synchronize_session=False)
+    rows = q.all()
+    for r in rows:
+        screen_lock.end_session(db, r)      # a locked one keeps the fact of its lock (Neil, 01/01/2027)
+    n = len(rows)
     db.commit()
     return {"signedOut": int(n or 0)}
 
