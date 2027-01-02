@@ -54,6 +54,19 @@ describe('requests under the lock', () => {
     expect(order.length).toBe(21);
     vi.useRealTimers();
   });
+  it('two saves to one record land in the order they were made, and one that fails holds nobody up', async () => {
+    vi.useFakeTimers();
+    armGate(); holdRequests();
+    const landed = [];
+    const slow = afterOpen('/tasks/7', async () => { await new Promise((r) => setTimeout(r, 500)); landed.push('first'); throw new Error('no'); }, { read: false });
+    slow.catch(() => {});
+    afterOpen('/tasks/7', async () => landed.push('second'), { read: false });
+    afterOpen('/tasks/8', async () => landed.push('another'), { read: false });
+    releaseRequests();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(landed).toEqual(['another', 'first', 'second']);
+    vi.useRealTimers();
+  });
   it("a refusal of the lock's own routes is an answer, never sent again", async () => {
     armGate();
     expect(await isLockAnswer(answer(423, 'screen_locked'), '/screen-lock/code')).toBe(false);

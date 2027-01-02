@@ -49,7 +49,9 @@ paths:
   `auth_time`): cookies cleared, signed out first, another browser, or somebody
   else signed in meanwhile - Microsoft remembering them must never walk past
   it. A locked session that is signed out is emptied, not deleted, to remember.
-  Phones and tablets are never asked. With no page open the server keeps the
+  Phones and tablets are never asked (an iPad that calls itself a Mac only when
+  the locked computer is a Mac). Switching the lock off in Settings lifts this
+  too - the way out if it ever keeps somebody from signing in. With no page open the server keeps the
   hour itself (`lock_if_gone`), for a browser whose page said it is a computer.
 - A page checks WHOSE session it is (`who`) before it opens: somebody else may
   have signed in from the lock in another tab.

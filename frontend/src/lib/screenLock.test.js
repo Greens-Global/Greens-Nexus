@@ -80,7 +80,7 @@ describe('who it never touches', () => {
   it('a phone or a tablet, PIN or not', async () => { device.computer = false; L.startScreenLock(me()); await never(); expect(L.lockState().setup).toBe(null); });
   it('no PIN set', async () => { L.startScreenLock(me({ pinSet: false })); await never(); expect(L.lockState().setup).toBe('change'); });
   it('turned off in Settings', async () => { L.startScreenLock(me({ on: false })); await never(); expect(L.lockState().setup).toBe(null); });
-  it('a sign-in without a session (local development)', async () => { L.startScreenLock({ email: 'a@example.com', screenLock: null }); await never(); });
+  it('a sign-in without a session (local development)', async () => { L.startScreenLock({ email: 'a@example.com', mode: 'bearer', screenLock: null }); await never(); expect(api.screenLock).not.toHaveBeenCalled(); });
 });
 
 describe('one browser, several tabs and people', () => {
@@ -117,6 +117,21 @@ describe('one browser, several tabs and people', () => {
     api.screenLock.mockResolvedValue({ ...SERVER });
     window.dispatchEvent(new Event('online')); await settle();
     expect(L.lockState().usable).toBe(true);
+  });
+  it('the server could not read the lock at the start: asked again, and this tab takes part', async () => {
+    api.screenLock.mockResolvedValue({ ...SERVER });
+    L.startScreenLock({ email: 'desk@example.com', mode: 'session', screenLock: null }); await settle();
+    expect(L.lockState().usable).toBe(true);
+    await vi.advanceTimersByTimeAsync(61 * MIN);
+    expect(L.lockState().covered).toBe(true);
+  });
+  it("a late refusal after the PIN does not leave the page covered: the server's word counts", async () => {
+    L.startScreenLock(me());
+    api.screenLock.mockResolvedValue({ ...SERVER });
+    window.dispatchEvent(new CustomEvent('nexus:screen-locked'));
+    expect(L.lockState().covered).toBe(true);
+    await settle();
+    expect(L.lockState().covered).toBe(false);
   });
   it('the server is told once that this is a computer, and only with a PIN', () => {
     L.startScreenLock(me({ pinSet: false })); expect(api.screenLockReady).not.toHaveBeenCalled();

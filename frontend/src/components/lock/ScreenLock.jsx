@@ -44,12 +44,15 @@ export function guardKeys() {
 /** The page is out of reach while this is up: not drawn, not clickable, not in
  *  the Tab order, and the browser tab does not say what is open behind it. */
 function useSealedPage(up) {
+  // Read while drawing: in the effect it would already be our own field.
+  const typed = useRef(null);
+  if (!up) typed.current = null; else if (!typed.current) typed.current = document.activeElement || document.body;
   useLayoutEffect(() => {
     if (!up) return undefined;
     const html = document.documentElement;
     const mine = document.getElementById('nx-screen-lock');
     const shut = new Set();
-    const was = document.activeElement;
+    const was = typed.current;
     // Marked as the lock's doing: a popup under it is still open, its work still
     // unsaved (lib/dialogGuard.js isShut).
     const seal = () => [...document.body.children].forEach((el) => { if (el !== mine && !el.inert) { el.inert = true; el.dataset.nxlk = ''; shut.add(el); } });

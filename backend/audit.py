@@ -303,7 +303,7 @@ def _extract_email(request: Request) -> str:
                 db = SessionLocal()
                 try:
                     row = db.query(models.ServerSession.user_email).filter(
-                        models.ServerSession.id == sid).first()
+                        models.ServerSession.id == sid, models.ServerSession.csrf_token != "").first()
                     if row and row[0]:
                         return row[0].lower()
                 finally:

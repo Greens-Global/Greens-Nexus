@@ -77,9 +77,15 @@ function here() {
   if (canLock() && Date.now() - lastHere() >= limitMs()) { lockNow('away'); return; }
   stamp();
 }
+let beat = 0;
 function check() {
   if (!canLock()) return;
-  if (watching()) { stamp(); return; }
+  if (watching()) {
+    stamp();
+    // The server keeps the hour too, and a hidden tab asks it for nothing.
+    if (Date.now() - beat > 4 * 60_000) { beat = Date.now(); api.screenLockReady().catch(() => {}); }
+    return;
+  }
   if (Date.now() - lastHere() >= limitMs()) lockNow('away');
 }
 
@@ -100,15 +106,16 @@ function cover(why) {
   poll = setInterval(() => refresh(), POLL_MS);
   return true;
 }
-/** Ask again who is signed in and whether it is still locked. */
-async function refresh(always = false) {
+/** Ask again who is signed in and whether it is still locked. `told`: the cover
+ *  came from the server's own refusal, so its "open" is the answer too. */
+async function refresh(always = false, told = false) {
   if (!state.covered || (!always && document.visibilityState === 'hidden')) return;
   let s;
   try { s = await api.screenLock(); } catch { return; }          // the next one says
   if (!state.covered) return;
   if (theirs(s)) { startOver(); return; }
   if (s?.locked) set({ server: s });
-  else if (s && !flagged()) openUp();                            // opened in another tab, and the word was missed
+  else if (s && (told || !flagged())) openUp();                            // opened in another tab, and the word was missed
 }
 function uncover() {
   write(FLAG, null);
@@ -236,16 +243,17 @@ function hearFrames() {
 /** Once per page, from main.jsx, before the app is drawn. `me` = /auth/me. */
 export function startScreenLock(me) {
   const server = me?.screenLock || null;
-  computer = isComputer() && !PREVIEW_HOST && (!!server || !!me?.offline);
+  computer = isComputer() && !PREVIEW_HOST && (!!server || !!me?.offline || me?.mode === 'session');
   state = { ...state, me: { email: me?.email || '', name: me?.name || '' }, server, usable: computer && !!server?.on };
   if (!computer && !server?.locked) { write(FLAG, null); return state; }        // a phone, a tablet, no session: nothing starts
   // Every tab on a computer listens, lock on or not: another tab of this
   // browser may be the one that locks, and must know somebody is here.
   armGate();
   listen();
-  window.addEventListener('nexus:screen-locked', () => { if (cover('other')) { shut = Promise.resolve(); refresh(true); } }, { signal: ears.signal });
+  window.addEventListener('nexus:screen-locked', () => { if (cover('other')) { shut = Promise.resolve(); refresh(true, true); } }, { signal: ears.signal });
   // No signal: nobody can check a PIN, and a locked browser stays locked.
-  if (me?.offline) { if (flagged()) { cover('other'); shut = askServer(0); } return state; }
+  // The same when the server could not read the lock just now: it is asked again.
+  if (!server) { if (flagged()) { cover('other'); shut = askServer(0); } else if (!me.offline) reread(); return state; }
   if (server.locked) { holdRequests(); cover('other'); return state; }
   if (!state.usable) { write(FLAG, null); return state; }
   const before = Number(read(LAST)) || 0;

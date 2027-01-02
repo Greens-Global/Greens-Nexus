@@ -469,7 +469,7 @@ def _signed_in_identity(request: Request, db) -> dict | None:
         return None
     from models import ServerSession
     row = db.query(ServerSession).filter(ServerSession.id == sid).first()
-    if not row or not (row.user_email or "").strip():
+    if not row or not row.csrf_token or not (row.user_email or "").strip():    # no token: signed out (screen_lock.end_session)
         return None
     email = row.user_email.lower()
     return {"email": email, "name": _display_name(db, email)}
@@ -709,9 +709,8 @@ def request_code(body: RequestCodeIn, request: Request):
             # On their own locked computer the mailbox is likely open too: the
             # code goes to the phone they verified (screen_lock.py).
             import screen_lock
-            locked = screen_lock.locked_session(db, request.cookies.get(bff.SESSION_COOKIE, ""))
-            on_phone = (locked is not None and locked.user_email == email
-                        and bool((getattr(emp, "phone_verified_at", "") or "").strip()))
+            on_phone = (bool((getattr(emp, "phone_verified_at", "") or "").strip())
+                        and screen_lock.must_type(db, email, 0, request.headers.get("user-agent", "")))
             force_email = (body.channel or "").lower() == "email" and not on_phone
             _deliver_code(db, emp, "login", ip, force_email=force_email)
         signed_in_as, conflict = _session_conflict(request, db, email)
