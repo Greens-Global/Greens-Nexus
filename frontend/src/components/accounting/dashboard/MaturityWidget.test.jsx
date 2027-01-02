@@ -10,7 +10,7 @@ vi.mock('./DashContext', () => ({ useBooksDown: () => false, useDash: () => dash
 let LOANS = [];
 // useHoldings / useCashPlan: the figures' "how is this worked out" panel reads them (CashExplain.jsx).
 vi.mock('./hooks', () => ({ useLoans: () => ({ loans: LOANS, isLoading: false, failed: false }), usePartners: () => ({}), useValuation: () => ({}), useHoldings: () => ({ holdings: [], mv: 0 }), useCashPlan: () => null }));
-vi.mock('./Charts', () => ({ ColoredBars: ({ data }) => <div data-testid="bars">{data.map((d) => d.label).join(',')}</div> }));
+vi.mock('./Charts', () => ({ Bars: ({ data }) => <div data-testid="bars">{data.map((d) => `${d.label}:${d.soon}/${d.later}`).join(',')}</div> }));
 
 const { MaturityWidget } = await import('./CapitalWidgets');
 const loan = (o) => ({ balance: 0, rate_pct: 0, monthly_pi: 0, maturity: null, ...o });
@@ -27,7 +27,7 @@ describe('MaturityWidget', () => {
   it('charts the dated years and names the loans left out', () => {
     LOANS = [loan({ balance: 500000, maturity: '2029-06-30' }), loan({ balance: 0, maturity: '2031-01-31' }), loan({ balance: 1000 })];
     render(<MaturityWidget />);
-    expect(screen.getByTestId('bars').textContent).toBe('2029');
+    expect(screen.getByTestId('bars').textContent).toBe('2029:0/500000');
     expect(screen.getByText(/not set on 1 of 3 loans - they are not in the chart/)).toBeTruthy();
   });
 });

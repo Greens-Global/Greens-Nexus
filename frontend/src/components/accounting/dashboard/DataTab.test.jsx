@@ -146,3 +146,61 @@ describe('DataTab - a ledger loan balance', () => {
     tables.loans = saved;
   });
 });
+
+// The dashboards' code review, 01/01/2027.
+describe('DataTab - what was typed is kept, and a row is saved once', () => {
+  const start = (title) => {
+    render(<DataTab />);
+    fireEvent.click(screen.getByRole('tab', { name: title }));
+  };
+  it('a new row saves with its Save button, once, never on leaving a field', async () => {
+    start('Partner Capital');
+    fireEvent.click(screen.getByRole('button', { name: 'New Partner Capital Row' }));
+    fireEvent.change(screen.getByLabelText('Class'), { target: { value: 'LP' } });
+    fireEvent.blur(screen.getByLabelText('Class'));
+    fireEvent.change(screen.getByLabelText('Capital'), { target: { value: '5000' } });
+    fireEvent.blur(screen.getByLabelText('Capital'));
+    expect(act).not.toHaveBeenCalled();
+    const save = screen.getByRole('button', { name: 'Save' });
+    fireEvent.click(save);
+    fireEvent.click(save);
+    await waitFor(() => expect(act).toHaveBeenCalled());
+    await rtlAct(async () => {});
+    expect(act).toHaveBeenCalledTimes(1);
+    expect(act.mock.calls[0][1].row).toMatchObject({ class_name: 'LP', capital: 5000 });
+  });
+  it('says what a new row still needs', async () => {
+    start('Partner Capital');
+    fireEvent.click(screen.getByRole('button', { name: 'New Partner Capital Row' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('Class is needed - not saved.');
+    expect(act).not.toHaveBeenCalled();
+  });
+  it('a fresh copy of the row keeps the field being typed, and it is saved after the save that was running', async () => {
+    const saved = tables.loans;
+    let finish;
+    act.mockImplementationOnce(() => new Promise((r) => { finish = r; }));
+    const { rerender } = render(<DataTab />);
+    fireEvent.change(screen.getByLabelText('Lender'), { target: { value: 'Chase' } });
+    fireEvent.blur(screen.getByLabelText('Lender'));
+    await waitFor(() => expect(act).toHaveBeenCalledTimes(1));
+    fireEvent.change(screen.getByLabelText('Loan #'), { target: { value: '9999' } });
+    tables.loans = [{ ...saved[0], lender: 'Chase', rate_pct: 7 }];      // the server's answer arrives
+    rerender(<DataTab />);
+    expect(screen.getByLabelText('Loan #').value).toBe('9999');
+    expect(screen.getByLabelText('Rate %').value).toBe('7');
+    fireEvent.blur(screen.getByLabelText('Loan #'));
+    expect(act).toHaveBeenCalledTimes(1);                                // one save at a time
+    await rtlAct(async () => { finish({ ok: true }); });
+    await waitFor(() => expect(act).toHaveBeenCalledTimes(2));
+    expect(act.mock.calls[1][1].row).toMatchObject({ loan_no: '9999', lender: 'Chase', rate_pct: 7 });
+    tables.loans = saved;
+  });
+  it('refuses a schedule that does not fit its kind', async () => {
+    start('Filing Calendar');
+    fireEvent.change(screen.getByLabelText('Schedule'), { target: { value: '[15]' } });
+    fireEvent.blur(screen.getByLabelText('Schedule'));
+    expect((await screen.findByRole('alert')).textContent).toMatch(/lists \[month, day\] pairs.*Not saved/);
+    expect(act).not.toHaveBeenCalled();
+  });
+});

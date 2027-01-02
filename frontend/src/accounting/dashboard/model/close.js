@@ -1,6 +1,11 @@
 import { busDay, busDayIdx, mEnd, toISO } from "./months";
 export const TARGET_CLOSE_DAY = 10;
-export function closeState(tasks, completions, period, today = new Date()) {
+/**
+ * `today` and `dayOf` say where the company's day is read: a task ticked at
+ * 5 PM in California is already tomorrow in the UTC stamp. By default the
+ * stamp's own date, as before.
+ */
+export function closeState(tasks, completions, period, today = new Date(), dayOf = (s) => s.slice(0, 10)) {
     const periodEnd = mEnd(period);
     const todayISO = toISO(today);
     const doneBy = new Map(completions.map((c) => [c.task_id, c]));
@@ -29,11 +34,12 @@ export function closeState(tasks, completions, period, today = new Date()) {
     const late = rows.filter((r) => r.state === "past_due");
     const expected = rows.filter((r) => r.due <= todayISO).length;
     const dayN = busDayIdx(periodEnd, todayISO);
+    const closedDay = n && nDone === n ? Math.max(...rows.map((r) => busDayIdx(periodEnd, dayOf(r.done.completed_at)))) : null;
     const planned = Array.from({ length: 13 }, (_, d) => rows.filter((r) => r.day_offset <= d).length);
     const actual = Array.from({ length: Math.max(0, Math.min(12, dayN)) }, (_, i) => {
         const d = i + 1;
-        return rows.filter((r) => r.done && busDayIdx(periodEnd, r.done.completed_at.slice(0, 10)) <= d).length;
+        return rows.filter((r) => r.done && busDayIdx(periodEnd, dayOf(r.done.completed_at)) <= d).length;
     });
     const status = n === 0 ? "Not started" : nDone === n ? "Closed" : late.length ? "Behind" : "On track";
-    return { period, periodEnd, rows, phases, n, nDone, late, expected, dayN, targetDate: busDay(periodEnd, TARGET_CLOSE_DAY), status, planned, actual };
+    return { period, periodEnd, rows, phases, n, nDone, late, expected, dayN, closedDay, targetDate: busDay(periodEnd, TARGET_CLOSE_DAY), status, planned, actual };
 }

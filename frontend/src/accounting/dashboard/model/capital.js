@@ -30,15 +30,17 @@ export function maturitySummary(loans, period) {
     const weightedRate = total ? sum(loans.map((l) => l.balance * l.rate_pct)) / total : 0;
     const annualService = sum(loans.map((l) => l.monthly_pi * 12));
     const withinTwoYears = sum(loans.filter((l) => { const m = monthsToMaturity(l, period); return m != null && m <= 24; }).map((l) => l.balance));
+    // A year's "soon" part is the loans that pass maturingSoon themselves - a
+    // loan due in December is not soon because its year begins in January.
     const years = new Map();
     for (const l of loans) {
         if (!l.maturity)
             continue;
         const y = Number(l.maturity.slice(0, 4));
-        years.set(y, (years.get(y) ?? 0) + l.balance);
+        const cur = years.get(y) ?? { balance: 0, soonBalance: 0 };
+        years.set(y, { balance: cur.balance + l.balance, soonBalance: cur.soonBalance + (maturingSoon(l, period) ? l.balance : 0) });
     }
-    const { y: py, m: pm } = parts(period);
-    const byYear = [...years.entries()].sort((a, b) => a[0] - b[0]).map(([year, balance]) => ({ year, balance, soon: year - (py + pm / 12) <= 1.5 }));
+    const byYear = [...years.entries()].sort((a, b) => a[0] - b[0]).map(([year, v]) => ({ year, ...v, soon: Math.abs(v.soonBalance) >= 0.005 }));
     return { total, weightedRate, annualService, withinTwoYears, byYear };
 }
 /** Implied value from trailing-12 NOI per asset class at that class's cap rate, against debt. */
@@ -52,25 +54,25 @@ export function valuation(noiByType, capRates, debt) {
         .sort((a, b) => b.noi - a.noi);
     const t12 = sum(rows.map((r) => r.noi));
     const value = sum(rows.map((r) => r.value));
-    const ltv = value ? debt / value : 0;
+    const ltv = value ? debt / value : null;
     return {
         rows, t12, value, debt, ltv, equity: value - debt, blendedCap: value ? t12 / value : 0,
-        ltvTone: ltv > 0.7 ? "High" : ltv > 0.6 ? "Moderate" : "Conservative",
+        ltvTone: ltv == null ? null : ltv > 0.7 ? "High" : ltv > 0.6 ? "Moderate" : "Conservative",
     };
 }
 export function partnerSummary(rows, period) {
     const { y, m } = parts(period);
     const ytdOf = (c) => (c.frequency === "M" ? c.distribution * m : c.distribution * Math.floor(m / 3));
-    const withYtd = rows.map((c) => {
-        const ytd = ytdOf(c);
-        return { ...c, ytd, yield: c.capital && m ? ((ytd / c.capital) * 12) / m : 0 };
-    });
+    // A year of the schedule over the capital: what was paid so far, scaled up,
+    // read 0% in February for a class that pays by the quarter.
+    const yearOf = (c) => c.distribution * (c.frequency === "M" ? 12 : 4);
+    const withYtd = rows.map((c) => ({ ...c, ytd: ytdOf(c), yield: c.capital ? yearOf(c) / c.capital : 0 }));
     const capital = sum(rows.map((c) => c.capital));
     const ytd = sum(withYtd.map((c) => c.ytd));
     const q = new Date(y, Math.ceil(m / 3) * 3, 0); // last day of the current quarter
     return {
         rows: withYtd, capital, ytd,
-        annualizedYield: capital && m ? ((ytd / capital) * 12) / m : 0,
+        annualizedYield: capital ? sum(rows.map(yearOf)) / capital : 0,
         nextQuarterly: sum(rows.filter((c) => c.frequency === "Q").map((c) => c.distribution)),
         nextQuarterDate: toISO(q),
     };
@@ -78,7 +80,10 @@ export function partnerSummary(rows, period) {
 export function intercompanyRows(pairs, ix, scope) {
     return pairs
         .filter((p) => inScope(ix, p.from_code, scope) || inScope(ix, p.to_code, scope))
-        .map((p) => ({ ...p, matched: !p.difference }));
+        .map((p) => {
+        const difference = p.difference ?? p.due_from - p.due_to;
+        return { ...p, matched: Math.abs(difference) < 0.005, difference };
+    });
 }
 /** Where a pair stands, in words: what the two sets of books say about each other. */
 export function icState(p) {
@@ -95,12 +100,27 @@ export function icState(p) {
     return p.difference > 0 ? `${p.to_name} shows less` : `${p.to_name} shows more`;
 }
 export const icAccounts = (lines) => (lines ?? []).map((l) => `${l.account_no} ${l.title}`).join(", ");
+/**
+ * Why a schedule does not fit its kind, or "" when it does: monthly = days of
+ * the month ([1, 15]), dates = [month, day] pairs ([[4, 15], [6, 15]]).
+ */
+export function scheduleProblem(kind, schedule) {
+    if (!Array.isArray(schedule))
+        return "The schedule must be a list, e.g. [[4,15],[6,15]].";
+    const int = (v, lo, hi) => Number.isInteger(Number(v)) && typeof v !== "object" && Number(v) >= lo && Number(v) <= hi;
+    if (kind === "monthly")
+        return schedule.every((d) => int(d, 1, 31)) ? "" : "A monthly schedule lists days of the month, e.g. [1] or [1,15].";
+    return schedule.every((d) => Array.isArray(d) && d.length === 2 && int(d[0], 1, 12) && int(d[1], 1, 31)) ? "" : "A dates schedule lists [month, day] pairs, e.g. [[4,15],[6,15]].";
+}
 /** Next occurrence of every active deadline on or after `today`, soonest first. */
 export function upcomingDeadlines(deadlines, today = new Date(), limit = 6) {
     const t0 = new Date(today.getFullYear(), today.getMonth(), today.getDate());
     const out = [];
     for (const d of deadlines) {
         if (!d.is_active)
+            continue;
+        // One row typed wrong is left out; it never takes the calendar down with it.
+        if (scheduleProblem(d.kind, d.schedule))
             continue;
         const candidates = [];
         for (const year of [t0.getFullYear(), t0.getFullYear() + 1]) {

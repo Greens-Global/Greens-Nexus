@@ -37,7 +37,7 @@ const SECTIONS = [
 const TILE_WORDS = { 'Operating expenses': 'Operating Expenses', 'Net income': 'Net Income' };
 
 export default function PerformanceTab({ canEdit }) {
-  const { m, period, fromKey, ledger, lines, periodLabel, loading, act } = useDash();
+  const { m, period, fromKey, ledger, lines, periodLabel, loading, act, budgetDown } = useDash();
   const openStatement = useStatementOpen();
   const [explain, explainPanel] = useLazyExplain();
   const span = { from: fromKey, to: period };
@@ -84,7 +84,7 @@ export default function PerformanceTab({ canEdit }) {
             <Tile key={t.name} label={TILE_WORDS[t.name] || t.name} value={TILE_LINES[t.name] ? <ExplainFigure onOpen={tileOpen(t)} label={t.name}>{m(t.actual, { compact: true })}</ExplainFigure> : m(t.actual, { compact: true })}
               // A comparison with nothing to compare is left out, not drawn as a
               // dash ("- vs budget · -56.4% vs last year" with no budget entered).
-              sub={t.vsBudget == null && t.vsPrior == null ? 'No budget or prior year to compare' : (
+              sub={t.vsBudget == null && t.vsPrior == null ? (budgetDown ? 'The budget could not be read' : 'No budget or prior year to compare') : (
                 <span>
                   {t.vsBudget != null ? <span style={{ color: toneColor(t.goodBudget) }}>{TILE_LINES[t.name] ? <ExplainFigure onOpen={vsOpen(t, true)} label={`${t.name} vs budget`}>{pct(t.vsBudget)}</ExplainFigure> : pct(t.vsBudget)} vs budget</span> : null}
                   {t.vsBudget != null && t.vsPrior != null ? ' · ' : null}
@@ -102,7 +102,7 @@ export default function PerformanceTab({ canEdit }) {
             {loading ? <LoadingBox /> : last12.length < 2 ? <EmptyBox title="Not enough history" /> : (
               <>
                 {/* A month opens its revenue, expenses and net income. */}
-                <Lines data={last12} height={200} zero={false} onPick={(i) => explain((c) => monthExplain(c, last12[i].month, openStatement))} series={[
+                <Lines fmt={m} data={last12} height={200} zero={false} onPick={(i) => explain((c) => monthExplain(c, last12[i].month, openStatement))} series={[
                   { key: 'revenueBudget', label: 'Revenue Budget', color: '#0998c3', dashed: true },
                   { key: 'revenue', label: 'Revenue', color: 'var(--wk-brand-ink, #2b45e1)' },
                   { key: 'netBudget', label: 'Net Income Budget', color: SERIES_2, dashed: true },
@@ -113,7 +113,7 @@ export default function PerformanceTab({ canEdit }) {
             )}
           </Panel>
           <Panel title="What Moved - Material Variances" sub="≥ $5K or ≥ 5% of budget" style={halfWide}>
-            {loading || !perf ? <LoadingBox /> : !hasBudget ? <EmptyBox title="No budget for this month" body="Post a budget journal in Nexus Accounting covering this month to rank variances." /> : !material.length ? <EmptyBox title="Nothing material" body="Every line is within threshold this month." /> : (
+            {loading || !perf || budgetDown ? <LoadingBox failed={budgetDown} /> : !hasBudget ? <EmptyBox title="No budget for this month" body="Enter this month's budget to rank what moved against it." setUp={['budget', 'Trackers > Budgets']} /> : !material.length ? <EmptyBox title="Nothing material" body="Every line is within threshold this month." /> : (
               <div>
                 {material.map((v, i) => (
                   <div key={v.id} style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: '8px 0', fontSize: 13, borderTop: i ? '1px solid var(--border-color)' : 'none' }}>

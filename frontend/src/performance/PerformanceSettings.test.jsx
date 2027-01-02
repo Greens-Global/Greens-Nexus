@@ -43,7 +43,7 @@ describe('Performance settings', () => {
     render(<PerformanceReminderSettings company="c1" onOverride={onOverride} />);
     expect(await screen.findByText('This company uses the default.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Use the Default' })).toBeNull();
-    expect(onOverride).toHaveBeenLastCalledWith(false);
+    await waitFor(() => expect(onOverride).toHaveBeenLastCalledWith(false));   // told just after the words are drawn
   });
 });
 

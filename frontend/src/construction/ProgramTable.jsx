@@ -68,6 +68,11 @@ function useWidths(cols, box) {
   const [saved, setSaved] = useTableValue('construction-program', 'colWidths', {});
   const [live, setLive] = useState(null);
   const liveRef = useRef(null);
+  // The widths as last set: Shift + double-click fits every column in one go,
+  // and each one started from the widths before any of them.
+  const now = useRef(saved);
+  useEffect(() => { now.current = saved; }, [saved]);
+  const keep = (next) => { now.current = next; setSaved(next); };
   const weight = (k) => (live?.key === k ? live.w : Number(saved?.[k]) || cols.find((c) => c.key === k)?.width);
   const total = cols.reduce((a, c) => a + weight(c.key), 0) || 1;
   const width = (k) => `${((weight(k) / total) * 100).toFixed(3)}%`;
@@ -86,12 +91,12 @@ function useWidths(cols, box) {
       const l = liveRef.current;
       liveRef.current = null;
       setLive(null);
-      if (l) setSaved({ ...(saved || {}), [l.key]: l.w });
+      if (l) keep({ ...(now.current || {}), [l.key]: l.w });
     },
     onFit: (w) => {
-      const next = { ...(saved || {}) };
+      const next = { ...(now.current || {}) };
       if (w > 0) next[c.key] = toWeight(c.key, w); else delete next[c.key];
-      setSaved(next);
+      keep(next);
     },
   });
   return { width, resizer };
@@ -152,7 +157,7 @@ export default function ProgramTable({ projects, flags = {}, onOpen }) {
                 // The job's name is the row's button: a keyboard or a screen
                 // reader opens the job from it (a focusable row said nothing).
                 name: <Two top={<button type="button" className="cj-link" style={{ color: 'inherit' }} onClick={(e) => { e.stopPropagation(); onOpen(p.id); }}>{p.name}</button>} sub={(JOB_TYPE[p.jobType] || JOB_TYPE.project).label} />,
-                health: (
+                health: p.reportsOnly ? <span style={{ ...SUB, marginTop: 0 }}>Weekly report only</span> : (
                   <>
                     <StatusLabel size="sm" label={meta.label} color={meta.color} />
                     {h.noProperty && <span title="Link a property on Edit Job" style={{ ...SUB, ...red, marginTop: 4 }}>No Property</span>}

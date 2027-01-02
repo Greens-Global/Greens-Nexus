@@ -49,7 +49,8 @@ export function breakdownRows(L, from, to, kind) {
   const side = (l) => isRevenue(l.account) === inc;
   const sign = inc ? 1 : -1;
   const p = priorRange(from, to);
-  const hasPrev = L.months.includes(p.to);
+  // The WHOLE run before it, or nothing: part of it read as a fall that never happened.
+  const hasPrev = L.months.includes(p.from) && L.months.includes(p.to);
   const byId = new Map();
   for (const l of incomeStatementRange(L, from, to).filter(side)) byId.set(l.id, { ...l, amt: sign * l.actual, prev: 0 });
   if (hasPrev) {
